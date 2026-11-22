@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("litejelly.streaming")
 CHUNK_SIZE = 256 * 1024
+# The player stops reading for about a minute once it has buffered ahead.
+STREAM_WRITE_TIMEOUT = 120.0
 
 
 class ResponseSink(Protocol):
@@ -27,6 +29,7 @@ class ResponseSink(Protocol):
     app: Application
     headers: object
     wfile: object
+    connection: object
     close_connection: bool
 
     def begin_response(self, status, headers: dict) -> None: ...
@@ -209,6 +212,8 @@ def pump_process(handler: ResponseSink, cmd: list[str], label: str) -> None:
         })
         if getattr(handler, "_head_only", False):
             return
+        # The 15 s request timeout also bounds sends, so it would drop a paused player.
+        handler.connection.settimeout(STREAM_WRITE_TIMEOUT)
         reader = ReadAhead(process.stdout, handler.app.config.stream_buffer_bytes)
         try:
             while True:

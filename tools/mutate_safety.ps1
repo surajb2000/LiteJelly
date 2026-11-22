@@ -21,6 +21,7 @@ $mutations = @(
     @{ file = 'litejelly/auth.py'; name = 'credentials temp left behind'; from = "        Path(temporary).unlink(missing_ok=True)`n        raise"; to = '        raise' }
     @{ file = 'litejelly/subtitles.py'; name = 'cache failure breaks subtitles'; from = "            except OSError as exc:`n                log.debug(`"Could not cache subtitle: %s`", exc)"; to = "            except ValueError as exc:`n                log.debug(`"Could not cache subtitle: %s`", exc)" }
     @{ file = 'litejelly/admin_routes.py'; name = 'password change revokes before saving'; from = "        try:`n            admin_accounts.save_credentials(app.config.app_dir, credentials)"; to = "        app.sessions.revoke_all()`n        try:`n            admin_accounts.save_credentials(app.config.app_dir, credentials)" }
+    @{ file = 'litejelly/streaming.py'; name = 'stream obeys the short request timeout'; from = '        handler.connection.settimeout(STREAM_WRITE_TIMEOUT)'; to = '        pass' }
 )
 $mutations | ConvertTo-Json -Depth 5 -Compress | python "$PSScriptRoot/mutation_runner.py" --suite tests.test_identity,tests.test_lifecycle,tests.test_net,tests.test_subtitle_upload,tests.test_http,tests.test_admin,tests.test_failures
 exit $LASTEXITCODE

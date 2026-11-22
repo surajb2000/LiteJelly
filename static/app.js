@@ -162,6 +162,7 @@
     transport: 'direct',      // 'direct' | 'mse' | 'classic' for the current playback
     mseFailures: 0,
     osdTimer: null,
+    stallTimer: null,
     lastSave: 0,
     lastSavedPosition: -1,
     speedIndex: 1,
@@ -200,7 +201,7 @@
   const el = {};
   const playerSession = new window.LiteJellyPlayerSession();
   playerSession.bind(state, ['playback', 'offset', 'restartAt', 'restartToken', 'transport',
-    'pendingSeek', 'pendingForward', 'scrubbing', 'seekTimer', 'osdTimer', 'subtitleTimer',
+    'pendingSeek', 'pendingForward', 'scrubbing', 'seekTimer', 'osdTimer', 'stallTimer', 'subtitleTimer',
     'audioApplyTimer', 'trickplayTimer', 'upNextTimer', 'skipRetry', 'activeSubtitle',
     'quality', 'audioTrack', 'audioLevel', 'audioOffset', 'subtitleOffset', 'burnSubtitle']);
   let cardTemplate = null;
@@ -2161,8 +2162,21 @@
 
   const mse = {
     source: null, buffer: null, objectUrl: null, reader: null,
-    queue: [], serial: 0, plan: null, resumed: false, quotaRetries: 0
+    queue: [], serial: 0, plan: null, quotaRetries: 0, lastData: 0
   };
+
+  // A stream that ends right after the last reconnect is failing, not idling.
+  const RECONNECT_QUICK_MS = 5000;
+  const RECONNECT_QUICK_MAX = 3;
+  const STALL_WATCH_MS = 10000;
+  const reconnect = { last: 0, quick: 0 };
+
+  function streamMayReconnect() {
+    const now = Date.now();
+    reconnect.quick = now - reconnect.last < RECONNECT_QUICK_MS ? reconnect.quick + 1 : 0;
+    reconnect.last = now;
+    return reconnect.quick < RECONNECT_QUICK_MAX;
+  }
 
   function transportPreference() {
     try { return localStorage.getItem('litejelly_transport') || 'auto'; }
@@ -2221,7 +2235,6 @@
     mse.buffer = null;
     mse.objectUrl = null;
     mse.plan = null;
-    mse.resumed = false;
     mse.quotaRetries = 0;
   }
 
@@ -2269,6 +2282,7 @@
     if (!buffer || !plan) return;
     const operation = playerSession.next('stream');
     const serial = ++mse.serial;
+    mse.lastData = Date.now();
     if (mse.reader) { try { mse.reader.cancel(); } catch (err) { /* already closed */ } }
     mse.reader = null;
     mse.queue = [];
@@ -2322,6 +2336,7 @@
       }
       if (serial !== mse.serial) return;
       if (result.done) break;
+      mse.lastData = Date.now();
       mse.queue.push(result.value);
       mseFlush();
     }
@@ -2386,16 +2401,40 @@
         try { mse.source.endOfStream(); } catch (err) { /* already ended */ }
         return;
       }
-      // The pipe stopped short (ffmpeg exited, network blip): pick up where
-      // the data ends, once. A second failure is left to stall visibly.
-      if (!mse.resumed && end > 0) {
-        mse.resumed = true;
+      // The pipe stopped short (ffmpeg exited, the server timed out an idle
+      // pipe, a network blip): pick up where the data ends, every time. Only a
+      // stream that keeps dying at once is given up on.
+      if (end > 0 && streamMayReconnect()) {
         resolveLanding(mse.plan, end, false).then(point => {
           if (serial === mse.serial && mseActive()) msePump(point, end);
         });
+      } else {
+        mseFallback('stream keeps ending early', displayTime());
       }
     };
     finish();
+  }
+
+  // A silent connection raises no error, so waiting with nothing buffered and
+  // nothing arriving is the only sign of it.
+  function watchStall() {
+    if (state.transport !== 'mse' || !playerSession.active) return;
+    clearTimeout(state.stallTimer);
+    state.stallTimer = setTimeout(checkStall, STALL_WATCH_MS);
+  }
+
+  function checkStall() {
+    state.stallTimer = null;
+    const plan = state.playback;
+    if (!plan || !mseActive() || el.video.paused || el.video.seeking) return;
+    if (mseBufferedAhead() > 0.5) return;
+    if (Date.now() - mse.lastData < STALL_WATCH_MS) { watchStall(); return; }
+    const target = displayTime();
+    const operation = playerSession.next('source');
+    resolveLanding(plan, target, false, operation.signal).then(point => {
+      if (!playerSession.current(operation) || !mseActive()) return;
+      msePump(point, target);
+    }).catch(() => {});
   }
 
   function mseOnBufferError() {
@@ -2481,6 +2520,8 @@
     } else {
       if (initial) {
         mseTeardown();
+        reconnect.last = 0;
+        reconnect.quick = 0;
         state.transport = mseSupported(plan) ? 'mse' : 'classic';
       }
       if (state.transport === 'mse') await mseLoad(target, initial, forward, operation);
@@ -4520,7 +4561,10 @@
     });
     video.addEventListener('progress', updateOSD);
     video.addEventListener('durationchange', updateOSD);
-    video.addEventListener('waiting', () => el.buffering.classList.remove('hidden'));
+    video.addEventListener('waiting', () => {
+      el.buffering.classList.remove('hidden');
+      watchStall();
+    });
     video.addEventListener('seeking', () => el.buffering.classList.remove('hidden'));
     video.addEventListener('canplay', () => el.buffering.classList.add('hidden'));
     video.addEventListener('playing', () => el.buffering.classList.add('hidden'));
@@ -4546,6 +4590,17 @@
       // A restarted ffmpeg pipe can end early; only treat a real end as finished.
       if (!state.playback.native_seek && duration && displayTime() < duration - 5) {
         el.buffering.classList.add('hidden');
+        // The classic pipe has no other way to notice that the server closed it.
+        const idle = state.restartAt === null && state.pendingSeek === null &&
+          !playerSession.planning();
+        if (state.transport === 'classic' && idle) {
+          if (streamMayReconnect()) {
+            el.buffering.classList.remove('hidden');
+            classicLoad(displayTime(), false, playerSession.next('source'));
+          } else {
+            showToast('The server keeps closing the stream', 5000);
+          }
+        }
         return;
       }
       const id = state.playback.id;

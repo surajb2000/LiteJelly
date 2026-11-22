@@ -263,6 +263,50 @@ class LiveServerTests(unittest.TestCase):
                         original_terminate(child)
                 self.assertTrue(all(child.poll() is not None for child in children))
 
+    def test_a_player_that_pauses_its_download_is_not_cut_off(self):
+        """The player stops reading once it has buffered ahead; the pipe must wait."""
+        lookup = self.connect()
+        try:
+            video_id = self.video_id(lookup)
+        finally:
+            lookup.close()
+        script = ("import sys\nchunk = b'a' * 262144\nwhile True:\n"
+                  "    sys.stdout.buffer.write(chunk)\n    sys.stdout.buffer.flush()\n")
+        children = []
+
+        def spawn(_command):
+            process = popen_quiet([sys.executable, "-u", "-c", script])
+            children.append(process)
+            return process
+
+        info = MediaInfo(probed=True, duration=3600, container="mkv", video_codec="h264",
+                         audio_codec="aac", width=1920, height=1080)
+        wanted = 96 * 1024 * 1024
+        received = 0
+        with mock.patch.object(self.app.tools, "ffmpeg", "fixture-ffmpeg"), \
+             mock.patch.object(self.app.tools, "probe", return_value=info), \
+             mock.patch("litejelly.streaming.popen_quiet", side_effect=spawn), \
+             mock.patch("litejelly.web.RequestHandler.timeout", 1), \
+             mock.patch("litejelly.streaming.STREAM_WRITE_TIMEOUT", 10):
+            conn = self.connect()
+            try:
+                conn.request("GET", f"/media/transcode?id={video_id}&ss=60")
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                response.read(512)
+                # Longer than the request timeout, so a send that still obeyed it would fail.
+                threading.Event().wait(2.5)
+                while received < wanted:
+                    data = response.read(1 << 20)
+                    if not data:
+                        break
+                    received += len(data)
+            finally:
+                conn.close()
+                for child in children:
+                    streaming.terminate_process(child)
+        self.assertGreaterEqual(received, wanted, "the server ended the stream while the reader paused")
+
     def test_a_failed_progress_write_is_reported_and_the_server_carries_on(self):
         conn = self.connect()
         self.addCleanup(conn.close)
