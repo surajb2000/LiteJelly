@@ -16,7 +16,7 @@ from litejelly.ffmpeg import fit_within, resolve_quality, QUALITY_BY_ID
 from litejelly.paths import resolve_within, safe_resolve
 from litejelly.subtitles import (SubtitleService, srt_to_vtt, shift_vtt,
                                  language_from_token)
-from litejelly.web import parse_range
+from litejelly.streaming import parse_range
 
 
 class PathContainmentTests(unittest.TestCase):

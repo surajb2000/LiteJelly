@@ -5,6 +5,7 @@ from __future__ import annotations
 import urllib.parse
 from pathlib import Path
 
+from .chapters import read_chapters, skippable
 from .config import Config
 from .ffmpeg import (AUDIO_MODES, QUALITY_LADDER, FFmpegTools, MediaInfo,
                      PlaybackPlan, QualityLevel, resolve_quality, stream_mime)
@@ -179,3 +180,70 @@ def build_stream(tools: FFmpegTools, config: Config, video: Video, path: Path,
         audio_index=audio_index, audio_mode=audio_mode,
     )
     return command, f"{video.name} @ {start:.0f}s ({plan.mode}/{quality.id})"
+
+
+def skip_episode(video: Video) -> tuple[int | None, int | None]:
+    """A film is looked up by id alone; an episode needs its place in the run."""
+    if not video.episode:
+        return None, None
+    return (video.season if video.season is not None else 1), video.episode
+
+
+def skip_payload(segments: list[dict], pending: bool) -> dict:
+    """Serialize skip-segment results and whether a background lookup is pending."""
+    return {"skip_segments": segments, "skip_pending": bool(pending)}
+
+
+def cached_skip(metadata, video: Video, duration: float) -> tuple[list[dict], bool]:
+    """Return cached skip segments on disk and whether a lookup should be queued.
+
+    AniSkip is tried first for anime because it is scoped to exactly that;
+    TheIntroDB covers everything else, and backs AniSkip up when it has nothing.
+    """
+    imdb_id = (video.meta or {}).get("imdb_id") or ""
+    season, episode = skip_episode(video)
+    pending = False
+
+    if video.mal_id and video.episode:
+        cached = metadata.cached_skip_times(video.mal_id, video.episode, duration)
+        if cached:
+            return cached, False
+        pending = not metadata.has_looked_up_skip(video.mal_id, video.episode)
+
+    if imdb_id:
+        cached = metadata.cached_intro_times(imdb_id, season, episode, duration)
+        if cached:
+            return cached, False
+        pending = pending or not metadata.has_looked_up_intro(imdb_id, season, episode)
+
+    return [], pending
+
+
+def enqueue_skip(enricher, video: Video, duration: float) -> None:
+    """Queue non-blocking background lookups for missing skip intervals."""
+    if video.mal_id and video.episode:
+        enricher.enqueue_skip(video.mal_id, video.episode)
+    imdb_id = (video.meta or {}).get("imdb_id") or ""
+    if imdb_id:
+        season, episode = skip_episode(video)
+        enricher.enqueue_intro(imdb_id, season, episode, duration)
+
+
+def skip_segments(tools: FFmpegTools, metadata, enricher, video: Video,
+                  path: Path, duration: float) -> tuple[list[dict], bool]:
+    """Chapters first; an online answer only when the file has none.
+
+    Chapters belong to this exact file. A shared database describes somebody
+    else's copy, which may be cut differently.
+
+    Returns the segments and whether a lookup was queued, so the client knows
+    to ask again rather than concluding this episode simply has no intro.
+    """
+    segments = skippable(read_chapters(tools.ffprobe, path, runner=tools.chapter_probe), duration)
+    if segments or metadata is None:
+        return segments, False
+
+    cached, pending = cached_skip(metadata, video, duration)
+    if pending and enricher is not None:
+        enqueue_skip(enricher, video, duration)
+    return cached, pending

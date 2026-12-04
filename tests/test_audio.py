@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from litejelly.config import TranscodeSettings
 from litejelly.ffmpeg import AudioStream, FFmpegTools, MediaInfo, stream_mime
-from litejelly.web import _audio_index, _audio_tracks
+from litejelly.playback import _audio_index, _audio_tracks
 
 
 def _tools():

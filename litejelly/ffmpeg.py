@@ -12,127 +12,21 @@ import shutil
 import subprocess
 import threading
 import time
-from dataclasses import dataclass, field
 from pathlib import Path
+
+from .codecs import (
+    AUDIO_MODES, BITMAP_SUBTITLE_CODECS, DIRECT_AUDIO_CODECS,
+    DIRECT_CONTAINERS, DIRECT_VIDEO_CODECS, FRAGMENT_MICROSECONDS,
+    HWACCEL_CHOICES, HWACCEL_ORDER, HWACCELS, QUALITY_BY_ID, QUALITY_LADDER,
+    TEXT_SUBTITLE_CODECS, AudioStream, CapacityLimiter, MediaInfo,
+    PlaybackPlan, QualityLevel, SubtitleStream, _audio_codec_string,
+    _double_bitrate, _encoder_for, _scale_filter, _video_codec_string,
+    fit_within, resolve_quality, stream_mime,
+)
 
 log = logging.getLogger("litejelly.ffmpeg")
 
-# Codecs every mainstream browser can decode natively.
-DIRECT_VIDEO_CODECS = {"h264", "vp8", "vp9", "av1"}
-DIRECT_AUDIO_CODECS = {"aac", "mp3", "opus", "vorbis"}
-# Containers a browser will accept from a plain byte-range stream.
-DIRECT_CONTAINERS = {"mp4", "m4v", "webm"}
-
-TEXT_SUBTITLE_CODECS = {
-    "subrip", "srt", "ass", "ssa", "mov_text", "webvtt",
-    "text", "subviewer", "subviewer1", "microdvd",
-}
-BITMAP_SUBTITLE_CODECS = {
-    "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub",
-}
-
-FRAGMENT_MICROSECONDS = 2_000_000
 KEYFRAME_CACHE_LIMIT = 500
-
-# Hardware encoders, each with the rate control it actually understands: none
-# of them take -crf, and they disagree about everything else. "auto" is
-# resolved by trying them, because a build advertising an encoder says nothing
-# about whether the machine can run it - measured on a laptop whose ffmpeg
-# lists NVENC, AMF, VAAPI, D3D12 and Vulkan, of which none work.
-HWACCELS = {
-    "nvenc": ("h264_nvenc", ["-preset", "p4", "-rc", "vbr", "-cq", "{crf}"]),
-    "qsv": ("h264_qsv", ["-global_quality", "{crf}"]),
-    "amf": ("h264_amf", ["-rc", "cqp", "-qp_i", "{crf}", "-qp_p", "{crf}"]),
-    "mediafoundation": ("h264_mf", ["-rate_control", "quality", "-quality", "{mfq}"]),
-    "videotoolbox": ("h264_videotoolbox", ["-q:v", "{crf}"]),
-    "mediacodec": ("h264_mediacodec", ["-b:v", "{bitrate}"]),
-}
-# Tried in this order for "auto"; the software encoder always ends the list.
-HWACCEL_ORDER = ("nvenc", "qsv", "amf", "videotoolbox", "mediacodec",
-                 "mediafoundation")
-HWACCEL_CHOICES = ("none", "auto") + tuple(HWACCELS)
-
-# Evening out a film whose whispers are inaudible and whose explosions are not.
-# Measured on a clip alternating loud and 22 dB quieter passages: untouched,
-# the gap is 22 dB; boost closes it to 10.5 and night to 5.5, both for no
-# measurable CPU. loudnorm is the obvious candidate and was rejected - in one
-# pass it made everything quieter still (gap 17.7) and cost six times as much.
-# acompressor reached 0 dBFS, which clips.
-AUDIO_MODES = {
-    "off": "",
-    "boost": "dynaudnorm=f=250:g=15",
-    "night": "dynaudnorm=f=150:g=31:p=0.95:m=20",
-}
-
-# RFC 6381 codec strings for MediaSource.isTypeSupported. ffprobe profile
-# names map to profile_idc (h264) or general_profile_idc + compatibility
-# flags (hevc).
-_H264_PROFILE_IDC = {
-    "baseline": 0x42, "constrained baseline": 0x42, "main": 0x4D,
-    "extended": 0x58, "high": 0x64, "high 10": 0x6E, "high 4:2:2": 0x7A,
-    "high 4:4:4 predictive": 0xF4,
-}
-_HEVC_PROFILES = {"main": (1, "6"), "main 10": (2, "4"), "main still picture": (3, "C")}
-_AAC_PROFILES = {"lc": "mp4a.40.2", "main": "mp4a.40.1", "he-aac": "mp4a.40.5",
-                 "he-aacv2": "mp4a.40.29"}
-_ENCODER_VIDEO_STRINGS = {"libx264": "avc1.640028", "h264": "avc1.640028",
-                          "libx265": "hvc1.1.6.L120.B0", "hevc": "hvc1.1.6.L120.B0"}
-_ENCODER_AUDIO_STRINGS = {"aac": "mp4a.40.2", "libfdk_aac": "mp4a.40.2", "libopus": "opus",
-                          "opus": "opus", "libmp3lame": "mp4a.6B", "mp3": "mp4a.6B"}
-
-
-def _video_codec_string(codec: str, profile: str, level: int) -> str:
-    codec, profile = codec.lower(), profile.lower().strip()
-    if codec == "h264":
-        idc = _H264_PROFILE_IDC.get(profile, 0x64)
-        constraint = 0x40 if profile.startswith("constrained") else 0x00
-        lvl = level if 9 < level < 256 else 40
-        return f"avc1.{idc:02X}{constraint:02X}{lvl:02X}"
-    if codec == "hevc":
-        idc, compat = _HEVC_PROFILES.get(profile, (1, "6"))
-        return f"hvc1.{idc}.{compat}.L{level if level > 0 else 120}.B0"
-    if codec == "vp9":
-        digit = profile[-1] if profile[-1:].isdigit() else "0"
-        return f"vp09.0{digit}.10.{'10' if digit in '23' else '08'}"
-    if codec == "av1":
-        return "av01.0.08M.08"
-    return ""
-
-
-def _audio_codec_string(codec: str, profile: str) -> str:
-    codec = codec.lower()
-    if codec == "aac":
-        return _AAC_PROFILES.get(profile.lower().strip(), "mp4a.40.2")
-    return {"mp3": "mp4a.6B", "opus": "opus", "flac": "flac",
-            "ac3": "ac-3", "eac3": "ec-3"}.get(codec, "")
-
-
-def stream_mime(info: MediaInfo, plan: PlaybackPlan, settings, burning: bool = False,
-                audio_index: int | None = None) -> str:
-    """MIME type of the piped stream, or "" when it cannot be stated safely.
-
-    An empty result tells the client to use a plain <video src> rather than
-    MediaSource, so an unknown codec never breaks playback.
-    """
-    if plan.video_action == "copy" and not burning:
-        video = _video_codec_string(info.video_codec, info.profile, info.level)
-    else:
-        video = _ENCODER_VIDEO_STRINGS.get(str(settings.video_codec).lower(), "")
-    if not video:
-        return ""
-    track = info.audio(audio_index)
-    source_codec = track.codec if track is not None else info.audio_codec
-    source_profile = track.profile if track is not None else info.audio_profile
-    parts = [video]
-    if source_codec:
-        if plan.audio_action == "copy":
-            audio = _audio_codec_string(source_codec, source_profile)
-        else:
-            audio = _ENCODER_AUDIO_STRINGS.get(str(settings.audio_codec).lower(), "")
-        if not audio:
-            return ""
-        parts.append(audio)
-    return f'video/mp4; codecs="{", ".join(parts)}"'
 
 
 # Keep ffmpeg from flashing a console window on Windows.
@@ -141,18 +35,6 @@ _CREATION_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" 
 
 def _binary_name(name: str) -> str:
     return f"{name}.exe" if os.name == "nt" else name
-
-
-def _double_bitrate(rate: str) -> str:
-    """'3000k' -> '6000k'; used for the rate-control buffer size."""
-    text = str(rate).strip().lower()
-    suffix = ""
-    if text and text[-1] in "km":
-        suffix, text = text[-1], text[:-1]
-    try:
-        return f"{int(float(text) * 2)}{suffix}"
-    except ValueError:
-        return "6000k"
 
 
 def find_binary(name: str, app_dir: Path, override: str | None = None) -> str | None:
@@ -172,19 +54,6 @@ def find_binary(name: str, app_dir: Path, override: str | None = None) -> str | 
     if bin_dir.is_file() and os.access(bin_dir, os.X_OK):
         return str(bin_dir)
     return shutil.which(name)
-
-
-def _scale_filter(width: int, height: int) -> str:
-    """Fit inside the box without ever upscaling, keeping dimensions even.
-
-    No padding: black bars baked into the stream would waste bitrate, and the
-    player letterboxes on its own.
-    """
-    return (
-        f"scale=w='min({width},iw)':h='min({height},ih)'"
-        ":force_original_aspect_ratio=decrease"
-        ",scale=trunc(iw/2)*2:trunc(ih/2)*2"
-    )
 
 
 def _parse_times(stdout: bytes) -> list[float]:
@@ -227,52 +96,6 @@ def run_quiet(cmd: list[str], timeout: float | None = None,
             raise
 
 
-class CapacityLimiter:
-    """Limit new streams without forgetting occupied slots when settings change."""
-
-    def __init__(self, limit: int):
-        self._limit = max(1, limit)
-        self._active = 0
-        self._closed = False
-        self._condition = threading.Condition()
-
-    def resize(self, limit: int) -> None:
-        """Apply a new ceiling; running streams retain their occupied slots."""
-        with self._condition:
-            self._limit = max(1, limit)
-            self._condition.notify_all()
-
-    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
-        """Reserve a slot, returning False when closed, busy or past the timeout."""
-        deadline = time.monotonic() + timeout if timeout is not None else None
-        with self._condition:
-            while self._active >= self._limit and not self._closed:
-                if not blocking:
-                    return False
-                remaining = deadline - time.monotonic() if deadline is not None else None
-                if remaining is not None and remaining <= 0:
-                    return False
-                self._condition.wait(remaining)
-            if self._closed:
-                return False
-            self._active += 1
-            return True
-
-    def release(self) -> None:
-        """Release one occupied slot and wake a waiting stream."""
-        with self._condition:
-            if not self._active:
-                raise ValueError("No occupied stream slot")
-            self._active -= 1
-            self._condition.notify_all()
-
-    def close(self) -> None:
-        """Wake waiters and reject future acquisitions during server shutdown."""
-        with self._condition:
-            self._closed = True
-            self._condition.notify_all()
-
-
 class _TestSettings:
     """Stand-in settings for the encoder self-test."""
     video_codec = "libx264"
@@ -282,27 +105,6 @@ class _TestSettings:
 
 
 _TEST_SETTINGS = _TestSettings()
-
-
-def _encoder_for(hwaccel: str, settings) -> tuple[str, list[str]]:
-    """(encoder, rate-control arguments) for a hardware choice."""
-    name = (hwaccel or "none").lower()
-    if name in ("none", ""):
-        return settings.video_codec, ["-preset", settings.preset,
-                                      "-crf", str(settings.crf)]
-    entry = HWACCELS.get(name)
-    if entry is None:
-        return "", []
-    crf = int(getattr(settings, "crf", 23))
-    values = {
-        "crf": str(crf),
-        # MediaFoundation wants 0-100 where higher is better, the opposite of
-        # a CRF, so the scale is turned around rather than passed through.
-        "mfq": str(max(1, min(100, int(round((51 - crf) / 51 * 100))))),
-        "bitrate": str(getattr(settings, "max_video_bitrate", "3000k")),
-    }
-    encoder, template = entry
-    return encoder, [part.format(**values) for part in template]
 
 
 def _last_error(stderr: bytes) -> str:
@@ -322,119 +124,6 @@ def popen_quiet(cmd: list[str], stdout=subprocess.PIPE) -> subprocess.Popen:
         stdin=subprocess.DEVNULL,
         creationflags=_CREATION_FLAGS,
     )
-
-
-@dataclass
-class AudioStream:
-    index: int          # index within audio streams only (usable as 0:a:N)
-    codec: str
-    profile: str = ""
-    language: str = ""
-    title: str = ""
-    channels: int = 0
-    default: bool = False
-
-
-@dataclass
-class SubtitleStream:
-    index: int          # index within subtitle streams only (usable as 0:s:N)
-    codec: str
-    language: str = ""
-    title: str = ""
-    forced: bool = False
-    default: bool = False
-
-    @property
-    def is_text(self) -> bool:
-        return self.codec in TEXT_SUBTITLE_CODECS
-
-    @property
-    def is_bitmap(self) -> bool:
-        return self.codec in BITMAP_SUBTITLE_CODECS
-
-
-@dataclass
-class MediaInfo:
-    duration: float = 0.0
-    container: str = ""
-    video_codec: str = ""
-    audio_codec: str = ""
-    width: int = 0
-    height: int = 0
-    has_b_frames: int = 0
-    fps: float = 0.0
-    profile: str = ""          # ffprobe wording, e.g. "High", "Main 10"
-    level: int = 0             # h264: 40 = 4.0; hevc: 120 = 4.0
-    audio_profile: str = ""    # aac only: "LC", "HE-AAC", "HE-AACv2"
-    audios: list[AudioStream] = field(default_factory=list)
-    subtitles: list[SubtitleStream] = field(default_factory=list)
-    probed: bool = False
-
-    def audio(self, index: int | None = None) -> AudioStream | None:
-        """The requested track, or the one ffmpeg would pick on its own."""
-        if index is not None:
-            for track in self.audios:
-                if track.index == index:
-                    return track
-        for track in self.audios:
-            if track.default:
-                return track
-        return self.audios[0] if self.audios else None
-
-    @property
-    def reorder_delay(self) -> float:
-        """Seconds the muxer pushes copied video later to keep DTS <= PTS.
-
-        Matroska stores no DTS, so muxing a B-frame stream into MP4 shifts the
-        video by the reorder depth while the audio stays put.
-        """
-        if self.has_b_frames > 0 and self.fps > 0:
-            return self.has_b_frames / self.fps
-        return 0.0
-
-
-@dataclass
-class PlaybackPlan:
-    mode: str                 # "direct" | "remux" | "transcode"
-    video_action: str         # "copy" | "encode"
-    audio_action: str         # "copy" | "encode"
-    reason: str
-    seekable: bool            # can the client seek without restarting the stream?
-
-
-@dataclass
-class QualityLevel:
-    id: str
-    label: str
-    width: int = 0            # 0 means "keep the source resolution"
-    height: int = 0
-    bitrate: str = ""
-
-
-# "auto" follows config.json; "original" never downscales.
-QUALITY_LADDER = [
-    QualityLevel("auto", "Auto"),
-    QualityLevel("original", "Original"),
-    QualityLevel("1080p", "1080p", 1920, 1080, "8000k"),
-    QualityLevel("720p", "720p", 1280, 720, "3000k"),
-    QualityLevel("480p", "480p", 854, 480, "1500k"),
-    QualityLevel("360p", "360p", 640, 360, "800k"),
-]
-QUALITY_BY_ID = {level.id: level for level in QUALITY_LADDER}
-
-
-def resolve_quality(quality_id: str | None) -> QualityLevel:
-    return QUALITY_BY_ID.get((quality_id or "auto").lower(), QUALITY_BY_ID["auto"])
-
-
-def fit_within(width: int, height: int, max_width: int, max_height: int) -> tuple[int, int]:
-    """Scale down to fit the box, preserving aspect ratio. Never upscales."""
-    if not width or not height or not max_width or not max_height:
-        return width, height
-    if width <= max_width and height <= max_height:
-        return width, height
-    ratio = min(max_width / width, max_height / height)
-    return max(2, int(width * ratio) // 2 * 2), max(2, int(height * ratio) // 2 * 2)
 
 
 class FFmpegTools:
@@ -671,71 +360,7 @@ class FFmpegTools:
             log.warning("ffprobe error for %s: %s", path.name, exc)
             return MediaInfo(container=path.suffix.lstrip(".").lower())
 
-        info = MediaInfo(probed=True)
-        fmt = payload.get("format") or {}
-        try:
-            info.duration = float(fmt.get("duration") or 0.0)
-        except (TypeError, ValueError):
-            info.duration = 0.0
-
-        names = str(fmt.get("format_name") or "").split(",")
-        info.container = path.suffix.lstrip(".").lower() or (names[0] if names else "")
-
-        sub_index = 0
-        audio_index = 0
-        for stream in payload.get("streams") or []:
-            kind = stream.get("codec_type")
-            codec = str(stream.get("codec_name") or "").lower()
-            if kind == "video" and not info.video_codec:
-                if stream.get("disposition", {}).get("attached_pic"):
-                    continue
-                info.video_codec = codec
-                info.width = int(stream.get("width") or 0)
-                info.height = int(stream.get("height") or 0)
-                info.has_b_frames = int(stream.get("has_b_frames") or 0)
-                info.profile = str(stream.get("profile") or "")
-                try:
-                    info.level = int(stream.get("level") or 0)
-                except (TypeError, ValueError):
-                    info.level = 0
-                rate = str(stream.get("avg_frame_rate") or stream.get("r_frame_rate") or "")
-                numerator, _, denominator = rate.partition("/")
-                try:
-                    if denominator and float(denominator):
-                        info.fps = float(numerator) / float(denominator)
-                except ValueError:
-                    info.fps = 0.0
-            elif kind == "audio":
-                tags = stream.get("tags") or {}
-                disp = stream.get("disposition") or {}
-                info.audios.append(AudioStream(
-                    index=audio_index,
-                    codec=codec,
-                    profile=str(stream.get("profile") or ""),
-                    language=str(tags.get("language") or "").lower(),
-                    title=str(tags.get("title") or ""),
-                    channels=int(stream.get("channels") or 0),
-                    default=bool(disp.get("default")),
-                ))
-                audio_index += 1
-            elif kind == "subtitle":
-                tags = stream.get("tags") or {}
-                disp = stream.get("disposition") or {}
-                info.subtitles.append(SubtitleStream(
-                    index=sub_index,
-                    codec=codec,
-                    language=str(tags.get("language") or "").lower(),
-                    title=str(tags.get("title") or ""),
-                    forced=bool(disp.get("forced")),
-                    default=bool(disp.get("default")),
-                ))
-                sub_index += 1
-
-        chosen = info.audio()
-        if chosen is not None:
-            info.audio_codec = chosen.codec
-            info.audio_profile = chosen.profile
-        return info
+        return _parse_probe_payload(path, payload)
 
     def plan_playback(self, info: MediaInfo, allow_hevc_direct: bool = False,
                       quality: QualityLevel | None = None,
@@ -911,19 +536,7 @@ class FFmpegTools:
         audio_index: int | None = None,
         audio_mode: str = "off",
     ) -> list[str]:
-        """ffmpeg command producing a fragmented MP4 on stdout."""
-        cmd = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin"]
-        # MKV timestamps are often sparse; regenerate them before seeking.
-        cmd += ["-fflags", "+genpts"]
-        if start > 0:
-            # Accurate seek trims the audio to the exact timestamp, but copied
-            # video can only begin at a keyframe, which splits them by up to a
-            # whole GOP. Re-encoded video is trimmed too, so it stays accurate.
-            if plan.video_action == "copy":
-                cmd += ["-noaccurate_seek"]
-            cmd += ["-ss", f"{start:.3f}"]
-        cmd += ["-i", str(path)]
-
+        """Build an ffmpeg command producing a fragmented MP4 on stdout."""
         keep_source = quality is not None and quality.id == "original"
         if quality is not None and quality.height:
             width, height, max_rate = quality.width, quality.height, quality.bitrate
@@ -933,59 +546,20 @@ class FFmpegTools:
 
         burning = burn_subtitle_index is not None
         scale = _scale_filter(width, height)
-        audio_map = f"0:a:{audio_index or 0}?"
+        cmd = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+               "-fflags", "+genpts"]
+        if start > 0:
+            # Accurate seek trims the audio to the exact timestamp, but copied
+            # video can only begin at a keyframe, which splits them by up to a
+            # whole GOP. Re-encoded video is trimmed too, so it stays accurate.
+            if plan.video_action == "copy":
+                cmd += ["-noaccurate_seek"]
+            cmd += ["-ss", f"{start:.3f}"]
+        cmd += ["-i", str(path)]
 
-        if burning:
-            # Composite bitmap subtitles at native size, then scale the result;
-            # scaling first would misplace the overlay.
-            if keep_source:
-                graph = f"[0:v][0:s:{burn_subtitle_index}]overlay[v]"
-            else:
-                graph = f"[0:v][0:s:{burn_subtitle_index}]overlay[ov];[ov]{scale}[v]"
-            cmd += ["-filter_complex", graph, "-map", "[v]", "-map", audio_map]
-        else:
-            cmd += ["-map", "0:v:0", "-map", audio_map]
-
-        if plan.video_action == "copy" and not burning:
-            cmd += ["-c:v", "copy"]
-            if info is not None and info.video_codec == "hevc":
-                # Browsers refuse the default hev1 sample entry.
-                cmd += ["-tag:v", "hvc1"]
-        else:
-            encoder, rate_args = self.video_encoder(settings)
-            cmd += ["-c:v", encoder] + rate_args
-            if encoder == settings.video_codec:
-                cmd += ["-pix_fmt", "yuv420p"]
-            if not keep_source:
-                cmd += ["-maxrate", max_rate, "-bufsize", _double_bitrate(max_rate)]
-            if not burning and not keep_source:
-                cmd += ["-vf", scale]
-
-        if plan.audio_action == "copy":
-            cmd += ["-c:a", "copy"]
-        else:
-            cmd += [
-                "-c:a", settings.audio_codec,
-                "-b:a", settings.audio_bitrate,
-                "-ac", "2",
-                "-ar", "48000",
-            ]
-            # Copied video keeps source timestamps while the audio is rebuilt,
-            # so pad/trim the audio to stay locked to the video clock.
-            filters = []
-            if not burning:
-                filters.append("aresample=async=1")
-                if audio_delay_ms > 0.5:
-                    filters.append(f"adelay={audio_delay_ms:.0f}:all=1")
-                elif audio_delay_ms < -0.5:
-                    filters.append(f"atrim=start={abs(audio_delay_ms) / 1000:.3f}")
-                    filters.append("asetpts=PTS-STARTPTS")
-            leveller = AUDIO_MODES.get(audio_mode or "off", "")
-            if leveller:
-                filters.append(leveller)
-            if filters:
-                cmd += ["-af", ",".join(filters)]
-
+        cmd += _stream_mapping_args(burn_subtitle_index, keep_source, scale, audio_index)
+        cmd += self._stream_video_args(plan, settings, info, burning, keep_source, max_rate, scale)
+        cmd += _stream_audio_args(plan, settings, burning, audio_delay_ms, audio_mode)
         cmd += [
             "-avoid_negative_ts", "make_zero",
             # Measured: frag_keyframe alone gave one fragment per GOP (10 s on
@@ -996,3 +570,134 @@ class FFmpegTools:
             "pipe:1",
         ]
         return cmd
+
+    def _stream_video_args(self, plan: PlaybackPlan, settings, info: MediaInfo | None,
+                           burning: bool, keep_source: bool, max_rate: str,
+                           scale: str) -> list[str]:
+        if plan.video_action == "copy" and not burning:
+            args = ["-c:v", "copy"]
+            if info is not None and info.video_codec == "hevc":
+                # Browsers refuse the default hev1 sample entry.
+                args += ["-tag:v", "hvc1"]
+            return args
+
+        encoder, rate_args = self.video_encoder(settings)
+        args = ["-c:v", encoder] + rate_args
+        if encoder == settings.video_codec:
+            args += ["-pix_fmt", "yuv420p"]
+        if not keep_source:
+            args += ["-maxrate", max_rate, "-bufsize", _double_bitrate(max_rate)]
+        if not burning and not keep_source:
+            args += ["-vf", scale]
+        return args
+
+
+def _parse_probe_payload(path: Path, payload: dict) -> MediaInfo:
+    """Convert raw ffprobe JSON into a MediaInfo DTO."""
+    info = MediaInfo(probed=True)
+    fmt = payload.get("format") or {}
+    try:
+        info.duration = float(fmt.get("duration") or 0.0)
+    except (TypeError, ValueError):
+        info.duration = 0.0
+
+    names = str(fmt.get("format_name") or "").split(",")
+    info.container = path.suffix.lstrip(".").lower() or (names[0] if names else "")
+
+    for stream in payload.get("streams") or []:
+        kind = stream.get("codec_type")
+        codec = str(stream.get("codec_name") or "").lower()
+        if kind == "video" and not info.video_codec:
+            _apply_video_stream(info, stream, codec)
+        elif kind == "audio":
+            tags = stream.get("tags") or {}
+            disp = stream.get("disposition") or {}
+            info.audios.append(AudioStream(
+                index=len(info.audios),
+                codec=codec,
+                profile=str(stream.get("profile") or ""),
+                language=str(tags.get("language") or "").lower(),
+                title=str(tags.get("title") or ""),
+                channels=int(stream.get("channels") or 0),
+                default=bool(disp.get("default")),
+            ))
+        elif kind == "subtitle":
+            tags = stream.get("tags") or {}
+            disp = stream.get("disposition") or {}
+            info.subtitles.append(SubtitleStream(
+                index=len(info.subtitles),
+                codec=codec,
+                language=str(tags.get("language") or "").lower(),
+                title=str(tags.get("title") or ""),
+                forced=bool(disp.get("forced")),
+                default=bool(disp.get("default")),
+            ))
+
+    chosen = info.audio()
+    if chosen is not None:
+        info.audio_codec = chosen.codec
+        info.audio_profile = chosen.profile
+    return info
+
+
+def _apply_video_stream(info: MediaInfo, stream: dict, codec: str) -> None:
+    if stream.get("disposition", {}).get("attached_pic"):
+        return
+    info.video_codec = codec
+    info.width = int(stream.get("width") or 0)
+    info.height = int(stream.get("height") or 0)
+    info.has_b_frames = int(stream.get("has_b_frames") or 0)
+    info.profile = str(stream.get("profile") or "")
+    try:
+        info.level = int(stream.get("level") or 0)
+    except (TypeError, ValueError):
+        info.level = 0
+    rate = str(stream.get("avg_frame_rate") or stream.get("r_frame_rate") or "")
+    numerator, _, denominator = rate.partition("/")
+    try:
+        if denominator and float(denominator):
+            info.fps = float(numerator) / float(denominator)
+    except ValueError:
+        info.fps = 0.0
+
+
+def _stream_mapping_args(burn_subtitle_index: int | None, keep_source: bool,
+                         scale: str, audio_index: int | None) -> list[str]:
+    audio_map = f"0:a:{audio_index or 0}?"
+    if burn_subtitle_index is None:
+        return ["-map", "0:v:0", "-map", audio_map]
+    # Composite bitmap subtitles at native size, then scale the result;
+    # scaling first would misplace the overlay.
+    if keep_source:
+        graph = f"[0:v][0:s:{burn_subtitle_index}]overlay[v]"
+    else:
+        graph = f"[0:v][0:s:{burn_subtitle_index}]overlay[ov];[ov]{scale}[v]"
+    return ["-filter_complex", graph, "-map", "[v]", "-map", audio_map]
+
+
+def _stream_audio_args(plan: PlaybackPlan, settings, burning: bool,
+                       audio_delay_ms: float, audio_mode: str) -> list[str]:
+    if plan.audio_action == "copy":
+        return ["-c:a", "copy"]
+    args = [
+        "-c:a", settings.audio_codec,
+        "-b:a", settings.audio_bitrate,
+        "-ac", "2",
+        "-ar", "48000",
+    ]
+    # Copied video keeps source timestamps while the audio is rebuilt,
+    # so pad/trim the audio to stay locked to the video clock.
+    filters = []
+    if not burning:
+        filters.append("aresample=async=1")
+        if audio_delay_ms > 0.5:
+            filters.append(f"adelay={audio_delay_ms:.0f}:all=1")
+        elif audio_delay_ms < -0.5:
+            filters.append(f"atrim=start={abs(audio_delay_ms) / 1000:.3f}")
+            filters.append("asetpts=PTS-STARTPTS")
+    leveller = AUDIO_MODES.get(audio_mode or "off", "")
+    if leveller:
+        filters.append(leveller)
+    if filters:
+        args += ["-af", ",".join(filters)]
+    return args

@@ -26,7 +26,6 @@ from . import logs as log_setup
 from . import playback
 from . import streaming
 from .admin_routes import AdminRoutes, get_local_ip
-from .chapters import read_chapters, skippable
 from .enrich import Enricher
 from .ffmpeg import FFmpegTools
 from .library import (
@@ -34,10 +33,9 @@ from .library import (
     previous_episode,
 )
 from .paths import is_within
-from .playback import _audio_delay_ms, _audio_index, _audio_mode, _audio_tracks
 from .providers import MetadataProviders, artwork_digest
 from .store import ProgressStore, UnknownProfile
-from .streaming import CHUNK_SIZE, ReadAhead, parse_range
+from .streaming import CHUNK_SIZE
 from .subtitles import (SubtitleService, discover as discover_subtitles,
                         language_from_name, save_sidecar,
                         track_id_for)
@@ -129,75 +127,6 @@ def _build_metadata(config):
                                   tmdb_key=getattr(config, "tmdb_api_key", ""),
                                   omdb_key=getattr(config, "omdb_api_key", ""))
     return providers, Enricher(providers)
-
-
-def _skip_segments(app, video, path, duration: float) -> tuple[list[dict], bool]:
-    """Chapters first; an online answer only when the file has none.
-
-    Chapters belong to this exact file. A shared database describes somebody
-    else's copy, which may be cut differently.
-
-    Returns the segments and whether a lookup was queued, so the client knows
-    to ask again rather than concluding this episode simply has no intro.
-    """
-    tools = app.tools
-    segments = skippable(read_chapters(tools.ffprobe, path, runner=tools.chapter_probe), duration)
-    if segments or app.metadata is None:
-        return segments, False
-
-    # Cache only: a request must never wait on a third-party service.
-    cached, pending = _cached_skip(app, video, duration)
-    if pending and app.enricher is not None:
-        _enqueue_skip(app, video, duration)
-    return cached, pending
-
-
-def _cached_skip(app, video, duration: float) -> tuple[list[dict], bool]:
-    """What is already on disk, and whether anything is still worth asking.
-
-    AniSkip is tried first for anime because it is scoped to exactly that;
-    TheIntroDB covers everything else, and backs AniSkip up when it has
-    nothing.
-    """
-    meta = app.metadata
-    imdb_id = (video.meta or {}).get("imdb_id") or ""
-    season, episode = _skip_episode(video)
-    pending = False
-
-    if video.mal_id and video.episode:
-        cached = meta.cached_skip_times(video.mal_id, video.episode, duration)
-        if cached:
-            return cached, False
-        pending = not meta.has_looked_up_skip(video.mal_id, video.episode)
-
-    if imdb_id:
-        cached = meta.cached_intro_times(imdb_id, season, episode, duration)
-        if cached:
-            return cached, False
-        pending = pending or not meta.has_looked_up_intro(imdb_id, season,
-                                                          episode)
-
-    return [], pending
-
-
-def _enqueue_skip(app, video, duration: float) -> None:
-    if video.mal_id and video.episode:
-        app.enricher.enqueue_skip(video.mal_id, video.episode)
-    imdb_id = (video.meta or {}).get("imdb_id") or ""
-    if imdb_id:
-        season, episode = _skip_episode(video)
-        app.enricher.enqueue_intro(imdb_id, season, episode, duration)
-
-
-def _skip_payload(segments: list[dict], pending: bool) -> dict:
-    return {"skip_segments": segments, "skip_pending": bool(pending)}
-
-
-def _skip_episode(video):
-    """A film is looked up by id alone; an episode needs its place in the run."""
-    if not video.episode:
-        return None, None
-    return (video.season if video.season is not None else 1), video.episode
 
 
 class Application:
@@ -552,7 +481,8 @@ class Routes:
                         else ""),
             "prev_id": (earlier.id if (earlier := previous_episode(app.library.videos, video))
                         else ""),
-            **_skip_payload(*_skip_segments(app, video, path, payload["duration"])),
+            **playback.skip_payload(*playback.skip_segments(
+                app.tools, app.metadata, app.enricher, video, path, payload["duration"])),
         })
 
     @staticmethod
@@ -569,9 +499,9 @@ class Routes:
             return
         duration = app.tools.probe(path).duration
         if app.metadata is None:
-            h.send_json(_skip_payload([], False))
+            h.send_json(playback.skip_payload([], False))
             return
-        h.send_json(_skip_payload(*_cached_skip(app, video, duration)))
+        h.send_json(playback.skip_payload(*playback.cached_skip(app.metadata, video, duration)))
 
     @staticmethod
     def seekpoint(h, query):
@@ -867,25 +797,7 @@ class Routes:
 
         name = str(body.get("name") or "")
         language = str(body.get("language") or "") or language_from_name(name)
-        try:
-            saved = save_sidecar(path, data, language)
-        except ValueError as exc:
-            h.send_api_error(HTTPStatus.BAD_REQUEST, str(exc))
-            return
-        except (OSError, FileExistsError) as exc:
-            log.warning("Could not save a subtitle for %s: %s", video.id, exc)
-            h.send_api_error(HTTPStatus.INTERNAL_SERVER_ERROR,
-                             "Could not write to that folder")
-            return
-
-        log.info("Subtitle added for %s: %s", video.id, saved.name)
-        tracks = discover_subtitles(path, h.app.tools.probe(path))
-        h.send_json({
-            "ok": True,
-            "id": video.id,
-            "track": track_id_for(path, saved),
-            "subtitles": [t.to_dict() for t in tracks],
-        })
+        Routes._save_subtitle_response(h, video, path, data, language, "added")
 
     @staticmethod
     def subtitle_search(h, query):
@@ -946,6 +858,11 @@ class Routes:
         # Nothing downloaded is trusted any more than something uploaded: it
         # goes through the same check before it reaches the folder.
         language = str(body.get("language") or "") or language_from_name(remote_name)
+        Routes._save_subtitle_response(h, video, path, data, language, "fetched")
+
+    @staticmethod
+    def _save_subtitle_response(h, video, path: Path, data: bytes, language: str, verb: str):
+        """Validate, save a sidecar subtitle beside its video, and return the refreshed list."""
         try:
             saved = save_sidecar(path, data, language)
         except ValueError as exc:
@@ -957,7 +874,7 @@ class Routes:
                              "Could not write to that folder")
             return
 
-        log.info("Subtitle fetched for %s: %s", video.id, saved.name)
+        log.info("Subtitle %s for %s: %s", verb, video.id, saved.name)
         tracks = discover_subtitles(path, h.app.tools.probe(path))
         h.send_json({
             "ok": True,

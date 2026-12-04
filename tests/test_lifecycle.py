@@ -15,7 +15,8 @@ from unittest import mock
 
 from litejelly.ffmpeg import CapacityLimiter, FFmpegTools, MediaInfo, run_quiet
 from litejelly.config import Config, TranscodeSettings
-from litejelly.web import Application, LiteJellyHTTPServer, ReadAhead, RequestHandler, MAX_HTTP_CONNECTIONS, _query_seconds
+from litejelly.streaming import ReadAhead
+from litejelly.web import Application, LiteJellyHTTPServer, RequestHandler, MAX_HTTP_CONNECTIONS, _query_seconds
 from litejelly.trickplay import TrickplayService
 from litejelly.enrich import Enricher
 
