@@ -11,9 +11,9 @@ $mutations = @(
     @{ file = 'litejelly/subtitles.py'; name = 'size cap removed';          from = '    if len(data) > MAX_SUBTITLE_BYTES:';    to = '    if False:' }
     @{ file = 'litejelly/subtitles.py'; name = 'newlines translated again'; platform = 'win32'; from = 'with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:'; to = 'with os.fdopen(handle, "w", encoding="utf-8") as stream:' }
     @{ file = 'litejelly/subtitles.py'; name = 'crlf not normalised';       from = 'text = _decode_text(data).replace("\r\n", "\n").replace("\r", "\n")'; to = 'text = _decode_text(data)' }
-    @{ file = 'static/app.js';          name = 'no add when list is empty'; from = 'menu.appendChild(empty);';                  to = 'menu.appendChild(empty); return;' }
-    @{ file = 'static/app.js';          name = 'add action not offered';    from = "    appendSubtitleSources(menu);`n  }"; to = "  }" }
-    @{ file = 'static/app.js';          name = 'track list patched not replaced'; from = "    clearSubtitleTracks();`n    if (selectId)"; to = "    if (selectId)" }
+    @{ file = 'static/subtitles.js';     name = 'no add when list is empty'; from = 'menu.appendChild(empty);';                  to = 'menu.appendChild(empty); return;' }
+    @{ file = 'static/subtitles.js';     name = 'add action not offered';    from = "      appendSubtitleSources(menu);`n    }"; to = "    }" }
+    @{ file = 'static/subtitles.js';     name = 'track list patched not replaced'; from = "      clearSubtitleTracks();`n      if (selectId)"; to = "      if (selectId)" }
 )
 
 $mutations | ConvertTo-Json -Depth 5 -Compress | python "$PSScriptRoot/mutation_runner.py" --suite tests.test_subtitle_upload

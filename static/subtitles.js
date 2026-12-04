@@ -1,0 +1,663 @@
+/* Subtitle cue rendering, track retries, per-series track preferences,
+ * local sidecar uploads, and OpenSubtitles search inside the player.
+ */
+(function () {
+  'use strict';
+
+  const SUBTITLE_RETRIES = [2000, 6000, 15000];
+  const TRACK_PREF_KEY = 'litejelly_tracks';
+  const TRACK_PREF_LIMIT = 60;
+  const DEFAULT_SUBTITLE_LANGUAGE = 'en';
+  const MAX_SUBTITLE_UPLOAD = 2 * 1024 * 1024;
+  const SUBTITLE_LANGUAGES = [
+    ['en', 'English'], ['hi', 'Hindi'], ['es', 'Spanish'], ['fr', 'French'],
+    ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['ru', 'Russian'],
+    ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese'], ['ar', 'Arabic'],
+    ['ta', 'Tamil'], ['te', 'Telugu'], ['bn', 'Bengali'], ['nl', 'Dutch']
+  ];
+
+  function trimLabel(text, limit) {
+    const value = String(text || '');
+    return value.length > limit
+      ? value.slice(0, limit - 1).replace(/\s+$/, '') + '\u2026'
+      : value;
+  }
+
+  function formatCount(value) {
+    return value >= 1000 ? Math.round(value / 100) / 10 + 'k' : String(value);
+  }
+
+  function base64Of(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    // Applied in slices: one spread of a megabyte-long array overflows the
+    // call stack in every engine we target.
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
+  }
+
+  function readTrackPrefs() {
+    try {
+      const raw = localStorage.getItem(TRACK_PREF_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function createSubtitles(deps) {
+    const state = deps.state;
+    const el = deps.el;
+    const session = deps.session;
+    const API = deps.api;
+    const $$ = deps.$$;
+
+    function store(key, value) {
+      try {
+        localStorage.setItem(key, value);
+      } catch (err) { /* storage unavailable */ }
+    }
+
+    function clearSubtitleTracks() {
+      Object.keys(session.operations).forEach(kind => {
+        if (kind.indexOf('subtitle:') === 0) session.cancel(kind);
+      });
+      $$('track', el.video).forEach(track => track.remove());
+      state.subtitleSignature = null;
+      state.lastCueKey = null;
+      el.subtitleLayer.replaceChildren();
+    }
+
+    function stopSubtitleTicker() {
+      clearInterval(state.subtitleTimer);
+      state.subtitleTimer = null;
+    }
+
+    function placeSubtitleLayer() {
+      const video = el.video;
+      const box = video.getBoundingClientRect();
+      if (!box.height) return;
+      let inset = 0;
+      let pictureHeight = box.height;
+      if (state.aspect === 'contain' && video.videoWidth && video.videoHeight) {
+        const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
+        pictureHeight = video.videoHeight * scale;
+        inset = Math.max(0, (box.height - pictureHeight) / 2);
+      }
+      const rest = inset + pictureHeight * 0.08;
+      const raised = Math.max(box.height * 0.2, rest);
+      el.subtitleLayer.style.setProperty('--subtitle-rest', Math.round(rest) + 'px');
+      el.subtitleLayer.style.setProperty('--subtitle-raised', Math.round(raised) + 'px');
+    }
+
+    function subtitleSignature(plan) {
+      return plan.id + '\u0001' + state.subtitleTracks.map(track => track.id).join(',');
+    }
+
+    function activeSubtitleTrack() {
+      const tracks = el.video.textTracks;
+      for (let i = 0; i < tracks.length; i++) {
+        if (tracks[i].mode === 'hidden') return tracks[i];
+      }
+      return null;
+    }
+
+    function cuesAt(cues, at) {
+      let low = 0;
+      let high = cues.length - 1;
+      let index = -1;
+      while (low <= high) {
+        const mid = (low + high) >> 1;
+        if (cues[mid].startTime <= at) {
+          index = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      const found = [];
+      for (let i = Math.max(0, index - 8); i <= index; i++) {
+        const cue = cues[i];
+        if (cue && cue.startTime <= at && cue.endTime > at) found.push(cue);
+      }
+      return found;
+    }
+
+    function paintCues(cues) {
+      let key = '';
+      for (let i = 0; i < cues.length; i++) {
+        key += cues[i].startTime + '\u0001' + cues[i].text + '\u0002';
+      }
+      if (key === state.lastCueKey) return;
+      state.lastCueKey = key;
+
+      const fragment = document.createDocumentFragment();
+      for (let i = 0; i < cues.length; i++) {
+        const line = document.createElement('div');
+        line.className = 'subtitle-cue';
+        if (typeof cues[i].getCueAsHTML === 'function') {
+          line.appendChild(cues[i].getCueAsHTML());
+        } else {
+          line.textContent = cues[i].text;
+        }
+        fragment.appendChild(line);
+      }
+      el.subtitleLayer.replaceChildren(fragment);
+    }
+
+    function renderSubtitleFrame() {
+      const track = activeSubtitleTrack();
+      const cues = track && track.cues;
+      if (!cues || !cues.length) {
+        if (state.lastCueKey !== '') {
+          state.lastCueKey = '';
+          el.subtitleLayer.replaceChildren();
+        }
+        return;
+      }
+      paintCues(cuesAt(cues, deps.displayTime() - state.subtitleOffset / 1000));
+    }
+
+    function startSubtitleTicker() {
+      if (state.subtitleTimer) return;
+      state.subtitleTimer = setInterval(renderSubtitleFrame, 100);
+    }
+
+    function applyActiveSubtitle() {
+      const elements = $$('track', el.video);
+      const textTracks = el.video.textTracks;
+      for (let i = 0; i < textTracks.length; i++) {
+        const track = textTracks[i];
+        const id = elements[i] ? elements[i].dataset.trackId : null;
+        track.mode = id === state.activeSubtitle ? 'hidden' : 'disabled';
+      }
+      state.lastCueKey = null;
+      renderSubtitleFrame();
+    }
+
+    function addSubtitleTrack(plan, track, attempt) {
+      const operation = session.next('subtitle:' + track.id);
+      const element = document.createElement('track');
+      element.kind = 'subtitles';
+      element.label = track.label;
+      if (track.language) element.srclang = track.language;
+      element.src = API.subtitle + '?id=' + encodeURIComponent(plan.id) +
+        '&track=' + encodeURIComponent(track.id) +
+        (attempt ? '&retry=' + attempt : '');
+      element.dataset.trackId = track.id;
+      element.addEventListener('load', () => {
+        if (session.current(operation)) applyActiveSubtitle();
+      });
+      element.addEventListener('error', () => {
+        if (!session.current(operation)) return;
+        const signature = state.subtitleSignature;
+        element.remove();
+        if (attempt >= SUBTITLE_RETRIES.length) {
+          if (state.activeSubtitle === track.id) {
+            deps.showToast('Could not load ' + track.label + ' subtitles', 4000);
+          }
+          return;
+        }
+        const retry = setTimeout(() => {
+          if (!session.current(operation) || state.subtitleSignature !== signature) return;
+          const already = $$('track', el.video)
+            .some(node => node.dataset.trackId === track.id);
+          if (already) return;
+          addSubtitleTrack(plan, track, attempt + 1);
+          applyActiveSubtitle();
+        }, SUBTITLE_RETRIES[attempt]);
+        operation.cleanups.push(() => clearTimeout(retry));
+      });
+      el.video.appendChild(element);
+    }
+
+    function attachSubtitleTracks() {
+      const plan = state.playback;
+      if (!plan) return;
+
+      if (state.subtitleSignature === subtitleSignature(plan) && $$('track', el.video).length) {
+        applyActiveSubtitle();
+        return;
+      }
+
+      clearSubtitleTracks();
+      state.subtitleSignature = subtitleSignature(plan);
+      state.subtitleTracks.forEach(track => {
+        if (!track.burn_in_only) addSubtitleTrack(plan, track, 0);
+      });
+
+      applyActiveSubtitle();
+    }
+
+    function trackPref() {
+      return (state.trackScope && readTrackPrefs()[state.trackScope]) || null;
+    }
+
+    function writeTrackPref(patch) {
+      if (!state.trackScope) return;
+      const all = readTrackPrefs();
+      const keys = Object.keys(all);
+      if (keys.length >= TRACK_PREF_LIMIT && !all[state.trackScope]) {
+        delete all[keys[0]];
+      }
+      all[state.trackScope] = Object.assign({}, all[state.trackScope], patch);
+      store(TRACK_PREF_KEY, JSON.stringify(all));
+    }
+
+    function forgetTrackPref() {
+      const all = readTrackPrefs();
+      delete all[state.trackScope];
+      store(TRACK_PREF_KEY, JSON.stringify(all));
+    }
+
+    function trackScopeLabel() {
+      const video = state.videos.find(item => item.id === (state.playback && state.playback.id));
+      return (video && (video.title || video.name)) || 'this title';
+    }
+
+    function appendPrefNote(menu, remembered) {
+      if (!remembered) return;
+      const note = document.createElement('div');
+      note.className = 'popup-note';
+
+      const line = document.createElement('div');
+      line.textContent = 'Kept for ' + trackScopeLabel() + '.';
+      note.appendChild(line);
+
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.className = 'popup-reset';
+      reset.setAttribute('role', 'menuitem');
+      reset.dataset.role = 'reset';
+      reset.textContent = 'Use the file\u2019s own tracks';
+      note.appendChild(reset);
+      menu.appendChild(note);
+    }
+
+    function preferredSubtitle(tracks) {
+      const usable = tracks.filter(track => !track.burn_in_only);
+      if (!usable.length) return 'off';
+
+      const pref = trackPref();
+      const saved = (pref && pref.subtitle) || DEFAULT_SUBTITLE_LANGUAGE;
+      if (saved === 'off') return 'off';
+
+      const sameLanguage = usable.filter(track =>
+        (track.language || '').toLowerCase() === saved.toLowerCase());
+      const notForced = list => list.filter(track => !track.forced);
+
+      const choice = notForced(sameLanguage)[0] || sameLanguage[0] ||
+        notForced(usable)[0] || usable[0];
+      return choice ? choice.id : 'off';
+    }
+
+    function updateSubtitleLabel() {
+      if (!el.subtitleLabel) return;
+      let full;
+      if (!state.subtitleTracks.length) full = 'None';
+      else if (state.activeSubtitle === 'off') full = 'Off';
+      else {
+        const active = state.subtitleTracks.find(
+          item => item.id === state.activeSubtitle);
+        full = active ? active.label : 'Off';
+      }
+      el.subtitleLabel.textContent = trimLabel(full, 10);
+      el.btnSubtitles.title = 'Subtitles: ' + full;
+    }
+
+    function appendSubtitleSources(menu) {
+      const action = (role, label, detail) => {
+        const item = window.LiteJelly.popupItem({ role: 'menuitem', label: label, detail: detail });
+        item.dataset.role = role;
+        menu.appendChild(item);
+      };
+
+      const divider = document.createElement('div');
+      divider.className = 'popup-divider';
+      menu.appendChild(divider);
+      action('upload', 'Add a subtitle file\u2026', 'From this device');
+      action('search', 'Search OpenSubtitles\u2026', 'Needs an account');
+    }
+
+    function renderSubtitleMenu() {
+      const menu = el.subtitleMenu;
+      menu.replaceChildren();
+      updateSubtitleLabel();
+      menu.appendChild(window.LiteJelly.popupHeading('Subtitles'));
+
+      const makeItem = (id, label, detail) => {
+        const item = window.LiteJelly.popupItem({
+          role: 'menuitemradio',
+          checked: state.activeSubtitle === id,
+          label: label,
+          detail: detail
+        });
+        item.dataset.trackId = id;
+        menu.appendChild(item);
+      };
+
+      makeItem('off', 'Off', '');
+
+      if (!state.subtitleTracks.length) {
+        const empty = document.createElement('div');
+        empty.className = 'popup-empty';
+        empty.textContent = 'No subtitle tracks found for this file.';
+        menu.appendChild(empty);
+      } else {
+        state.subtitleTracks.forEach(track => {
+          const detail = track.burn_in_only
+            ? 'Image, needs re-encode'
+            : (track.kind === 'external' ? 'File' : 'Embedded');
+          makeItem(track.id, track.label, detail);
+        });
+
+        const pref = trackPref();
+        appendPrefNote(menu, pref && pref.subtitle);
+      }
+
+      appendSubtitleSources(menu);
+    }
+
+    function syncSubtitleButton() {
+      const count = state.subtitleTracks.length;
+      el.btnSubtitles.classList.toggle('unavailable', count === 0);
+      el.btnSubtitles.setAttribute('aria-label',
+        count ? 'Subtitles, ' + count + ' available' : 'No subtitles available');
+    }
+
+    function buildSubtitleMenu(plan, autoSelect) {
+      state.subtitleTracks = Array.isArray(plan.subtitles) ? plan.subtitles : [];
+      if (state.subtitleSignature && state.subtitleSignature !== subtitleSignature(plan)) {
+        clearSubtitleTracks();
+      }
+
+      if (autoSelect) {
+        state.activeSubtitle = preferredSubtitle(state.subtitleTracks);
+      }
+
+      syncSubtitleButton();
+      renderSubtitleMenu();
+    }
+
+    function adoptSubtitleTracks(plan, tracks, selectId) {
+      if (!state.playback || state.playback.id !== plan.id || !Array.isArray(tracks)) return;
+      state.playback.subtitles = tracks;
+      state.subtitleTracks = tracks;
+      clearSubtitleTracks();
+      if (selectId) state.activeSubtitle = selectId;
+      attachSubtitleTracks();
+      renderSubtitleMenu();
+      syncSubtitleButton();
+    }
+
+    async function uploadSubtitle(name, buffer, plan) {
+      if (!plan) return;
+      const operation = session.next('subtitle-source');
+      deps.showToast('Adding ' + name + '\u2026', 4000);
+      let response;
+      try {
+        response = await deps.postJSON(API.subtitleUpload, {
+          id: plan.id,
+          name: name,
+          data: base64Of(buffer)
+        }, operation.signal);
+      } catch (err) {
+        if (!session.current(operation)) return;
+        deps.showToast('Could not reach the server', 4000);
+        return;
+      }
+
+      if (!session.current(operation)) return;
+      if (response.status === 401 || response.status === 403) {
+        deps.showToast('Sign in on the admin page to add subtitles', 5000);
+        return;
+      }
+      let body = null;
+      try { body = await response.json(); } catch (err) { /* reported below */ }
+      if (!session.current(operation)) return;
+      if (!response.ok || !body || !body.ok) {
+        deps.showToast((body && body.error) || 'Could not add that subtitle', 5000);
+        return;
+      }
+
+      adoptSubtitleTracks(plan, body.subtitles, body.track);
+      deps.showToast('Subtitle added', 2500);
+    }
+
+    function pickSubtitleFile() {
+      if (!el.subtitleFile || !state.playback) return;
+      deps.closeSubtitleMenu();
+      el.subtitleFile.value = '';
+      el.subtitleFile._generation = session.generation;
+      el.subtitleFile.click();
+    }
+
+    function onSubtitleFileChosen() {
+      const file = el.subtitleFile.files && el.subtitleFile.files[0];
+      if (!file) return;
+      const generation = el.subtitleFile._generation == null
+        ? session.generation : el.subtitleFile._generation;
+      const plan = state.playback;
+      if (file.size > MAX_SUBTITLE_UPLOAD) {
+        deps.showToast('Subtitle files are limited to 2 MB', 4000);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => deps.showToast('Could not read that file', 4000);
+      reader.onload = () => {
+        if (session.active && generation === session.generation) {
+          uploadSubtitle(file.name, reader.result, plan);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function searchPanelOpen() {
+      return !!el.searchPanel && !el.searchPanel.classList.contains('hidden');
+    }
+
+    function closeSubtitleSearch(restoreFocus) {
+      const wasOpen = searchPanelOpen();
+      session.cancel('subtitle-search');
+      session.cancel('subtitle-source');
+      el.searchPanel.classList.add('hidden');
+      if (wasOpen && restoreFocus && el.btnSubtitles && el.btnSubtitles.offsetParent !== null) {
+        el.btnSubtitles.focus();
+      }
+    }
+
+    function renderSearchLanguages() {
+      const select = el.searchLanguage;
+      select.replaceChildren();
+      SUBTITLE_LANGUAGES.forEach(pair => {
+        const option = document.createElement('option');
+        option.value = pair[0];
+        option.textContent = pair[1];
+        if (pair[0] === state.searchLanguage) option.selected = true;
+        select.appendChild(option);
+      });
+    }
+
+    function buildSearchResults(plan, results) {
+      const fragment = document.createDocumentFragment();
+      results.forEach(result => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'search-result';
+        row.dataset.fileId = String(result.file_id);
+        row.dataset.language = result.language || '';
+
+        const name = document.createElement('span');
+        name.className = 'search-result-name';
+        name.textContent = result.release || 'Untitled release';
+        row.appendChild(name);
+
+        const notes = [];
+        if (result.downloads) notes.push(formatCount(result.downloads) + ' downloads');
+        if (result.from_trusted) notes.push('trusted uploader');
+        if (result.hearing_impaired) notes.push('SDH');
+        const hint = document.createElement('span');
+        hint.className = 'search-result-hint';
+        hint.textContent = notes.join(' \u00b7 ');
+        row.appendChild(hint);
+        fragment.appendChild(row);
+      });
+      return fragment;
+    }
+
+    async function runSubtitleSearch() {
+      const plan = state.playback;
+      if (!plan) return;
+      const operation = session.next('subtitle-search');
+      state.searchLanguage = el.searchLanguage.value || DEFAULT_SUBTITLE_LANGUAGE;
+      el.searchResults.replaceChildren();
+      el.searchStatus.textContent = 'Searching\u2026';
+
+      const url = API.subtitleSearch + '?id=' + encodeURIComponent(plan.id) +
+        '&language=' + encodeURIComponent(state.searchLanguage) +
+        '&q=' + encodeURIComponent(el.searchQuery.value || '');
+      let body;
+      try {
+        const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: operation.signal });
+        if (!session.current(operation)) return;
+        if (response.status === 401 || response.status === 403) {
+          el.searchStatus.textContent = 'Sign in on the admin page to search.';
+          return;
+        }
+        body = await response.json();
+      } catch (err) {
+        if (!session.current(operation)) return;
+        el.searchStatus.textContent = 'Could not reach the server.';
+        return;
+      }
+      if (!session.current(operation)) return;
+      if (!body || !body.ok) {
+        el.searchStatus.textContent = (body && body.error) || 'Search failed.';
+        return;
+      }
+      const results = body.results || [];
+      if (!results.length) {
+        el.searchStatus.textContent = 'Nothing found for that title and language.';
+        return;
+      }
+      el.searchStatus.textContent = results.length + ' found';
+      el.searchResults.replaceChildren(buildSearchResults(plan, results));
+    }
+
+    function openSubtitleSearch() {
+      if (!state.playback) return;
+      deps.closeSubtitleMenu();
+      const pref = trackPref();
+      state.searchLanguage = state.searchLanguage ||
+        (pref && pref.subtitle && pref.subtitle !== 'off' && pref.subtitle !== 'on'
+          ? pref.subtitle : DEFAULT_SUBTITLE_LANGUAGE);
+      el.searchTitle.textContent = state.playback.title || '';
+      el.searchQuery.value = state.playback.title || '';
+      renderSearchLanguages();
+      el.searchResults.replaceChildren();
+      el.searchStatus.textContent = '';
+      el.searchPanel.classList.remove('hidden');
+      el.searchQuery.focus();
+      runSubtitleSearch();
+    }
+
+    async function fetchSubtitle(fileId, language) {
+      const plan = state.playback;
+      if (!plan) return;
+      const operation = session.next('subtitle-source');
+      el.searchStatus.textContent = 'Downloading\u2026';
+      let response;
+      try {
+        response = await deps.postJSON(API.subtitleFetch, {
+          id: plan.id, file_id: Number(fileId), language: language
+        }, operation.signal);
+      } catch (err) {
+        if (!session.current(operation)) return;
+        el.searchStatus.textContent = 'Could not reach the server.';
+        return;
+      }
+      let body = null;
+      try { body = await response.json(); } catch (err) { /* reported below */ }
+      if (!session.current(operation)) return;
+      if (!response.ok || !body || !body.ok) {
+        el.searchStatus.textContent = (body && body.error) || 'Could not download it.';
+        return;
+      }
+      adoptSubtitleTracks(plan, body.subtitles, body.track);
+      closeSubtitleSearch(false);
+      deps.showToast('Subtitle added', 2500);
+    }
+
+    async function selectSubtitle(trackId, silent) {
+      const plan = state.playback;
+      if (!plan) return;
+
+      const track = state.subtitleTracks.find(item => item.id === trackId);
+
+      if ((track && track.burn_in_only) || state.burnSubtitle) {
+        state.burnSubtitle = track && track.burn_in_only ? trackId : '';
+        state.activeSubtitle = trackId;
+        deps.showToast('Updating subtitle rendering...', 3000);
+        deps.closeSubtitleMenu();
+        try {
+          const next = await deps.restartStream({ sub: state.burnSubtitle });
+          if (!next) return;
+          renderSubtitleMenu();
+        } catch (err) {
+          deps.showToast('Could not enable that track: ' + err.message, 4000);
+        }
+        return;
+      }
+
+      state.activeSubtitle = trackId;
+      if (!silent) {
+        writeTrackPref({ subtitle: trackId === 'off' ? 'off' : ((track && track.language) || 'on') });
+      }
+      applyActiveSubtitle();
+      renderSubtitleMenu();
+      deps.closeSubtitleMenu();
+      if (!silent) {
+        deps.showToast(trackId === 'off' ? 'Subtitles off'
+          : 'Subtitles: ' + (track ? track.label : ''), 1800);
+      }
+    }
+
+    function resetSubtitlePref() {
+      forgetTrackPref();
+      deps.showToast('Using the file\u2019s own tracks', 2000);
+      selectSubtitle(preferredSubtitle(state.subtitleTracks), true);
+    }
+
+    return {
+      clearTracks: clearSubtitleTracks,
+      startTicker: startSubtitleTicker,
+      stopTicker: stopSubtitleTicker,
+      placeLayer: placeSubtitleLayer,
+      attachTracks: attachSubtitleTracks,
+      renderFrame: renderSubtitleFrame,
+      paintCues: paintCues,
+      trackPref: trackPref,
+      writeTrackPref: writeTrackPref,
+      forgetTrackPref: forgetTrackPref,
+      appendPrefNote: appendPrefNote,
+      buildMenu: buildSubtitleMenu,
+      renderMenu: renderSubtitleMenu,
+      pickFile: pickSubtitleFile,
+      onFileChosen: onSubtitleFileChosen,
+      openSearch: openSubtitleSearch,
+      searchPanelOpen: searchPanelOpen,
+      closeSearch: closeSubtitleSearch,
+      runSearch: runSubtitleSearch,
+      fetch: fetchSubtitle,
+      select: selectSubtitle,
+      resetPref: resetSubtitlePref
+    };
+  }
+
+  window.LiteJelly = window.LiteJelly || {};
+  window.LiteJelly.createSubtitles = createSubtitles;
+  window.LiteJelly.trimLabel = trimLabel;
+})();

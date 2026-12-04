@@ -169,6 +169,9 @@ class ScriptSanityTests(unittest.TestCase):
     def test_player_menus_js_calls_resolve(self):
         self._check("player-menus.js")
 
+    def test_subtitles_js_calls_resolve(self):
+        self._check("subtitles.js")
+
     def test_admin_js_calls_resolve(self):
         self._check("admin.js")
 
@@ -226,7 +229,7 @@ class TrackPreferenceTests(unittest.TestCase):
     """
 
     def test_choices_are_stored_per_series(self):
-        code = strip_js_keep_strings(read("app.js"))
+        code = strip_js_keep_strings(read("app.js")) + strip_js_keep_strings(read("subtitles.js"))
         self.assertIn("TRACK_PREF_KEY", code)
         self.assertIn("series_id", code)
         for gone in ("'litejelly_subtitle'", "'litejelly_audio_lang'"):
@@ -234,7 +237,7 @@ class TrackPreferenceTests(unittest.TestCase):
                              "track choices must not be stored globally again")
 
     def test_both_menus_offer_a_reset(self):
-        code = strip_js_keep_strings(read("app.js"))
+        code = strip_js_keep_strings(read("app.js")) + strip_js_keep_strings(read("subtitles.js"))
         self.assertIn("resetSubtitlePref", code)
         self.assertIn("resetAudioPref", code)
         self.assertEqual(code.count("appendPrefNote(menu, pref"), 2,
@@ -337,6 +340,9 @@ class BracketBalanceTests(unittest.TestCase):
     def test_player_menus_js_is_balanced(self):
         self._check("player-menus.js")
 
+    def test_subtitles_js_is_balanced(self):
+        self._check("subtitles.js")
+
     def test_admin_js_is_balanced(self):
         self._check("admin.js")
 
@@ -435,7 +441,8 @@ class BrowserFloorTests(unittest.TestCase):
 
     def test_no_modern_javascript_syntax(self):
         code = "".join(strip_js(read(name)) for name in (
-            "app.js", "admin.js", "player-session.js", "transport.js", "player-menus.js"
+            "app.js", "admin.js", "player-session.js", "transport.js",
+            "player-menus.js", "subtitles.js"
         ))
         self.assertNotIn("?.", code, "optional chaining needs Chrome 80")
         self.assertNotIn("??", code, "nullish coalescing needs Chrome 80")

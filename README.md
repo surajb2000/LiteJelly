@@ -229,6 +229,7 @@ lucid-fermi/
 │   ├── app.js              # State machine, spatial navigation, custom video controls
 │   ├── player-menus.js     # Unified popup menu controller and focus restoration
 │   ├── player-session.js   # Playback lifetime, operation cancellation and held timeline
+│   ├── subtitles.js        # Subtitle cues, track retries, local uploads and OpenSubtitles search
 │   ├── transport.js        # Direct, MediaSource buffered, and classic stream transports
 │   ├── admin.html          # Settings page, served at /admin (separate from the TV UI)
 │   ├── admin.css           # Settings page styling, sharing the library's tokens
