@@ -13,7 +13,7 @@ This document outlines the architectural standards, code quality conventions, an
 2. **Zero Frontend Build Steps**:
    - The frontend must remain 100% vanilla HTML5, modern CSS3, and ES6+ JavaScript.
    - No `npm`, `node_modules`, Webpack, Vite, or frontend frameworks (React, Vue, etc.).
-   - Total frontend bundle payload must remain under 100 KB uncompressed.
+   - Total TV/library frontend payload must stay within the enforced budget in `tests/test_architecture.py` (400 KB uncompressed / 100 KB gzipped, excluding self-hosted fonts).
 3. **Low-Spec Device First (10-Foot UI)**:
    - Always optimize for budget smart TVs (such as 32-inch 720p screens with 512 MB – 1 GB RAM running Cloud TV Lite or older Android TV).
    - Every interactive element must be fully usable via TV remote D-pad (Arrow keys + Enter + Back).
@@ -41,9 +41,7 @@ This document outlines the architectural standards, code quality conventions, an
    `write_body`), never a handler's private members. Every acquired stream slot
    must be released on success, disconnect, failed spawn or rejected
    registration during shutdown.
-- Compatibility imports for `parse_range`, `ReadAhead` and the audio helpers
-   remain in `web.py`; do not remove them as unused imports without migrating
-   their callers. New tests should patch the owning playback/streaming module.
+- Do not re-export internal `playback` or `streaming` helpers from `web.py`; tests and callers import directly from the owning module (`playback.py`, `streaming.py`), enforced by `tests/test_architecture.py`.
 - Saved progress is keyed by (profile, video), never by screen. Every route that
    reads or writes progress resolves the request's `profile` through
    `Routes._profile`: blank means the default (lowest id), unknown answers 404.
@@ -212,6 +210,7 @@ No formatter, hook manager, package or browser is installed by these commands.
 ### Regression suites
 
 - Every new core feature or parser modification should include corresponding unit tests, added in the same change rather than deferred.
+  - `tests/test_architecture.py` — backend tier DAG, admin `require_admin` guard check, public config isolation, frontend-backend API contract checks, and client payload budget.
   - `tests/test_litejelly.py` — path containment, range parsing, subtitles, title parsing.
   - `tests/test_admin.py` — settings validation, admin access control, library reconfiguration.
   - `tests/test_avsync.py` — regression tests for the seeking and A/V sync fixes.

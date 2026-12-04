@@ -10,7 +10,7 @@ Heavy media servers like Plex, Jellyfin, or Emby often struggle on low-spec hard
 
 **LiteJelly** is built from the ground up to solve this:
 - **Zero Dependencies**: Pure Python standard library backend (no `pip install` required).
-- **Featherweight Frontend**: 193 KB of HTML, CSS and vanilla JavaScript for the whole player and library, with no frameworks and no build step. A further 445 KB of self-hosted font is fetched once and then cached for a year, so a return visit is the 193 KB alone. For comparison, the clients this replaces ship 10–30 MB of JavaScript before any of it runs.
+- **Featherweight Frontend**: 265 KB (~63 KB gzipped) of HTML, CSS and vanilla JavaScript for the whole player and library, with no frameworks and no build step. A further 445 KB of self-hosted font is fetched once and then cached for a year, so a return visit is the client assets alone. For comparison, the clients this replaces ship 10–30 MB of JavaScript before any of it runs.
 - **Smart Transcoding & Remuxing**: Offloads codec heavy-lifting (HEVC/x265, AC-3, DTS, 10-bit) to the host server via portable FFmpeg.
 - **10-Foot TV Experience**: The interface sizes itself to the screen it is on, judged by what the device can do rather than by what its user agent claims to be.
 - **Viewer Profiles**: SQLite-backed playback progress (WAL mode), kept per profile and shared across that profile's devices. With one profile nothing changes; add a second in Settings and each screen asks who is watching and remembers the answer.
@@ -202,6 +202,7 @@ lucid-fermi/
 │   ├── admin_routes.py     # Admin and account handlers: setup, sign-in, settings, keys
 │   ├── auth.py             # Password hashing, credential storage, sessions, lockout
 │   ├── chapters.py         # Chapter markers and the Skip intro / credits segments
+│   ├── codecs.py           # Codec policies, RFC 6381 MIME strings, media models and CapacityLimiter
 │   ├── config.py           # Configuration loading, validation, and CLI overrides
 │   ├── enrich.py           # Background metadata lookups, kept out of every request
 │   ├── ffmpeg.py           # Media probe, playback planner, quality ladders, transcode commands
@@ -212,6 +213,7 @@ lucid-fermi/
 │   ├── opensubtitles.py    # Subtitle search and download, and the account it needs
 │   ├── paths.py            # Realpath containment and symlink traversal guards
 │   ├── playback.py         # Request-local playback options, payloads and commands
+│   ├── provider_parsers.py # Pure response parsers and data models for online metadata
 │   ├── providers.py        # TVmaze, AniList, AniSkip, TheIntroDB, TMDb and OMDb clients with a versioned on-disk cache
 │   ├── settings.py         # settings.json load/save and admin input validation
 │   ├── store.py            # Per-profile progress, media identities and database upgrades
@@ -225,7 +227,9 @@ lucid-fermi/
 │   ├── index.html          # Semantic HTML5 layout with accessible templates
 │   ├── style.css           # Device profiles, tile shapes, player OSD, @supports layer
 │   ├── app.js              # State machine, spatial navigation, custom video controls
+│   ├── player-menus.js     # Unified popup menu controller and focus restoration
 │   ├── player-session.js   # Playback lifetime, operation cancellation and held timeline
+│   ├── transport.js        # Direct, MediaSource buffered, and classic stream transports
 │   ├── admin.html          # Settings page, served at /admin (separate from the TV UI)
 │   ├── admin.css           # Settings page styling, sharing the library's tokens
 │   ├── admin.js            # Settings form, directory picker, save/validation handling
@@ -234,6 +238,7 @@ lucid-fermi/
 │   └── site.webmanifest    # Web app manifest for mobile home screen installs
 │
 ├── tests/                  # Automated test suite
+│   ├── test_architecture.py # Layer DAG, admin auth guards, API contracts and bundle budget
 │   ├── test_litejelly.py   # Unit tests for containment, ranges, subtitles, and titles
 │   ├── test_admin.py       # Settings validation, admin access control, library rebuild
 │   ├── test_audio.py       # Audio track listing, selection and per-show memory
