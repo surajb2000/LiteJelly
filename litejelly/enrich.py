@@ -129,45 +129,50 @@ class Enricher:
         with self._lock:
             self._pending_updates = True
 
+    def _download_artwork(self, urls: list[str]) -> bool:
+        for url in urls:
+            if self._stop.is_set():
+                return False
+            if url:
+                self.providers.artwork(url)
+        return True
+
+    def _run_series(self, title: str, anime: bool) -> None:
+        info = self.providers.series(title, anime)
+        if info is None:
+            log.debug("No online match for %r", title)
+            return
+        log.info("Found %s on %s", info.title or title, info.source)
+        urls = [info.poster_url, info.backdrop_url]
+        urls.extend(member.get("image") or "" for member in info.cast)
+        if self._download_artwork(urls):
+            self._mark_updated()
+
+    def _run_movie(self, title: str, year) -> None:
+        info = self.providers.movie(title, year)
+        if info is None:
+            log.debug("No online match for film %r", title)
+            return
+        log.info("Found %s on %s", info.title or title, info.source)
+        if self._download_artwork([info.poster_url]):
+            self._mark_updated()
+
+    def _run_skip(self, mal_id: int, episode: int) -> None:
+        if self.providers.skip_times(mal_id, episode):
+            self._mark_updated()
+
+    def _run_intro(self, imdb_id: str, season, episode, duration: float) -> None:
+        found = self.providers.intro_times(imdb_id, season, episode, duration)
+        log.debug("TheIntroDB: %d segment(s) for %s s%se%s",
+                  len(found), imdb_id, season, episode)
+
     def _run(self, job) -> None:
-        kind = job[0]
-        if kind == "series":
-            _, title, anime = job
-            info = self.providers.series(title, anime)
-            if info is None:
-                log.debug("No online match for %r", title)
-                return
-            log.info("Found %s on %s", info.title or title, info.source)
-            if self._stop.is_set():
-                return
-            if info.poster_url:
-                self.providers.artwork(info.poster_url)
-            if info.backdrop_url and not self._stop.is_set():
-                self.providers.artwork(info.backdrop_url)
-            for member in info.cast:
-                if self._stop.is_set():
-                    return
-                if member.get("image"):
-                    self.providers.artwork(member["image"])
-            self._mark_updated()
-        elif kind == "movie":
-            _, title, year = job
-            info = self.providers.movie(title, year)
-            if info is None:
-                log.debug("No online match for film %r", title)
-                return
-            log.info("Found %s on %s", info.title or title, info.source)
-            if self._stop.is_set():
-                return
-            if info.poster_url:
-                self.providers.artwork(info.poster_url)
-            self._mark_updated()
-        elif kind == "skip":
-            _, mal_id, episode = job
-            if self.providers.skip_times(mal_id, episode):
-                self._mark_updated()
-        elif kind == "intro":
-            _, imdb_id, season, episode, duration = job
-            found = self.providers.intro_times(imdb_id, season, episode, duration)
-            log.debug("TheIntroDB: %d segment(s) for %s s%se%s",
-                      len(found), imdb_id, season, episode)
+        handlers = {
+            "series": self._run_series,
+            "movie": self._run_movie,
+            "skip": self._run_skip,
+            "intro": self._run_intro,
+        }
+        handler = handlers.get(job[0])
+        if handler is not None:
+            handler(*job[1:])
