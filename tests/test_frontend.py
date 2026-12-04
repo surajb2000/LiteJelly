@@ -163,11 +163,32 @@ class ScriptSanityTests(unittest.TestCase):
     def test_app_js_calls_resolve(self):
         self._check("app.js")
 
+    def test_transport_js_calls_resolve(self):
+        self._check("transport.js")
+
+    def test_player_menus_js_calls_resolve(self):
+        self._check("player-menus.js")
+
     def test_admin_js_calls_resolve(self):
         self._check("admin.js")
 
     def test_player_session_calls_resolve(self):
         self._check("player-session.js")
+
+    def test_litejelly_namespace_contracts(self):
+        """Every window.LiteJelly.<member> used in app.js must be exported by an earlier script."""
+        html = read("index.html")
+        scripts = re.findall(r'src="/static/([^"]+\.js)"', html)
+        self.assertIn("app.js", scripts)
+        earlier = scripts[:scripts.index("app.js")]
+        exported = set()
+        for name in earlier:
+            code = strip_js_keep_strings(read(name))
+            exported.update(re.findall(r"window\.LiteJelly\.([A-Za-z_$][\w$]*)\s*=", code))
+        app_code = strip_js_keep_strings(read("app.js"))
+        used = set(re.findall(r"window\.LiteJelly\.([A-Za-z_$][\w$]*)\s*\(", app_code))
+        missing = sorted(used - exported)
+        self.assertEqual(missing, [], f"app.js calls missing LiteJelly exports: {missing}")
 
 
 class ElementIdTests(unittest.TestCase):
@@ -310,6 +331,12 @@ class BracketBalanceTests(unittest.TestCase):
     def test_app_js_is_balanced(self):
         self._check("app.js")
 
+    def test_transport_js_is_balanced(self):
+        self._check("transport.js")
+
+    def test_player_menus_js_is_balanced(self):
+        self._check("player-menus.js")
+
     def test_admin_js_is_balanced(self):
         self._check("admin.js")
 
@@ -407,7 +434,9 @@ class BrowserFloorTests(unittest.TestCase):
     """
 
     def test_no_modern_javascript_syntax(self):
-        code = strip_js(read("app.js")) + strip_js(read("admin.js"))
+        code = "".join(strip_js(read(name)) for name in (
+            "app.js", "admin.js", "player-session.js", "transport.js", "player-menus.js"
+        ))
         self.assertNotIn("?.", code, "optional chaining needs Chrome 80")
         self.assertNotIn("??", code, "nullish coalescing needs Chrome 80")
         self.assertNotRegex(code, r"\.flatMap\(", "flatMap needs Chrome 69")

@@ -121,11 +121,11 @@ class StreamRecoveryTests(unittest.TestCase):
         def shrink_thresholds(route):
             source = route.fetch().text()
             for before, after in THRESHOLDS:
-                self.assertEqual(source.count(before), 1, f"app.js no longer contains {before!r}")
+                self.assertEqual(source.count(before), 1, f"transport.js no longer contains {before!r}")
                 source = source.replace(before, after)
             route.fulfill(body=source, content_type="application/javascript")
 
-        page.route("**/static/app.js", shrink_thresholds)
+        page.route("**/static/transport.js", shrink_thresholds)
         # The old 15 s request timeout, scaled down: a paused reader is cut after one second.
         with mock.patch("litejelly.streaming.STREAM_WRITE_TIMEOUT", 1.0):
             page.goto(f"http://127.0.0.1:{self.port}/")

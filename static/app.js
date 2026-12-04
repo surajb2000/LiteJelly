@@ -207,6 +207,8 @@
   let cardTemplate = null;
   let thumbObserver = null;
   let thumbFallbackTimer = null;
+  let transport = null;
+  let menus = null;
 
   // --- Utilities -------------------------------------------------------
   function formatTime(seconds) {
@@ -254,6 +256,20 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
+  }
+
+  function cancelRetry(timerKey) {
+    if (state[timerKey]) clearTimeout(state[timerKey]);
+    state[timerKey] = null;
+  }
+
+  function scheduleRetry(timerKey, delays, attempt, fn) {
+    cancelRetry(timerKey);
+    if (attempt >= delays.length) return;
+    state[timerKey] = setTimeout(() => {
+      state[timerKey] = null;
+      fn();
+    }, delays[attempt]);
   }
 
   function showToast(message, duration) {
@@ -378,7 +394,7 @@
     }
     renderViewerButton();
     closeViewerPicker();
-    closeSeries();
+    closeSeries(true);
     loadLibrary();
   }
 
@@ -1066,25 +1082,34 @@
     if (!state.seriesId) el.sectionTitle.textContent = label;
   }
 
-  function openSeries(seriesId) {
+  function openSeries(seriesId, skipHistory) {
     const group = seriesById(seriesId);
     if (!group) return;
+    const entering = state.seriesId !== seriesId;
     state.seriesId = seriesId;
     state.season = 'all';
     state.seriesData = null;
+    if (entering && !skipHistory && window.history && history.pushState &&
+        (!history.state || history.state.view !== 'SERIES' || history.state.seriesId !== seriesId)) {
+      history.pushState({ view: 'SERIES', seriesId: seriesId }, '');
+    }
     renderSeriesHeader(group);
     applyFilters();
     loadSeries(seriesId);
     window.scrollTo(0, 0);
   }
 
-  function closeSeries() {
+  function closeSeries(skipHistory) {
     if (!state.seriesId) return false;
     state.seriesId = null;
     state.season = 'all';
     state.seriesData = null;
     renderSeriesHeader(null);
     applyFilters();
+    if (!skipHistory && window.history && history.back &&
+        history.state && history.state.view === 'SERIES') {
+      history.back();
+    }
     return true;
   }
 
@@ -1877,15 +1902,13 @@
   const SKIP_RETRY_DELAYS = [2500, 6000, 15000];
 
   function cancelSkipRetry() {
-    if (state.skipRetry) clearTimeout(state.skipRetry);
-    state.skipRetry = null;
+    cancelRetry('skipRetry');
   }
 
   function scheduleSkipRetry(plan, attempt) {
     cancelSkipRetry();
     if (!plan.skip_pending || attempt >= SKIP_RETRY_DELAYS.length) return;
-    state.skipRetry = setTimeout(async () => {
-      state.skipRetry = null;
+    scheduleRetry('skipRetry', SKIP_RETRY_DELAYS, attempt, async () => {
       if (state.playback !== plan) return;
       try {
         const data = await getJSON(API.skip + '?id=' + encodeURIComponent(plan.id));
@@ -1902,7 +1925,7 @@
         // Offline or the lookup failed; the episode just has no skip button.
       }
       scheduleSkipRetry(plan, attempt + 1);
-    }, SKIP_RETRY_DELAYS[attempt]);
+    });
   }
 
   function renderSegmentMarkers(plan) {
@@ -2145,391 +2168,25 @@
     }
   }
 
-  // --- MediaSource transport -------------------------------------------
-  //
-  // A piped fMP4 handed straight to <video src> has no timeline the browser
-  // can seek within: every seek restarts ffmpeg and the clock is faked with
-  // state.offset. Feeding the same pipe through MediaSource gives the browser
-  // absolute timestamps, so a seek inside the buffer is instant and a stream
-  // copy can start at the keyframe before the target while the browser
-  // decodes up to the exact frame. Anything that goes wrong drops back to the
-  // plain <video src> path for the rest of that playback.
-  const MSE_AHEAD_MAX = 90;      // stop pulling once this much is buffered ahead
-  const MSE_AHEAD_RESUME = 30;   // pull again when the reserve falls to this
-  const MSE_BEHIND_KEEP = 30;    // seconds kept behind the playhead for back-seeks
-  const MSE_POLL_MS = 500;
-  const MSE_QUEUE_MAX = 8;
-
-  const mse = {
-    source: null, buffer: null, objectUrl: null, reader: null,
-    queue: [], serial: 0, plan: null, quotaRetries: 0, lastData: 0
-  };
-
-  // A stream that ends right after the last reconnect is failing, not idling.
-  const RECONNECT_QUICK_MS = 5000;
-  const RECONNECT_QUICK_MAX = 3;
-  const STALL_WATCH_MS = 10000;
-  const reconnect = { last: 0, quick: 0 };
-
-  function streamMayReconnect() {
-    const now = Date.now();
-    reconnect.quick = now - reconnect.last < RECONNECT_QUICK_MS ? reconnect.quick + 1 : 0;
-    reconnect.last = now;
-    return reconnect.quick < RECONNECT_QUICK_MAX;
-  }
-
+  // --- MediaSource transport (delegates to static/transport.js) ----------
   function transportPreference() {
-    try { return localStorage.getItem('litejelly_transport') || 'auto'; }
-    catch (err) { return 'auto'; }
-  }
-
-  function mseSupported(plan) {
-    if (!plan || !plan.mime || plan.native_seek) return false;
-    if (state.mseFailures >= 2 || transportPreference() === 'classic') return false;
-    if (!window.MediaSource || typeof MediaSource.isTypeSupported !== 'function') return false;
-    if (!window.fetch || !window.ReadableStream || !window.URL || !URL.createObjectURL) return false;
-    try { return MediaSource.isTypeSupported(plan.mime); } catch (err) { return false; }
-  }
-
-  function mseActive() {
-    return state.transport === 'mse' && !!mse.buffer && !!mse.source &&
-      mse.source.readyState === 'open';
-  }
-
-  function bufferedRangeAt(time) {
-    const ranges = el.video.buffered;
-    for (let i = 0; i < ranges.length; i++) {
-      if (ranges.start(i) <= time + 0.5 && ranges.end(i) >= time - 0.5) {
-        return { start: ranges.start(i), end: ranges.end(i) };
-      }
-    }
-    return null;
-  }
-
-  function mseBufferedAhead() {
-    const range = bufferedRangeAt(el.video.currentTime);
-    return range ? range.end - el.video.currentTime : 0;
-  }
-
-  function mseIsBuffered(time) {
-    const ranges = el.video.buffered;
-    for (let i = 0; i < ranges.length; i++) {
-      // Some runway after the target, or the seek stalls immediately.
-      if (ranges.start(i) <= time + 0.1 && ranges.end(i) >= time + 1) return true;
-    }
-    return false;
+    return window.LiteJelly.transportPreference();
   }
 
   function mseTeardown() {
-    playerSession.cancel('stream');
-    mse.serial++;
-    if (mse.reader) { try { mse.reader.cancel(); } catch (err) { /* already closed */ } }
-    mse.reader = null;
-    mse.queue = [];
-    if (mse.buffer) {
-      mse.buffer.removeEventListener('updateend', mseFlush);
-      mse.buffer.removeEventListener('error', mseOnBufferError);
-    }
-    if (mse.objectUrl) { try { URL.revokeObjectURL(mse.objectUrl); } catch (err) { /* ignore */ } }
-    mse.source = null;
-    mse.buffer = null;
-    mse.objectUrl = null;
-    mse.plan = null;
-    mse.quotaRetries = 0;
+    if (transport) transport.teardown();
   }
 
-  function mseOpen(plan, point, target) {
-    mseTeardown();
-    const serial = mse.serial;
-    const source = new MediaSource();
-    mse.source = source;
-    mse.plan = plan;
-    mse.objectUrl = URL.createObjectURL(source);
-    source.addEventListener('sourceopen', () => {
-      if (serial !== mse.serial) return;
-      let buffer;
-      try {
-        buffer = source.addSourceBuffer(plan.mime);
-        if (plan.duration > 0) source.duration = plan.duration;
-      } catch (err) {
-        mseFallback('MediaSource refused ' + plan.mime, target);
-        return;
-      }
-      mse.buffer = buffer;
-      buffer.addEventListener('updateend', mseFlush);
-      buffer.addEventListener('error', mseOnBufferError);
-      msePump(point, target);
-    }, { once: true });
-    el.video.src = mse.objectUrl;
+  function bufferedRangeAt(time) {
+    return transport ? transport.bufferedRangeAt(time) : null;
   }
 
-  function mseIdle(buffer, operation) {
-    if (!buffer.updating) return Promise.resolve();
-    return new Promise(done => {
-      const finish = () => { buffer.removeEventListener('updateend', finish); done(); };
-      buffer.addEventListener('updateend', finish, { once: true });
-      operation.cleanups.push(finish);
-    });
-  }
-
-  function sleep(ms) {
-    return new Promise(done => setTimeout(done, ms));
-  }
-
-  async function msePump(point, target) {
-    const buffer = mse.buffer;
-    const plan = mse.plan;
-    if (!buffer || !plan) return;
-    const operation = playerSession.next('stream');
-    const serial = ++mse.serial;
-    mse.lastData = Date.now();
-    if (mse.reader) { try { mse.reader.cancel(); } catch (err) { /* already closed */ } }
-    mse.reader = null;
-    mse.queue = [];
-
-    await mseIdle(buffer, operation);
-    if (serial !== mse.serial) return;
-    try {
-      // abort() drops any half-parsed box from the previous stream; the new
-      // one starts with its own init segment.
-      buffer.abort();
-      buffer.timestampOffset = point.landing;
-    } catch (err) {
-      mseFallback('SourceBuffer reset failed: ' + err.name, target);
-      return;
-    }
-
-    let response;
-    try {
-      response = await fetch(streamUrl(plan, point.ss), { cache: 'no-store', signal: operation.signal });
-      if (!response.ok || !response.body) throw new Error('HTTP ' + response.status);
-    } catch (err) {
-      if (serial !== mse.serial) return;
-      mseFallback('stream request failed: ' + err.message, target);
-      return;
-    }
-    if (serial !== mse.serial) {
-      try { response.body.cancel(); } catch (err) { /* ignore */ }
-      return;
-    }
-    const reader = response.body.getReader();
-    mse.reader = reader;
-
-    for (;;) {
-      // Backpressure: with enough buffered ahead, stop pulling. The socket
-      // fills, ffmpeg blocks on its pipe and the server stops spending CPU.
-      if (mseBufferedAhead() > MSE_AHEAD_MAX) {
-        while (serial === mse.serial && mseBufferedAhead() > MSE_AHEAD_RESUME) {
-          await sleep(MSE_POLL_MS);
-        }
-      }
-      while (serial === mse.serial && mse.queue.length >= MSE_QUEUE_MAX) {
-        await sleep(50);
-      }
-      if (serial !== mse.serial) return;
-
-      let result;
-      try {
-        result = await reader.read();
-      } catch (err) {
-        result = { done: true };
-      }
-      if (serial !== mse.serial) return;
-      if (result.done) break;
-      mse.lastData = Date.now();
-      mse.queue.push(result.value);
-      mseFlush();
-    }
-    mse.reader = null;
-    mseOnStreamEnd(serial);
-  }
-
-  function mseFlush() {
-    const buffer = mse.buffer;
-    if (!buffer || buffer.updating || !mseActive()) return;
-    const now = el.video.currentTime;
-    const ranges = el.video.buffered;
-    if (ranges.length && ranges.start(0) < now - MSE_BEHIND_KEEP - 10) {
-      try {
-        buffer.remove(0, now - MSE_BEHIND_KEEP);
-        return;
-      } catch (err) { /* fall through and keep appending */ }
-    }
-    if (!mse.queue.length) return;
-    const chunk = mse.queue.shift();
-    try {
-      buffer.appendBuffer(chunk);
-      mse.quotaRetries = 0;
-    } catch (err) {
-      if (err && err.name === 'QuotaExceededError' && mse.quotaRetries < 3) {
-        mse.quotaRetries++;
-        mse.queue.unshift(chunk);
-        mseEvict(now);
-        return;
-      }
-      mseFallback('append failed: ' + (err && err.name), displayTime());
-    }
-  }
-
-  // Free whatever is furthest from the playhead; updateend retries the append.
-  function mseEvict(now) {
-    const buffer = mse.buffer;
-    const ranges = el.video.buffered;
-    if (!buffer || !ranges.length) return;
-    const last = ranges.end(ranges.length - 1);
-    try {
-      if (last > now + MSE_AHEAD_MAX + 30) {
-        buffer.remove(now + MSE_AHEAD_MAX + 30, Infinity);
-      } else if (ranges.start(0) < now - 5) {
-        buffer.remove(0, now - 5);
-      } else {
-        mseFallback('buffer quota exhausted', displayTime());
-      }
-    } catch (err) {
-      mseFallback('eviction failed: ' + (err && err.name), displayTime());
-    }
-  }
-
-  function mseOnStreamEnd(serial) {
-    const finish = () => {
-      if (serial !== mse.serial || !mseActive()) return;
-      if (mse.queue.length || mse.buffer.updating) { setTimeout(finish, 100); return; }
-      const duration = displayDuration();
-      const range = bufferedRangeAt(el.video.currentTime);
-      const end = range ? range.end : 0;
-      if (!duration || end >= duration - 2) {
-        try { mse.source.endOfStream(); } catch (err) { /* already ended */ }
-        return;
-      }
-      // The pipe stopped short (ffmpeg exited, the server timed out an idle
-      // pipe, a network blip): pick up where the data ends, every time. Only a
-      // stream that keeps dying at once is given up on.
-      if (end > 0 && streamMayReconnect()) {
-        resolveLanding(mse.plan, end, false).then(point => {
-          if (serial === mse.serial && mseActive()) msePump(point, end);
-        });
-      } else {
-        mseFallback('stream keeps ending early', displayTime());
-      }
-    };
-    finish();
-  }
-
-  // A silent connection raises no error, so waiting with nothing buffered and
-  // nothing arriving is the only sign of it.
   function watchStall() {
-    if (state.transport !== 'mse' || !playerSession.active) return;
-    clearTimeout(state.stallTimer);
-    state.stallTimer = setTimeout(checkStall, STALL_WATCH_MS);
+    if (transport) transport.watchStall();
   }
 
-  function checkStall() {
-    state.stallTimer = null;
-    const plan = state.playback;
-    if (!plan || !mseActive() || el.video.paused || el.video.seeking) return;
-    if (mseBufferedAhead() > 0.5) return;
-    if (Date.now() - mse.lastData < STALL_WATCH_MS) { watchStall(); return; }
-    const target = displayTime();
-    const operation = playerSession.next('source');
-    resolveLanding(plan, target, false, operation.signal).then(point => {
-      if (!playerSession.current(operation) || !mseActive()) return;
-      msePump(point, target);
-    }).catch(() => {});
-  }
-
-  function mseOnBufferError() {
-    mseFallback('SourceBuffer error', displayTime());
-  }
-
-  function mseFallback(reason, resumeAt) {
-    if (state.transport !== 'mse') return;
-    const plan = state.playback;
-    state.mseFailures++;
-    mseTeardown();
-    state.transport = 'classic';
-    if (window.console && console.warn) console.warn('MediaSource fallback: ' + reason);
-    showToast('Switched to classic streaming', 3000);
-    if (!plan) return;
-    const operation = playerSession.next('source');
-    classicLoad(resumeAt, false, operation).then(() => {
-      if (state.playback === plan) {
-        el.osdBadge.title = describePipeline(plan) + '\n' + describeTransport();
-      }
-    });
-  }
-
-  async function mseLoad(target, initial, forward, operation) {
-    const plan = state.playback;
-    const video = el.video;
-    state.offset = 0;
-    if (!initial && mseActive()) {
-      if (mseIsBuffered(target)) {
-        video.currentTime = target;
-        return;
-      }
-      const point = await resolveLanding(plan, target, forward, operation.signal);
-      if (!playerSession.current(operation) || state.playback !== plan || !mseActive()) return;
-      // The browser waits at the target until data covering it arrives, and
-      // decodes from the keyframe before it on its own.
-      video.currentTime = target;
-      msePump(point, target);
-      return;
-    }
-    const point = await resolveLanding(plan, target, forward, operation.signal);
-    if (!playerSession.current(operation) || state.playback !== plan) return;
-    mseOpen(plan, point, target);
-    beginPlayback(video, operation);
-    attachSubtitleTracks();
-  }
-
-  async function classicLoad(target, forward, operation) {
-    const plan = state.playback;
-    const video = el.video;
-    const point = await resolveLanding(plan, target, forward, operation.signal);
-    if (!playerSession.current(operation) || state.playback !== plan) return;
-    state.offset = point.landing;
-    video.src = streamUrl(plan, point.ss);
-    beginPlayback(video, operation);
-    attachSubtitleTracks();
-  }
-
-  function describeTransport() {
-    if (state.transport === 'mse') return 'Delivery: buffered stream (seeks inside the buffer are instant)';
-    if (state.transport === 'classic') return 'Delivery: classic stream (each seek restarts the pipe)';
-    return 'Delivery: direct file';
-  }
-
-  async function loadSource(time, initial, forward) {
-    const plan = state.playback;
-    if (!plan) return;
-    const video = el.video;
-    const target = Math.max(0, time || 0);
-    const operation = playerSession.next('source');
-
-    if (plan.native_seek) {
-      state.offset = 0;
-      if (!initial) {
-        video.currentTime = target;
-        return;
-      }
-      mseTeardown();
-      state.transport = 'direct';
-      video.src = plan.url;
-      beginPlayback(video, operation);
-      attachSubtitleTracks();
-    } else {
-      if (initial) {
-        mseTeardown();
-        reconnect.last = 0;
-        reconnect.quick = 0;
-        state.transport = mseSupported(plan) ? 'mse' : 'classic';
-      }
-      if (state.transport === 'mse') await mseLoad(target, initial, forward, operation);
-      else await classicLoad(target, forward, operation);
-    }
-    if (initial && state.playback === plan) {
-      el.osdBadge.title = describePipeline(plan) + '\n' + describeTransport();
-    }
+  function loadSource(time, initial, forward) {
+    return transport ? transport.load(time, initial, forward) : Promise.resolve();
   }
 
   function seekTo(seconds, forward) {
@@ -2967,31 +2624,16 @@
     const menu = el.subtitleMenu;
     menu.replaceChildren();
     updateSubtitleLabel();
-
-    const heading = document.createElement('div');
-    heading.className = 'popup-heading';
-    heading.textContent = 'Subtitles';
-    menu.appendChild(heading);
+    menu.appendChild(window.LiteJelly.popupHeading('Subtitles'));
 
     const makeItem = (id, label, detail) => {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'popup-item';
-      item.setAttribute('role', 'menuitemradio');
-      item.setAttribute('aria-checked', String(state.activeSubtitle === id));
+      const item = window.LiteJelly.popupItem({
+        role: 'menuitemradio',
+        checked: state.activeSubtitle === id,
+        label: label,
+        detail: detail
+      });
       item.dataset.trackId = id;
-
-      const text = document.createElement('span');
-      text.className = 'popup-item-label';
-      text.textContent = label;
-      item.appendChild(text);
-
-      if (detail) {
-        const hint = document.createElement('span');
-        hint.className = 'popup-item-hint';
-        hint.textContent = detail;
-        item.appendChild(hint);
-      }
       menu.appendChild(item);
     };
 
@@ -3021,21 +2663,8 @@
 
   function appendSubtitleSources(menu) {
     const action = (role, label, detail) => {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'popup-item';
-      item.setAttribute('role', 'menuitem');
+      const item = window.LiteJelly.popupItem({ role: 'menuitem', label: label, detail: detail });
       item.dataset.role = role;
-
-      const text = document.createElement('span');
-      text.className = 'popup-item-label';
-      text.textContent = label;
-      item.appendChild(text);
-
-      const hint = document.createElement('span');
-      hint.className = 'popup-item-hint';
-      hint.textContent = detail;
-      item.appendChild(hint);
       menu.appendChild(item);
     };
 
@@ -3202,10 +2831,18 @@
     runSubtitleSearch();
   }
 
-  function closeSubtitleSearch() {
+  function searchPanelOpen() {
+    return !!el.searchPanel && !el.searchPanel.classList.contains('hidden');
+  }
+
+  function closeSubtitleSearch(restoreFocus) {
+    const wasOpen = searchPanelOpen();
     playerSession.cancel('subtitle-search');
     playerSession.cancel('subtitle-source');
     el.searchPanel.classList.add('hidden');
+    if (wasOpen && restoreFocus && el.btnSubtitles && el.btnSubtitles.offsetParent !== null) {
+      el.btnSubtitles.focus();
+    }
   }
 
   function renderSearchLanguages() {
@@ -3351,45 +2988,12 @@
         : 'Subtitles: ' + (track ? track.label : ''), 1800);
     }
   }
-  /* Put a popup directly above the control that opened it.
-   *
-   * Every menu used to be pinned to the bottom right, so pressing Subtitles
-   * on the left opened a panel on the far right, and two menus could land on
-   * top of each other.
-   */
-  function anchorMenu(menu, button) {
-    if (!button || button.offsetParent === null) return;
-    const host = el.player.getBoundingClientRect();
-    const rect = button.getBoundingClientRect();
-    const margin = 16;
-
-    menu.style.right = 'auto';
-    menu.style.bottom = Math.round(host.bottom - rect.top + 12) + 'px';
-
-    const width = menu.offsetWidth;
-    let left = rect.left + rect.width / 2 - width / 2 - host.left;
-    left = Math.max(margin, Math.min(left, host.width - width - margin));
-    menu.style.left = Math.round(left) + 'px';
-  }
-
   function toggleSubtitleMenu() {
-    if (el.subtitleMenu.classList.contains('hidden')) {
-      closeMenus();
-      renderSubtitleMenu();
-      el.subtitleMenu.classList.remove('hidden');
-      anchorMenu(el.subtitleMenu, el.btnSubtitles);
-      el.btnSubtitles.setAttribute('aria-expanded', 'true');
-      const first = $('.popup-item', el.subtitleMenu);
-      if (first) first.focus();
-      showOSD(true);
-    } else {
-      closeSubtitleMenu();
-    }
+    if (menus) menus.toggle('subtitle');
   }
 
   function closeSubtitleMenu() {
-    el.subtitleMenu.classList.add('hidden');
-    el.btnSubtitles.setAttribute('aria-expanded', 'false');
+    if (menus) menus.close('subtitle', false);
   }
 
   // --- Audio tracks ----------------------------------------------------
@@ -3428,29 +3032,16 @@
   function renderAudioMenu() {
     const menu = el.audioMenu;
     menu.replaceChildren();
-
-    const heading = document.createElement('div');
-    heading.className = 'popup-heading';
-    heading.textContent = 'Audio';
-    menu.appendChild(heading);
+    menu.appendChild(window.LiteJelly.popupHeading('Audio'));
 
     state.audioTracks.forEach(track => {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'popup-item';
-      item.setAttribute('role', 'menuitemradio');
-      item.setAttribute('aria-checked', String(state.audioTrack === track.index));
+      const item = window.LiteJelly.popupItem({
+        role: 'menuitemradio',
+        checked: state.audioTrack === track.index,
+        label: track.label,
+        detail: track.codec + (track.default ? ' \u00b7 Default' : '')
+      });
       item.dataset.audioIndex = String(track.index);
-
-      const text = document.createElement('span');
-      text.className = 'popup-item-label';
-      text.textContent = track.label;
-      item.appendChild(text);
-
-      const hint = document.createElement('span');
-      hint.className = 'popup-item-hint';
-      hint.textContent = track.codec + (track.default ? ' \u00b7 Default' : '');
-      item.appendChild(hint);
       menu.appendChild(item);
     });
 
@@ -3477,24 +3068,11 @@
   }
 
   function toggleAudioMenu() {
-    if (state.audioTracks.length < 2) return;
-    if (el.audioMenu.classList.contains('hidden')) {
-      closeMenus();
-      renderAudioMenu();
-      el.audioMenu.classList.remove('hidden');
-      anchorMenu(el.audioMenu, el.btnAudio);
-      el.btnAudio.setAttribute('aria-expanded', 'true');
-      const first = $('.popup-item', el.audioMenu);
-      if (first) first.focus();
-      showOSD(true);
-    } else {
-      closeAudioMenu();
-    }
+    if (menus) menus.toggle('audio');
   }
 
   function closeAudioMenu() {
-    el.audioMenu.classList.add('hidden');
-    el.btnAudio.setAttribute('aria-expanded', 'false');
+    if (menus) menus.close('audio', false);
   }
 
   function resetAudioPref() {
@@ -3520,26 +3098,10 @@
   function renderQualityMenu() {
     const menu = el.qualityMenu;
     menu.replaceChildren();
-
-    const heading = document.createElement('div');
-    heading.className = 'popup-heading';
-    heading.textContent = 'Quality';
-    menu.appendChild(heading);
+    menu.appendChild(window.LiteJelly.popupHeading('Quality'));
 
     const plan = state.playback;
     state.qualities.forEach(level => {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'popup-item';
-      item.setAttribute('role', 'menuitemradio');
-      item.setAttribute('aria-checked', String(state.quality === level.id));
-      item.dataset.qualityId = level.id;
-
-      const text = document.createElement('span');
-      text.className = 'popup-item-label';
-      text.textContent = level.label;
-      item.appendChild(text);
-
       let hint = '';
       if (level.id === 'auto') hint = 'Server default';
       else if (level.id === 'original') {
@@ -3549,12 +3111,13 @@
       } else {
         hint = 'Re-encode, smaller';
       }
-      if (hint) {
-        const note = document.createElement('span');
-        note.className = 'popup-item-hint';
-        note.textContent = hint;
-        item.appendChild(note);
-      }
+      const item = window.LiteJelly.popupItem({
+        role: 'menuitemradio',
+        checked: state.quality === level.id,
+        label: level.label,
+        detail: hint
+      });
+      item.dataset.qualityId = level.id;
       menu.appendChild(item);
     });
 
@@ -3595,60 +3158,28 @@
   }
 
   function toggleQualityMenu() {
-    if (el.qualityMenu.classList.contains('hidden')) {
-      closeMenus();
-      renderQualityMenu();
-      el.qualityMenu.classList.remove('hidden');
-      anchorMenu(el.qualityMenu, el.btnQuality);
-      el.btnQuality.setAttribute('aria-expanded', 'true');
-      const first = $('.popup-item', el.qualityMenu);
-      if (first) first.focus();
-      showOSD(true);
-    } else {
-      closeQualityMenu();
-    }
+    if (menus) menus.toggle('quality');
   }
 
   function closeQualityMenu() {
-    el.qualityMenu.classList.add('hidden');
-    el.btnQuality.setAttribute('aria-expanded', 'false');
+    if (menus) menus.close('quality', false);
   }
 
   function menusOpen() {
-    return !el.subtitleMenu.classList.contains('hidden') ||
-      !el.audioMenu.classList.contains('hidden') ||
-      !el.qualityMenu.classList.contains('hidden') ||
-      !el.optionsMenu.classList.contains('hidden') ||
-      !el.timingMenu.classList.contains('hidden');
+    return !!(menus && menus.isOpen());
   }
 
   function closeMenus() {
-    closeSubtitleSearch();
-    closeSubtitleMenu();
-    closeAudioMenu();
-    closeQualityMenu();
-    closeTimingMenu();
-    closeOptionsMenu();
+    if (menus) menus.closeAll(false);
+    else closeSubtitleSearch();
   }
 
   function toggleOptionsMenu() {
-    if (el.optionsMenu.classList.contains('hidden')) {
-      closeMenus();
-      el.optionsMenu.classList.remove('hidden');
-      anchorMenu(el.optionsMenu, el.btnOptions);
-      el.btnOptions.setAttribute('aria-expanded', 'true');
-      const first = $('.popup-item', el.optionsMenu);
-      if (first) first.focus();
-      showOSD();
-    } else {
-      closeOptionsMenu();
-      el.btnOptions.focus();
-    }
+    if (menus) menus.toggle('options');
   }
 
   function closeOptionsMenu() {
-    el.optionsMenu.classList.add('hidden');
-    el.btnOptions.setAttribute('aria-expanded', 'false');
+    if (menus) menus.close('options', false);
   }
 
   // --- Timing ----------------------------------------------------------
@@ -3776,25 +3307,11 @@
   }
 
   function toggleTimingMenu() {
-    if (el.timingMenu.classList.contains('hidden')) {
-      // Opened from inside Options, which has to close or the two overlap.
-      // That leaves its own button hidden, so anchor to the one still on screen.
-      closeMenus();
-      renderTimingMenu();
-      el.timingMenu.classList.remove('hidden');
-      anchorMenu(el.timingMenu, el.btnOptions);
-      el.btnTiming.setAttribute('aria-expanded', 'true');
-      const first = $('.timing-btn', el.timingMenu);
-      if (first) first.focus();
-      showOSD(true);
-    } else {
-      closeTimingMenu();
-    }
+    if (menus) menus.toggle('timing');
   }
 
   function closeTimingMenu() {
-    el.timingMenu.classList.add('hidden');
-    el.btnTiming.setAttribute('aria-expanded', 'false');
+    if (menus) menus.close('timing', false);
   }
 
   // --- Progress persistence --------------------------------------------
@@ -3871,8 +3388,7 @@
   const TRICKPLAY_RETRIES = [4000, 12000, 30000];
 
   function cancelTrickplay() {
-    if (state.trickplayTimer) clearTimeout(state.trickplayTimer);
-    state.trickplayTimer = null;
+    cancelRetry('trickplayTimer');
   }
 
   function resetTrickplay() {
@@ -3899,9 +3415,9 @@
     } catch (err) {
       return;
     }
-    state.trickplayTimer = setTimeout(() => {
+    scheduleRetry('trickplayTimer', TRICKPLAY_RETRIES, attempt, () => {
       if (playerSession.current(operation)) loadTrickplay(plan, attempt + 1);
-    }, TRICKPLAY_RETRIES[attempt]);
+    });
   }
 
   function paintScrubThumb(seconds) {
@@ -4173,17 +3689,24 @@
   }
 
   function handlePlayerKeys(event) {
-    if (isTypingTarget(event.target) && event.target !== el.seekRange) return;
-
     // 10009 (Tizen) and 461 (webOS) are the remote's Back button.
     const isBackKey = event.keyCode === 10009 || event.keyCode === 461;
+
+    if (searchPanelOpen()) {
+      if (event.key === 'Escape' || event.key === 'BrowserBack' || isBackKey ||
+          (event.key === 'Backspace' && !isTypingTarget(event.target))) {
+        event.preventDefault();
+        closeSubtitleSearch(true);
+      }
+      return;
+    }
+
+    if (isTypingTarget(event.target) && event.target !== el.seekRange) return;
 
     if (menusOpen() &&
         (event.key === 'Escape' || event.key === 'Backspace' || isBackKey)) {
       event.preventDefault();
-      const wasQuality = !el.qualityMenu.classList.contains('hidden');
-      closeMenus();
-      (wasQuality ? el.btnQuality : el.btnSubtitles).focus();
+      menus.closeAll(true);
       return;
     }
 
@@ -4237,7 +3760,6 @@
     el.library = $('#library');
     el.libraryHeader = $('.library-header');
     el.mainNav = $('#main-nav');
-    el.sectionTitle = $('#section-title');
     el.grid = $('#video-grid');
     el.sectionTitle = $('#section-title');
     el.sectionSubtitle = $('#section-subtitle');
@@ -4347,7 +3869,7 @@
         chip.classList.add('active');
         chip.setAttribute('aria-pressed', 'true');
         state[key] = chip.dataset[key];
-        if (key === 'category' && state.seriesId) closeSeries();
+        if (key === 'category' && state.seriesId) closeSeries(true);
         applyFilters();
       });
     });
@@ -4372,7 +3894,7 @@
     el.searchInput.addEventListener('input', debounce(event => {
       state.query = event.target.value.trim();
       // A search spans the whole library, not the series being browsed.
-      if (state.query && state.seriesId) closeSeries();
+      if (state.query && state.seriesId) closeSeries(true);
       applyFilters();
     }, 180));
 
@@ -4443,7 +3965,7 @@
     });
     el.subtitleFile.addEventListener('change', onSubtitleFileChosen);
 
-    $('#search-close').addEventListener('click', closeSubtitleSearch);
+    $('#search-close').addEventListener('click', () => closeSubtitleSearch(true));
     $('#search-go').addEventListener('click', runSubtitleSearch);
     el.searchLanguage.addEventListener('change', runSubtitleSearch);
     el.searchQuery.addEventListener('keydown', event => {
@@ -4586,23 +4108,8 @@
 
     video.addEventListener('ended', () => {
       if (!state.playback) return;
+      if (transport && transport.handleEarlyEnd(state.playback)) return;
       const duration = displayDuration();
-      // A restarted ffmpeg pipe can end early; only treat a real end as finished.
-      if (!state.playback.native_seek && duration && displayTime() < duration - 5) {
-        el.buffering.classList.add('hidden');
-        // The classic pipe has no other way to notice that the server closed it.
-        const idle = state.restartAt === null && state.pendingSeek === null &&
-          !playerSession.planning();
-        if (state.transport === 'classic' && idle) {
-          if (streamMayReconnect()) {
-            el.buffering.classList.remove('hidden');
-            classicLoad(displayTime(), false, playerSession.next('source'));
-          } else {
-            showToast('The server keeps closing the stream', 5000);
-          }
-        }
-        return;
-      }
       const id = state.playback.id;
       const nextId = state.playback.next_id;
       postJSON(API.progress, viewerPayload({ id: id, position: 0, duration: duration,
@@ -4628,10 +4135,7 @@
     video.addEventListener('error', () => {
       el.buffering.classList.add('hidden');
       if (!video.error || !state.playback) return;
-      if (state.transport === 'mse') {
-        mseFallback('media error ' + video.error.code, displayTime());
-        return;
-      }
+      if (transport && transport.handleError(video.error.code)) return;
       const messages = {
         1: 'Playback aborted.',
         2: 'Network error while streaming.',
@@ -4644,12 +4148,9 @@
     });
 
     document.addEventListener('click', event => {
-      if (!menusOpen()) return;
-      const insideMenu = event.target.closest('.popup-menu');
-      const onToggle = el.btnSubtitles.contains(event.target) ||
-        el.btnAudio.contains(event.target) ||
-        el.btnQuality.contains(event.target);
-      if (!insideMenu && !onToggle) closeMenus();
+      if (menusOpen() && (!menus || !menus.containsTarget(event.target))) {
+        closeMenus();
+      }
     });
   }
 
@@ -4666,10 +4167,55 @@
     if (!supported) document.documentElement.classList.add('no-flex-gap');
   }
 
+  function initModules() {
+    transport = window.LiteJelly.createTransport({
+      video: el.video,
+      state: state,
+      session: playerSession,
+      osdBadge: el.osdBadge,
+      displayTime: displayTime,
+      displayDuration: displayDuration,
+      resolveLanding: resolveLanding,
+      beginPlayback: beginPlayback,
+      attachSubtitleTracks: attachSubtitleTracks,
+      describePipeline: describePipeline,
+      showBuffering: on => el.buffering.classList.toggle('hidden', !on),
+      showToast: showToast
+    });
+    menus = window.LiteJelly.createMenuController({
+      hostEl: el.player,
+      showOSD: showOSD,
+      onCloseAll: closeSubtitleSearch
+    });
+    menus.register('subtitle', {
+      menu: el.subtitleMenu, button: el.btnSubtitles,
+      render: renderSubtitleMenu, stickyOSD: true
+    });
+    menus.register('audio', {
+      menu: el.audioMenu, button: el.btnAudio,
+      canOpen: () => state.audioTracks.length >= 2,
+      render: renderAudioMenu, stickyOSD: true
+    });
+    menus.register('quality', {
+      menu: el.qualityMenu, button: el.btnQuality,
+      render: renderQualityMenu, stickyOSD: true
+    });
+    menus.register('options', {
+      menu: el.optionsMenu, button: el.btnOptions,
+      stickyOSD: false
+    });
+    menus.register('timing', {
+      menu: el.timingMenu, button: el.btnTiming,
+      anchorTo: el.btnOptions, returnFocusTo: el.btnOptions,
+      firstFocusSelector: '.timing-btn', render: renderTimingMenu, stickyOSD: true
+    });
+  }
+
   function init() {
     applyProfile(storedProfile() || detectProfile(), false);
     watchInputModality();
     cacheElements();
+    initModules();
     detectFlexGap();
     setupThumbObserver();
     bindLibraryEvents();
@@ -4706,8 +4252,17 @@
     // Not passive: the wheel has to be taken over while the rail can move.
     document.addEventListener('wheel', onRailWheel, { passive: false });
 
-    window.addEventListener('popstate', () => {
-      if (state.view === 'PLAYER') exitPlayer(true);
+    window.addEventListener('popstate', event => {
+      if (state.view === 'PLAYER') {
+        exitPlayer(true);
+        return;
+      }
+      const next = event.state;
+      if (next && next.view === 'SERIES' && next.seriesId) {
+        if (state.seriesId !== next.seriesId) openSeries(next.seriesId, true);
+      } else if (state.seriesId) {
+        closeSeries(true);
+      }
     });
 
     window.addEventListener('resize', debounce(() => {
