@@ -163,7 +163,7 @@ class Application:
                       "'python server.py --reset-admin' repairs it",
                       admin_accounts.CREDENTIALS_FILE)
         self.opensubtitles = OpenSubtitles(config.app_dir)
-        self._last_rescan = 0.0
+        self._last_rescan: float | None = None
         self._streams: set = set()
         self._streams_lock = threading.Lock()
         self._closing = False
@@ -308,6 +308,9 @@ class Application:
         return self.library.root_for(video)
 
     def rescan_cooldown_remaining(self) -> float:
+        """Return remaining seconds before another public rescan is allowed."""
+        if not self._last_rescan:
+            return 0.0
         return max(0.0, RESCAN_COOLDOWN - (time.monotonic() - self._last_rescan))
 
     def note_rescan(self) -> None:
