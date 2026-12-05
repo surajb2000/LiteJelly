@@ -191,6 +191,7 @@
     subtitleSignature: null,
     lastCueKey: null,
     lastPointerMove: 0,
+    autoplayBlocked: false,
     continueWatching: [],
     upNextTimer: null,
     upNextRemaining: 0,
@@ -733,6 +734,7 @@
     if (state.playback) saveProgress(true);
     playerSession.begin(videoId);
     state.burnSubtitle = '';
+    state.autoplayBlocked = false;
     const operation = playerSession.next('plan');
     mseTeardown();
     clearSubtitleTracks();
@@ -1073,6 +1075,12 @@
     return plan.url + separator + 'ss=' + ss;
   }
 
+  function syncPlayPauseIcon() {
+    const paused = el.video.paused;
+    $('#icon-play').classList.toggle('hidden', !paused);
+    $('#icon-pause').classList.toggle('hidden', paused);
+  }
+
   function beginPlayback(video, operation) {
     playerSession.once(operation, video, 'loadedmetadata', () => {
       if (state.transport !== 'classic' && playerSession.target > 0) {
@@ -1083,11 +1091,17 @@
     video.load();
     const started = video.play();
     if (started && started.catch) {
-      // Auto-advance calls play() without a fresh gesture, which a browser may
-      // refuse. Say so rather than leaving a black screen.
+      // A browser refresh without a gesture (or auto-advance) may block unmuted
+      // play(). Hide any spinner, flip the center icon to Play, and prompt.
       started.catch(() => {
         if (!playerSession.current(operation)) return;
+        state.autoplayBlocked = true;
+        el.buffering.classList.add('hidden');
+        syncPlayPauseIcon();
         showOSD(true);
+        const playBtn = $('#btn-play-pause');
+        if (playBtn) playBtn.focus();
+        if (playerStats && playerStats.isOpen()) playerStats.syncVisibility();
         showToast('Press play to start', 4000);
       });
     }
@@ -1205,6 +1219,7 @@
     state.playback = null;
     state.offset = 0;
     state.restartAt = null;
+    state.autoplayBlocked = false;
     state.view = 'LIBRARY';
     if (playerStats) playerStats.syncVisibility();
     el.player.classList.add('hidden');
@@ -2450,14 +2465,13 @@
     });
 
     video.addEventListener('play', () => {
-      $('#icon-play').classList.add('hidden');
-      $('#icon-pause').classList.remove('hidden');
+      state.autoplayBlocked = false;
+      syncPlayPauseIcon();
       acquireWakeLock();
     });
 
     video.addEventListener('pause', () => {
-      $('#icon-play').classList.remove('hidden');
-      $('#icon-pause').classList.add('hidden');
+      syncPlayPauseIcon();
       // The centred transport already shows the state, so keep it on screen.
       if (state.playback) showOSD(true);
       saveProgress(true);

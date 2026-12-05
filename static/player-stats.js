@@ -250,6 +250,13 @@
       }
 
       if (video && video.paused) {
+        if (state.autoplayBlocked) {
+          return {
+            level: 'warn',
+            label: 'Paused (autoplay blocked)',
+            hint: 'Browser blocked autoplay on refresh — click Play or press Space to start.'
+          };
+        }
         if (video.seeking || counters.startupMs === null) {
           return {
             level: 'warn',
