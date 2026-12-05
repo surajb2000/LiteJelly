@@ -1689,6 +1689,9 @@
   }
 
   function hideOSD() {
+    clearTimeout(state.osdTimer);
+    state.osdTimer = null;
+    state.lastPointerMove = 0;
     el.osd.classList.add('hidden');
     el.subtitleLayer.classList.remove('raised');
     // Hiding the chrome should hide the pointer with it.
@@ -2375,7 +2378,7 @@
     // The hidden OSD has pointer-events disabled, so listen on the container.
     el.player.addEventListener('mousemove', () => {
       const now = Date.now();
-      if (now - state.lastPointerMove < 120) return;
+      if (!el.osd.classList.contains('hidden') && now - state.lastPointerMove < 120) return;
       state.lastPointerMove = now;
       showOSD();
     });
