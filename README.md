@@ -227,6 +227,7 @@ lucid-fermi/
 │   ├── index.html          # Semantic HTML5 layout with accessible templates
 │   ├── style.css           # Device profiles, tile shapes, player OSD, @supports layer
 │   ├── app.js              # State machine, spatial navigation, custom video controls
+│   ├── library-view.js     # Browsing filters, grouping, search, hero/rails, series detail & thumbs
 │   ├── player-menus.js     # Unified popup menu controller and focus restoration
 │   ├── player-session.js   # Playback lifetime, operation cancellation and held timeline
 │   ├── subtitles.js        # Subtitle cues, track retries, local uploads and OpenSubtitles search

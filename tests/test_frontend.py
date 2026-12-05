@@ -172,6 +172,9 @@ class ScriptSanityTests(unittest.TestCase):
     def test_subtitles_js_calls_resolve(self):
         self._check("subtitles.js")
 
+    def test_library_view_js_calls_resolve(self):
+        self._check("library-view.js")
+
     def test_admin_js_calls_resolve(self):
         self._check("admin.js")
 
@@ -343,6 +346,9 @@ class BracketBalanceTests(unittest.TestCase):
     def test_subtitles_js_is_balanced(self):
         self._check("subtitles.js")
 
+    def test_library_view_js_is_balanced(self):
+        self._check("library-view.js")
+
     def test_admin_js_is_balanced(self):
         self._check("admin.js")
 
@@ -442,7 +448,7 @@ class BrowserFloorTests(unittest.TestCase):
     def test_no_modern_javascript_syntax(self):
         code = "".join(strip_js(read(name)) for name in (
             "app.js", "admin.js", "player-session.js", "transport.js",
-            "player-menus.js", "subtitles.js"
+            "player-menus.js", "subtitles.js", "library-view.js"
         ))
         self.assertNotIn("?.", code, "optional chaining needs Chrome 80")
         self.assertNotIn("??", code, "nullish coalescing needs Chrome 80")

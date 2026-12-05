@@ -10,6 +10,6 @@ $mutations = @(
     @{ name = 'counts from the pool only';   from = 'const series = groupIntoSeries(state.videos);';  to = 'const series = groupIntoSeries(pool.ranked);' }
 )
 
-foreach ($mutation in $mutations) { $mutation.file = 'static/app.js' }
+foreach ($mutation in $mutations) { $mutation.file = 'static/library-view.js' }
 $mutations | ConvertTo-Json -Depth 5 -Compress | python "$PSScriptRoot/mutation_runner.py" --suite tests.test_browse
 exit $LASTEXITCODE

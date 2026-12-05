@@ -72,7 +72,7 @@ class MarkupTests(unittest.TestCase):
 
     def test_the_chip_values_match_what_the_script_decides(self):
         # A chip whose value the filter never produces is a dead end.
-        code = read("app.js")
+        code = read("library-view.js")
         produced = set(re.findall(r"return '(unwatched|started|watched)'", code))
         produced |= set(re.findall(r"\? '(started)' : ", code))
         self.assertEqual(produced, {"unwatched", "started", "watched"})
@@ -83,12 +83,13 @@ class MarkupTests(unittest.TestCase):
         the other, which is why the element was removed rather than wired up."""
         self.assertNotIn("hero-progress", read("index.html"))
         self.assertNotIn("hero-progress", read("app.js"))
+        self.assertNotIn("hero-progress", read("library-view.js"))
         self.assertNotIn("hero-progress", read("style.css"))
 
     def test_the_hero_does_not_claim_to_be_a_recommendation(self):
         # The pick is ranked by artwork and rotated by the calendar. Nothing
         # in it knows anything about taste, so it must not say "suggested".
-        code = read("app.js")
+        code = read("library-view.js")
         self.assertNotIn("Suggested show", code)
         self.assertNotIn("Suggested film", code)
         self.assertIn("have not started", code)
@@ -96,7 +97,7 @@ class MarkupTests(unittest.TestCase):
     def test_started_is_judged_per_show_not_per_episode(self):
         # Counting only the episode let a series you were three episodes into
         # come back as something new, through an episode you had not reached.
-        code = read("app.js")
+        code = read("library-view.js")
         pool = between(code, "function suggestionPool()", "function heroSubject")
         self.assertIn("video.series_id || video.id", pool)
         self.assertIn("if (!group.started) {", pool)
@@ -106,14 +107,14 @@ class MarkupTests(unittest.TestCase):
 
     def test_a_part_watched_show_is_never_offered_as_new(self):
         # It is in Continue watching already; only a finished show comes back.
-        code = read("app.js")
+        code = read("library-view.js")
         pool = between(code, "function suggestionPool()", "function heroSubject")
         self.assertIn("group.done === group.total", pool)
 
     def test_the_shortlist_is_a_rail_and_excludes_the_hero(self):
         # Eight candidates were ranked and seven thrown away, which left one
         # slot pretending to be the whole idea.
-        code = read("app.js")
+        code = read("library-view.js")
         entries = between(code, "function suggestionEntries", "function buildRail")
         self.assertIn("if (key === skip) return;", entries)
         # Counts have to come from the whole library: the pool holds one
