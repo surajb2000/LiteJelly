@@ -37,6 +37,22 @@
       queue: [], serial: 0, plan: null, quotaRetries: 0, lastData: 0
     };
     const reconnect = { last: 0, quick: 0 };
+    const metrics = {
+      bytes: 0, throughputBps: 0, streamTtfbMs: null,
+      reconnects: 0, stallChecks: 0, lastFallback: '',
+      sampleAt: 0, sampleBytes: 0
+    };
+
+    function resetMetrics() {
+      metrics.bytes = 0;
+      metrics.throughputBps = 0;
+      metrics.streamTtfbMs = null;
+      metrics.reconnects = 0;
+      metrics.stallChecks = 0;
+      metrics.lastFallback = '';
+      metrics.sampleAt = 0;
+      metrics.sampleBytes = 0;
+    }
 
     function streamMayReconnect() {
       const now = Date.now();
@@ -170,6 +186,7 @@
           return;
         }
         if (end > 0 && streamMayReconnect()) {
+          metrics.reconnects++;
           deps.resolveLanding(mse.plan, end, false).then(point => {
             if (serial === mse.serial && active()) pump(point, end);
           });
@@ -202,6 +219,8 @@
       }
 
       let response;
+      const reqStart = Date.now();
+      let gotFirstByte = false;
       try {
         response = await fetch(streamUrl(plan, point.ss), { cache: 'no-store', signal: operation.signal });
         if (!response.ok || !response.body) throw new Error('HTTP ' + response.status);
@@ -236,7 +255,29 @@
         }
         if (serial !== mse.serial) return;
         if (result.done) break;
-        mse.lastData = Date.now();
+        const now = Date.now();
+        if (!gotFirstByte) {
+          gotFirstByte = true;
+          metrics.streamTtfbMs = now - reqStart;
+        }
+        const chunkBytes = result.value ? (result.value.byteLength || 0) : 0;
+        metrics.bytes += chunkBytes;
+        if (!metrics.sampleAt) {
+          metrics.sampleAt = now;
+          metrics.sampleBytes = 0;
+        } else {
+          metrics.sampleBytes += chunkBytes;
+          const elapsed = now - metrics.sampleAt;
+          if (elapsed >= 500) {
+            const instantBps = (metrics.sampleBytes * 1000) / elapsed;
+            metrics.throughputBps = metrics.throughputBps
+              ? Math.round(metrics.throughputBps * 0.6 + instantBps * 0.4)
+              : Math.round(instantBps);
+            metrics.sampleAt = now;
+            metrics.sampleBytes = 0;
+          }
+        }
+        mse.lastData = now;
         mse.queue.push(result.value);
         flush();
       }
@@ -285,8 +326,10 @@
       if (!plan || !active() || video.paused || video.seeking) return;
       if (bufferedAhead() > 0.5) return;
       if (Date.now() - mse.lastData < STALL_WATCH_MS) { watchStall(); return; }
+      metrics.stallChecks++;
       const target = deps.displayTime();
       const operation = session.next('source');
+      if (initial) resetMetrics();
       deps.resolveLanding(plan, target, false, operation.signal).then(point => {
         if (!session.current(operation) || !active()) return;
         pump(point, target);
@@ -340,12 +383,14 @@
       if (state.transport !== 'mse') return;
       const plan = state.playback;
       state.mseFailures++;
+      metrics.lastFallback = reason || 'fallback';
       teardown();
       state.transport = 'classic';
       if (window.console && console.warn) console.warn('MediaSource fallback: ' + reason);
       deps.showToast('Switched to classic streaming', 3000);
       if (!plan) return;
       const operation = session.next('source');
+      if (initial) resetMetrics();
       loadClassic(resumeAt, false, operation).then(() => syncBadgeTooltip(plan));
     }
 
@@ -354,6 +399,7 @@
       if (!plan) return;
       const target = Math.max(0, time || 0);
       const operation = session.next('source');
+      if (initial) resetMetrics();
 
       if (plan.native_seek) {
         state.offset = 0;
@@ -385,6 +431,7 @@
       const idleState = state.restartAt === null && state.pendingSeek === null && !session.planning();
       if (state.transport === 'classic' && idleState) {
         if (streamMayReconnect()) {
+          metrics.reconnects++;
           deps.showBuffering(true);
           loadClassic(deps.displayTime(), false, session.next('source'));
         } else {
@@ -400,6 +447,20 @@
       return true;
     }
 
+    function getDiagnostics() {
+      return {
+        bytes: metrics.bytes,
+        throughputBps: metrics.throughputBps,
+        streamTtfbMs: metrics.streamTtfbMs,
+        reconnects: metrics.reconnects,
+        stallChecks: metrics.stallChecks,
+        queueDepth: mse.queue.length,
+        bufferAhead: Math.max(0, bufferedAhead()),
+        lastDataAgeMs: mse.lastData ? Math.max(0, Date.now() - mse.lastData) : null,
+        lastFallback: metrics.lastFallback
+      };
+    }
+
     return {
       preference: preference,
       describe: describe,
@@ -410,7 +471,8 @@
       teardown: teardown,
       load: load,
       handleEarlyEnd: handleEarlyEnd,
-      handleError: handleError
+      handleError: handleError,
+      getDiagnostics: getDiagnostics
     };
   }
 

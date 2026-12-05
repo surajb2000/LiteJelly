@@ -212,6 +212,7 @@
   let transport = null;
   let menus = null;
   let subtitles = null;
+  let playerStats = null;
 
   // --- Utilities -------------------------------------------------------
   function formatTime(seconds) {
@@ -740,13 +741,16 @@
     cancelUpNext();
     el.osdTitle.textContent = video.name;
     el.osdBadge.textContent = 'Loading...';
+    if (playerStats) playerStats.reset();
     showPlayerView(videoId, options);
     el.buffering.classList.remove('hidden');
     showOSD(true);
 
+    const planStart = Date.now();
     try {
       const plan = await getJSON(playbackQuery(videoId, { audio: -1 }), operation.signal);
       if (!playerSession.current(operation)) return;
+      if (playerStats) playerStats.markPlan(Date.now() - planStart);
       operation.finished = true;
       startPlayback(plan);
     } catch (err) {
@@ -1173,6 +1177,7 @@
     } else {
       syncUrl('replace', { view: 'PLAYER', videoId: videoId });
     }
+    if (playerStats) playerStats.syncVisibility();
   }
 
   function exitPlayer(skipHistory) {
@@ -1201,6 +1206,7 @@
     state.offset = 0;
     state.restartAt = null;
     state.view = 'LIBRARY';
+    if (playerStats) playerStats.syncVisibility();
     el.player.classList.add('hidden');
     el.player.classList.remove('idle');
     el.library.classList.remove('hidden');
@@ -2055,6 +2061,7 @@
       case 'n': playSibling('next_id'); break;
       case 'p': playSibling('prev_id'); break;
       case 's': skipCurrentSegment(); break;
+      case 'i': if (playerStats) playerStats.toggle(); break;
       case '+':
       case '=': nudgeVolume(VOLUME_STEP); break;
       case '-': nudgeVolume(-VOLUME_STEP); break;
@@ -2165,6 +2172,11 @@
     el.btnAspect = $('#btn-aspect');
     el.btnTransport = $('#btn-transport');
     el.btnLevel = $('#btn-level');
+    el.btnStats = $('#btn-stats');
+    el.playerStats = $('#player-stats');
+    el.statsVerdict = $('#stats-verdict');
+    el.statsHint = $('#stats-hint');
+    el.statsGrid = $('#stats-grid');
     el.btnPrevEpisode = $('#btn-prev-episode');
     el.btnNextEpisode = $('#btn-next-episode');
     el.skipSegment = $('#skip-segment');
@@ -2272,6 +2284,13 @@
     el.btnTransport.addEventListener('click', toggleTransport);
     el.btnLevel.addEventListener('click', cycleLevel);
     el.btnSpeed.addEventListener('click', cycleSpeed);
+    el.btnStats.addEventListener('click', () => {
+      if (playerStats) playerStats.toggle();
+      closeOptionsMenu();
+    });
+    $('#stats-close').addEventListener('click', () => {
+      if (playerStats) playerStats.setOpen(false);
+    });
     el.btnMute.addEventListener('click', () =>
       applyVolume(video.muted || video.volume === 0 ? 1 : 0));
     el.volumeRange.addEventListener('input', event => applyVolume(event.target.value / 100));
@@ -2414,11 +2433,18 @@
     video.addEventListener('durationchange', updateOSD);
     video.addEventListener('waiting', () => {
       el.buffering.classList.remove('hidden');
+      if (playerStats) playerStats.markWaiting();
       watchStall();
+    });
+    video.addEventListener('stalled', () => {
+      if (playerStats) playerStats.markStalled();
     });
     video.addEventListener('seeking', () => el.buffering.classList.remove('hidden'));
     video.addEventListener('canplay', () => el.buffering.classList.add('hidden'));
-    video.addEventListener('playing', () => el.buffering.classList.add('hidden'));
+    video.addEventListener('playing', () => {
+      el.buffering.classList.add('hidden');
+      if (playerStats) playerStats.markStarted();
+    });
 
     video.addEventListener('play', () => {
       $('#icon-play').classList.add('hidden');
@@ -2473,7 +2499,9 @@
           ? 'This format is not supported by your browser.'
           : 'Unsupported format. Put ffmpeg next to server.py to enable transcoding.'
       };
-      showToast(messages[video.error.code] || 'Playback error', 5000);
+      const message = messages[video.error.code] || 'Playback error';
+      if (playerStats) playerStats.markError(message);
+      showToast(message, 5000);
     });
 
     document.addEventListener('click', event => {
@@ -2541,6 +2569,13 @@
       showBuffering: on => el.buffering.classList.toggle('hidden', !on),
       showToast: showToast
     });
+    playerStats = window.LiteJelly.createPlayerStats({
+      el: el,
+      state: state,
+      transport: transport,
+      $: $,
+      showToast: showToast
+    });
     menus = window.LiteJelly.createMenuController({
       hostEl: el.player,
       showOSD: showOSD,
@@ -2605,6 +2640,7 @@
     updateSyncLabel();
     updateTransportLabel();
     updateLevelLabel();
+    if (playerStats) playerStats.syncButtonLabel();
 
     document.addEventListener('keydown', handleKeyDown);
     document.addEventListener('fullscreenchange', () => { syncFullscreenIcons(); placeSubtitleLayer(); });

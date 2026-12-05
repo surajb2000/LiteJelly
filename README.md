@@ -230,6 +230,7 @@ lucid-fermi/
 │   ├── library-view.js     # Browsing filters, grouping, search, hero/rails, series detail & thumbs
 │   ├── player-menus.js     # Unified popup menu controller and focus restoration
 │   ├── player-session.js   # Playback lifetime, operation cancellation and held timeline
+│   ├── player-stats.js     # Live bottleneck diagnostics overlay (browser, server, network)
 │   ├── subtitles.js        # Subtitle cues, track retries, local uploads and OpenSubtitles search
 │   ├── transport.js        # Direct, MediaSource buffered, and classic stream transports
 │   ├── admin.html          # Settings page, served at /admin (separate from the TV UI)

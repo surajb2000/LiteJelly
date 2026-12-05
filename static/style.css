@@ -3069,3 +3069,106 @@ body.no-hero #topbar {
 .scrub-thumb.hidden { display: none; }
 
 [data-profile="tv"] .scrub-preview { font-size: 1.1rem; padding: 6px 14px; }
+
+/* Playback diagnostics HUD ("Stats") stays visible while OSD hides. */
+.player-stats {
+  position: absolute;
+  top: 72px;
+  left: 24px;
+  width: 340px;
+  max-width: calc(100vw - 48px);
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(8, 12, 18, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e2e8f0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  z-index: 26;
+  pointer-events: none;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
+.player-stats.hidden { display: none; }
+
+.stats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.stats-verdict {
+  font-weight: 700;
+  font-size: 0.84rem;
+}
+
+.stats-verdict.is-ok { color: #4ade80; }
+.stats-verdict.is-warn { color: #fbbf24; }
+.stats-verdict.is-bad { color: #f87171; }
+
+.stats-close {
+  pointer-events: auto;
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 0.9rem;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.stats-close:hover,
+.stats-close:focus {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  outline: none;
+}
+
+.stats-hint {
+  margin: 0 0 8px;
+  color: #cbd5e1;
+  font-size: 0.75rem;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  row-gap: 3px;
+  column-gap: 8px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-grid dt {
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.stats-grid dd {
+  margin: 0;
+  color: #f8fafc;
+  word-break: break-word;
+}
+
+[data-profile="tv"] .player-stats {
+  top: 96px;
+  left: 48px;
+  width: 440px;
+  font-size: 0.96rem;
+  padding: 16px 18px;
+}
+
+[data-profile="tv"] .stats-verdict { font-size: 1.05rem; }
+[data-profile="tv"] .stats-hint { font-size: 0.92rem; }
+[data-profile="tv"] .stats-grid { grid-template-columns: 112px 1fr; }
+
+@media (max-width: 720px) {
+  .player-stats {
+    top: 60px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+}
