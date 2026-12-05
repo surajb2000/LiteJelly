@@ -121,7 +121,7 @@ class LiveServerTests(unittest.TestCase):
         self.addCleanup(second.close)
         video_id = self.video_id(first)
         payload = bytes(range(256)) * 4
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             path = Path(directory) / "ranges.mp4"
             path.write_bytes(payload)
             with mock.patch.object(self.app, "resolve_video",
@@ -900,7 +900,7 @@ class LiveServerTests(unittest.TestCase):
     def test_rescan_is_not_free_to_ask_for(self):
         """A forced rescan walks every media folder, so one page could
         otherwise keep the disk busy indefinitely."""
-        self.app._last_rescan = 0.0
+        self.app._last_rescan = None
         conn = self.connect()
         conn.request("POST", "/api/rescan", body="{}", headers=WRITE_HEADERS)
         first = conn.getresponse()
@@ -913,11 +913,24 @@ class LiveServerTests(unittest.TestCase):
         self.assertTrue(second.getheader("Retry-After"))
         second.read()
         conn.close()
-        self.app._last_rescan = 0.0
+        self.app._last_rescan = None
+
+    def test_rescan_works_immediately_when_system_uptime_is_below_cooldown(self):
+        """Freshly booted runners/servers with monotonic uptime < 30s must not start rate-limited."""
+        self.app._last_rescan = None
+        with mock.patch("litejelly.web.time.monotonic", return_value=5.0):
+            self.assertEqual(self.app.rescan_cooldown_remaining(), 0.0)
+            conn = self.connect()
+            conn.request("POST", "/api/rescan", body="{}", headers=WRITE_HEADERS)
+            first = conn.getresponse()
+            self.assertEqual(first.status, 200)
+            first.read()
+            conn.close()
+        self.app._last_rescan = None
 
     def test_an_admin_can_still_rescan_at_will(self):
         conn, cookie = self.authed()
-        self.app._last_rescan = 0.0
+        self.app._last_rescan = None
         for _ in range(2):
             conn.request("POST", "/api/rescan", body="{}",
                          headers=dict(WRITE_HEADERS, Cookie=cookie))
@@ -925,7 +938,7 @@ class LiveServerTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             response.read()
         conn.close()
-        self.app._last_rescan = 0.0
+        self.app._last_rescan = None
 
     def test_a_finished_stream_is_not_tracked(self):
         encoder = _FakeProcess()

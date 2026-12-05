@@ -122,8 +122,9 @@ class PlacementTests(unittest.TestCase):
 
     def setUp(self):
         self.code = read("app.js")
+        self.subs = read("subtitles.js")
         self.css = read("style.css")
-        self.place = body(self.code, "function placeSubtitleLayer", "function applyActiveSubtitle")
+        self.place = body(self.subs, "function placeSubtitleLayer", "function subtitleSignature")
 
     def test_the_position_is_worked_out_from_the_picture(self):
         self.assertIn("video.videoWidth", self.place)
@@ -166,29 +167,30 @@ class PlacementTests(unittest.TestCase):
 class TimelineTests(unittest.TestCase):
     def setUp(self):
         self.code = read("app.js")
+        self.subs = read("subtitles.js")
 
     def test_cues_are_fetched_in_the_files_own_timeline(self):
         # An offset in the URL is what tied the cue list to one restart and
         # forced a refetch on the next.
-        attach = body(self.code, "function addSubtitleTrack", "el.video.appendChild")
+        attach = body(self.subs, "function addSubtitleTrack", "el.video.appendChild")
         self.assertIn("API.subtitle", attach)
         self.assertNotIn("offset=", attach)
 
     def test_cues_are_looked_up_against_absolute_time(self):
         # video.currentTime restarts at zero on the classic pipe, so it only
         # matched cues while they were re-based to match it.
-        frame = body(self.code, "function renderSubtitleFrame", "function cuesAt")
+        frame = body(self.subs, "function renderSubtitleFrame", "function startSubtitleTicker")
         self.assertIn("displayTime()", frame)
         self.assertNotIn("el.video.currentTime", frame)
 
     def test_a_restart_reuses_the_loaded_cues(self):
-        attach = body(self.code, "function attachSubtitleTracks", "const SUBTITLE_RETRIES")
+        attach = body(self.subs, "function attachSubtitleTracks", "function trackPref")
         self.assertIn("state.subtitleSignature === subtitleSignature(plan)", attach)
         self.assertIn("applyActiveSubtitle();", attach)
 
     def test_only_a_different_file_throws_the_cues_away(self):
         # clearSubtitleTracks on every restart is what forced the refetch.
-        menu = body(self.code, "function buildSubtitleMenu", "renderSubtitleMenu();")
+        menu = body(self.subs, "function buildSubtitleMenu", "renderSubtitleMenu();")
         self.assertIn("state.subtitleSignature !== subtitleSignature(plan)", menu)
 
     def test_a_restart_does_not_deselect_the_track(self):
@@ -201,29 +203,29 @@ class TimelineTests(unittest.TestCase):
 
 class FailureTests(unittest.TestCase):
     def setUp(self):
-        self.code = read("app.js")
+        self.code = read("subtitles.js")
 
     def test_a_failed_track_is_retried(self):
-        add = body(self.code, "function addSubtitleTrack", "function applyActiveSubtitle")
+        add = body(self.code, "function addSubtitleTrack", "function attachSubtitleTracks")
         self.assertIn("addEventListener('error'", add)
         self.assertIn("SUBTITLE_RETRIES[attempt]", add)
         self.assertIn("addSubtitleTrack(plan, track, attempt + 1)", add)
 
     def test_the_retry_gives_up_and_says_so(self):
-        add = body(self.code, "function addSubtitleTrack", "function applyActiveSubtitle")
+        add = body(self.code, "function addSubtitleTrack", "function attachSubtitleTracks")
         self.assertIn("attempt >= SUBTITLE_RETRIES.length", add)
         self.assertIn("showToast", add)
 
     def test_a_dead_track_element_is_replaced_not_reused(self):
         # Re-enabling a track that failed loads nothing; only a new element
         # fetches again.
-        add = body(self.code, "function addSubtitleTrack", "function applyActiveSubtitle")
+        add = body(self.code, "function addSubtitleTrack", "function attachSubtitleTracks")
         self.assertIn("element.remove()", add)
 
     def test_the_retry_does_not_leave_two_copies(self):
         # A rebuild can land while the retry is waiting; without this guard
         # the browser ended up with two track elements for one track.
-        add = body(self.code, "function addSubtitleTrack", "function applyActiveSubtitle")
+        add = body(self.code, "function addSubtitleTrack", "function attachSubtitleTracks")
         self.assertIn("node.dataset.trackId === track.id", add)
 
 

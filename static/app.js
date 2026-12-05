@@ -149,6 +149,9 @@
     seriesId: null,
     seriesData: null,
     season: 'all',
+    libraryScrollY: 0,
+    heroVideoId: '',
+    canPopPlayer: false,
     columns: 4,
     ffmpegAvailable: false,
     playback: null,
@@ -188,6 +191,7 @@
     subtitleSignature: null,
     lastCueKey: null,
     lastPointerMove: 0,
+    autoplayBlocked: false,
     continueWatching: [],
     upNextTimer: null,
     upNextRemaining: 0,
@@ -205,8 +209,11 @@
     'audioApplyTimer', 'trickplayTimer', 'upNextTimer', 'skipRetry', 'activeSubtitle',
     'quality', 'audioTrack', 'audioLevel', 'audioOffset', 'subtitleOffset', 'burnSubtitle']);
   let cardTemplate = null;
-  let thumbObserver = null;
-  let thumbFallbackTimer = null;
+  let libraryView = null;
+  let transport = null;
+  let menus = null;
+  let subtitles = null;
+  let playerStats = null;
 
   // --- Utilities -------------------------------------------------------
   function formatTime(seconds) {
@@ -256,6 +263,20 @@
     });
   }
 
+  function cancelRetry(timerKey) {
+    if (state[timerKey]) clearTimeout(state[timerKey]);
+    state[timerKey] = null;
+  }
+
+  function scheduleRetry(timerKey, delays, attempt, fn) {
+    cancelRetry(timerKey);
+    if (attempt >= delays.length) return;
+    state[timerKey] = setTimeout(() => {
+      state[timerKey] = null;
+      fn();
+    }, delays[attempt]);
+  }
+
   function showToast(message, duration) {
     const toast = el.toast;
     if (!toast) return;
@@ -263,6 +284,88 @@
     toast.classList.remove('hidden');
     clearTimeout(toast._timer);
     toast._timer = setTimeout(() => toast.classList.add('hidden'), duration || 2200);
+  }
+
+  // --- URL routing -----------------------------------------------------
+  let pendingRoute = null;
+
+  function parseQueryParams(search) {
+    const out = {};
+    const raw = (search || '').replace(/^\?/, '');
+    if (!raw) return out;
+    raw.split('&').forEach(pair => {
+      if (!pair) return;
+      const eq = pair.indexOf('=');
+      const k = eq === -1 ? pair : pair.slice(0, eq);
+      const v = eq === -1 ? '' : pair.slice(eq + 1);
+      try {
+        const key = decodeURIComponent(k.replace(/\+/g, ' '));
+        const val = decodeURIComponent(v.replace(/\+/g, ' '));
+        if (key) out[key] = val;
+      } catch (err) { /* ignore malformed escape sequences */ }
+    });
+    return out;
+  }
+
+  function parseRoute(search) {
+    const params = parseQueryParams(search === undefined ? window.location.search : search);
+    const categories = { all: 1, shows: 1, anime: 1, movies: 1 };
+    const filters = { all: 1, unwatched: 1, started: 1, watched: 1 };
+    const sorts = { recent: 1, name: 1, size: 1, folder: 1 };
+    return {
+      category: categories[params.category] ? params.category : 'all',
+      watch: filters[params.filter] ? params.filter : 'all',
+      genre: params.genre || 'all',
+      sort: sorts[params.sort] ? params.sort : 'recent',
+      query: params.q || '',
+      series: params.series || '',
+      season: params.season || 'all',
+      watchId: params.watch || ''
+    };
+  }
+
+  function currentRouteUrl() {
+    const parts = [];
+    function add(k, v) {
+      parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
+    }
+    if (state.category && state.category !== 'all') add('category', state.category);
+    if (state.watch && state.watch !== 'all') add('filter', state.watch);
+    if (state.genre && state.genre !== 'all') add('genre', state.genre);
+    if (state.sort && state.sort !== 'recent') add('sort', state.sort);
+    if (state.query) add('q', state.query);
+    if (state.seriesId) {
+      add('series', state.seriesId);
+      if (state.season && state.season !== 'all') add('season', state.season);
+    }
+    if (state.view === 'PLAYER' && playerSession.videoId) {
+      add('watch', playerSession.videoId);
+    }
+    return window.location.pathname + (parts.length ? '?' + parts.join('&') : '');
+  }
+
+  function syncUrl(mode, historyState) {
+    if (!window.history || !history.replaceState) return;
+    const target = currentRouteUrl();
+    const current = window.location.pathname + window.location.search;
+    const payload = historyState === undefined ? null : historyState;
+    if (mode === 'push' && history.pushState) {
+      if (target !== current) history.pushState(payload, '', target);
+      else history.replaceState(payload, '', target);
+    } else {
+      history.replaceState(payload, '', target);
+    }
+  }
+
+  function applyBrowseRoute(route) {
+    state.category = route.category;
+    state.watch = route.watch;
+    state.genre = route.genre;
+    state.sort = route.sort;
+    state.query = route.query;
+    if (el.searchInput) el.searchInput.value = state.query;
+    if (el.sortSelect) el.sortSelect.value = state.sort;
+    syncChipGroup(el.watchChips, 'watch');
   }
 
   // --- Fullscreen ------------------------------------------------------
@@ -378,7 +481,7 @@
     }
     renderViewerButton();
     closeViewerPicker();
-    closeSeries();
+    if (closeSeries(true)) syncUrl('replace');
     loadLibrary();
   }
 
@@ -466,9 +569,22 @@
       state.continueWatching = Array.isArray(data.continue_watching)
         ? data.continue_watching : [];
       state.ffmpegAvailable = !!data.ffmpeg_available;
+      const route = !silent ? pendingRoute : null;
+      if (route) {
+        pendingRoute = null;
+        applyBrowseRoute(route);
+      }
       renderCategoryChips();
       renderGenreFilter();
-      applyFilters();
+      if (!(route && route.series && openSeries(route.series, true, route.season))) {
+        applyFilters();
+      }
+      if (route) {
+        if (route.watchId) openVideo(route.watchId, { skipHistory: true });
+        syncUrl('replace', state.view === 'PLAYER'
+          ? { view: 'PLAYER', videoId: playerSession.videoId }
+          : (state.seriesId ? { view: 'SERIES', seriesId: state.seriesId } : null));
+      }
     } catch (err) {
       // Deleted in Settings while this screen was open: ask again.
       if (state.viewer && err.message === 'Unknown profile') {
@@ -485,1230 +601,62 @@
     }
   }
 
-  function compareByName(a, b) {
-    // Episodes share a series title, so fall back to season/episode numbers.
-    const byTitle = (a.title || a.name || '').localeCompare(b.title || b.name || '', undefined,
-      { numeric: true, sensitivity: 'base' });
-    if (byTitle !== 0) return byTitle;
-    return compareByEpisode(a, b);
-  }
-
-  function compareByEpisode(a, b) {
-    if ((a.season || 0) !== (b.season || 0)) return (a.season || 0) - (b.season || 0);
-    if ((a.episode || 0) !== (b.episode || 0)) return (a.episode || 0) - (b.episode || 0);
-    return (a.filename || '').localeCompare(b.filename || '', undefined, { numeric: true });
-  }
-
-  function sortVideos(list) {
-    const sorted = list.slice();
-    switch (state.sort) {
-      case 'name':
-        sorted.sort(compareByName);
-        break;
-      case 'size':
-        sorted.sort((a, b) => b.size - a.size);
-        break;
-      case 'folder':
-        sorted.sort((a, b) =>
-          (a.folder || '').localeCompare(b.folder || '', undefined, { numeric: true }) ||
-          compareByName(a, b));
-        break;
-      default:
-        sorted.sort((a, b) => b.modified_ts - a.modified_ts);
-    }
-    return sorted;
-  }
-
-  // --- Grouping --------------------------------------------------------
+  // --- Library view (delegates to static/library-view.js) --------------
 
   function episodeCode(video) {
-    if (video.season == null || video.episode == null) return '';
-    return 'S' + String(video.season).padStart(2, '0') +
-           'E' + String(video.episode).padStart(2, '0');
-  }
-
-  // Series are derived on the client so the payload stays a flat list.
-  function groupIntoSeries(videos) {
-    const series = new Map();
-    videos.forEach(video => {
-      if (!video.series_id) return;
-      let group = series.get(video.series_id);
-      if (!group) {
-        group = {
-          isSeries: true,
-          id: video.series_id,
-          title: video.title || video.name,
-          category: video.category,
-          episodes: [],
-          seasons: {},
-          newestTs: 0,
-          size: 0
-        };
-        series.set(video.series_id, group);
-      }
-      group.episodes.push(video);
-      if (video.season != null) group.seasons[video.season] = true;
-      if (video.modified_ts > group.newestTs) {
-        group.newestTs = video.modified_ts;
-        group.newest = video;
-      }
-      group.size += video.size || 0;
-    });
-    return series;
-  }
-
-  function seriesById(id) {
-    return groupIntoSeries(state.videos).get(id) || null;
-  }
-
-  // A series is sorted as if it were a single item with the newest episode's date.
-  function buildEntries(videos) {
-    const series = groupIntoSeries(videos);
-    const seen = new Set();
-    const entries = [];
-    videos.forEach(video => {
-      if (!video.series_id) {
-        entries.push(video);
-        return;
-      }
-      if (seen.has(video.series_id)) return;
-      seen.add(video.series_id);
-      const group = series.get(video.series_id);
-      group.modified_ts = group.newestTs;
-      group.name = group.title;
-      entries.push(group);
-    });
-    return entries;
-  }
-
-  function categoryCounts() {
-    const counts = { shows: 0, anime: 0, movies: 0 };
-    state.videos.forEach(video => {
-      if (counts[video.category] != null) counts[video.category] += 1;
-    });
-    return counts;
-  }
-
-  function renderCategoryChips() {
-    const counts = categoryCounts();
-    // A section with nothing in it is a dead end, so it is not offered.
-    $$('.nav-link', el.mainNav).forEach(link => {
-      const key = link.dataset.category;
-      link.classList.toggle('hidden', key !== 'all' && !counts[key]);
-    });
-    if (!counts[state.category] && state.category !== 'all') {
-      state.category = 'all';
-    }
-    syncNav();
-  }
-
-  // --- Search ----------------------------------------------------------
-
-  /* Searching used to be a raw substring test against the composed label, so
-   * "pokemon" missed "Pokémon" and "dragon s2e3" missed anything, because the
-   * words had to appear in that order with the punctuation the file happened
-   * to use. Accents are folded, punctuation becomes a gap, and each word is
-   * matched on its own.
-   */
-  const COMBINING_MARKS = /[\u0300-\u036f]/g;
-  // Only punctuation is replaced: a class of "not a-z0-9" would erase
-  // Japanese and Cyrillic titles entirely.
-  const PUNCTUATION = /[\s\-_.,:;!?()[\]{}'"’‘“”/\\|~`@#$%^&*+=<>]+/g;
-  const EPISODE_TOKEN = /^s?(\d{1,3})[xe](\d{1,3})$/;
-
-  function normalizeText(value) {
-    let text = String(value == null ? '' : value).toLowerCase();
-    // normalize is Chrome 34+, but a missing one must not break search.
-    if (typeof text.normalize === 'function') {
-      text = text.normalize('NFD').replace(COMBINING_MARKS, '');
-    }
-    return text.replace(PUNCTUATION, ' ').trim();
-  }
-
-  function pad2(value) {
-    const text = String(value);
-    return text.length < 2 ? '0' + text : text;
-  }
-
-  // s2e3, S02E03 and 2x03 all mean the same episode.
-  function canonicalToken(token) {
-    const match = EPISODE_TOKEN.exec(token);
-    return match ? 's' + pad2(match[1]) + 'e' + pad2(match[2]) : token;
+    return window.LiteJelly.episodeCode(video);
   }
 
   function indexForSearch(videos) {
-    videos.forEach(video => {
-      const parts = [video.title, video.episode_title, video.name,
-        video.filename, video.folder];
-      if (video.season != null && video.episode != null) {
-        parts.push('s' + pad2(video.season) + 'e' + pad2(video.episode));
-        parts.push(video.season + 'x' + pad2(video.episode));
-      }
-      if (video.year) parts.push(video.year);
-      video.searchText = normalizeText(parts.join(' '));
-      // "S.H.I.E.L.D." becomes "s h i e l d", which the word "shield" cannot
-      // match, so keep a run-together copy as well - the same trick
-      // series_key() uses on the server to group that show.
-      video.searchFlat = video.searchText.split(' ').join('');
-    });
-    return videos;
+    return libraryView ? libraryView.indexForSearch(videos) : videos;
   }
 
-  function buildQuery(query) {
-    const text = normalizeText(query);
-    // Single letters match nearly every title, so they only count run
-    // together: "s.h.i.e.l.d" is a word, not six conditions.
-    const tokens = text ? text.split(' ').map(canonicalToken)
-      .filter(token => token.length > 1) : [];
-    return { tokens: tokens, flat: text.split(' ').join('') };
-  }
-
-  function matchesSearch(video, query) {
-    const haystack = video.searchText || '';
-    const flat = video.searchFlat || '';
-    if (query.tokens.length) {
-      let every = true;
-      for (let i = 0; i < query.tokens.length; i++) {
-        const token = query.tokens[i];
-        if (haystack.indexOf(token) === -1 && flat.indexOf(token) === -1) {
-          every = false;
-          break;
-        }
-      }
-      if (every) return true;
-    }
-    // Nothing left to match on when every word was a single letter.
-    return !query.tokens.length && !!query.flat && flat.indexOf(query.flat) !== -1;
-  }
-
-  // --- Browsing filters -------------------------------------------------
-
-  /* The chips used to sort by container - MP4, MKV, Other - which answers a
-   * question about the file rather than about the viewing. What is actually
-   * wanted is "what have I not seen yet".
-   */
-  function watchStateOf(video) {
-    const entry = state.progress[video.id];
-    if (!entry) return 'unwatched';
-    if (entry.finished) return 'watched';
-    return entry.position > MIN_RESUME ? 'started' : 'unwatched';
-  }
-
-  function genreList() {
-    const counts = {};
-    state.videos.forEach(video => {
-      (video.genres || []).forEach(name => {
-        counts[name] = (counts[name] || 0) + 1;
-      });
-    });
-    return Object.keys(counts)
-      .sort((a, b) => counts[b] - counts[a] || a.localeCompare(b))
-      .slice(0, 20);
+  function renderCategoryChips() {
+    if (libraryView) libraryView.renderCategoryChips();
   }
 
   function renderGenreFilter() {
-    const genres = genreList();
-    // Nothing to choose between when the library has no metadata.
-    el.genreControl.classList.toggle('hidden', genres.length < 2);
-    if (genres.indexOf(state.genre) === -1) state.genre = 'all';
-
-    const select = el.genreSelect;
-    select.replaceChildren();
-    const all = document.createElement('option');
-    all.value = 'all';
-    all.textContent = 'All genres';
-    select.appendChild(all);
-    genres.forEach(name => {
-      const option = document.createElement('option');
-      option.value = name;
-      option.textContent = name;
-      select.appendChild(option);
-    });
-    select.value = state.genre;
+    if (libraryView) libraryView.renderGenreFilter();
   }
 
   function applyFilters() {
-    let list = state.videos;
-
-    if (state.seriesId) {
-      list = list.filter(video => video.series_id === state.seriesId);
-      if (state.season !== 'all') {
-        list = list.filter(video => String(video.season) === state.season);
-      }
-      state.filtered = list.slice().sort(compareByEpisode);
-      state.entries = state.filtered;
-      // The series page draws its own episode rows; the card grid would be a
-      // second, worse copy of the same list.
-      el.grid.classList.add('hidden');
-      el.rails.classList.add('hidden');
-      el.libraryHeader.classList.add('hidden');
-      el.continueSection.classList.add('hidden');
-      el.hero.classList.add('hidden');
-      syncTopbar();
-      renderEpisodes();
-      return;
-    }
-
-    if (state.category !== 'all') {
-      list = list.filter(video => video.category === state.category);
-    }
-
-    if (state.watch !== 'all') {
-      list = list.filter(video => watchStateOf(video) === state.watch);
-    }
-
-    if (state.genre !== 'all') {
-      list = list.filter(video => (video.genres || []).indexOf(state.genre) !== -1);
-    }
-
-    if (state.query) {
-      const query = buildQuery(state.query);
-      if (query.tokens.length || query.flat) {
-        list = list.filter(video => matchesSearch(video, query));
-      }
-    }
-
-    state.filtered = sortVideos(list);
-    // Searching is a hunt for one file, so show episodes rather than series.
-    state.entries = state.query ? state.filtered : buildEntries(state.filtered);
-    renderHome();
-    renderGrid();
-  }
-
-  /* The home view is a hero plus one rail per category. A flat grid is the
-   * right answer once you have filtered or searched, but as a front page it
-   * is a file browser rather than a library.
-   */
-  function isHomeView() {
-    return !state.seriesId && !state.query && state.category === 'all'
-      && state.watch === 'all' && state.genre === 'all';
-  }
-
-  function renderHome() {
-    const home = isHomeView() && state.videos.length > 0;
-    el.rails.classList.toggle('hidden', !home);
-    el.grid.classList.toggle('hidden', home);
-    // On home the hero is the heading and there is nothing to filter yet,
-    // so the whole browse toolbar stays out of the way.
-    el.libraryHeader.classList.toggle('hidden', home);
-    renderContinueWatching();
-    if (!home) {
-      el.hero.classList.add('hidden');
-      el.rails.replaceChildren();
-      syncTopbar();
-      return;
-    }
-
-    const pool = suggestionPool();
-    const featured = renderHero(pool);
-    syncTopbar();
-
-    const fragment = document.createDocumentFragment();
-    // The hero used to rank eight candidates and throw seven away, which made
-    // its one slot look like the whole idea. They go here instead.
-    const rest = buildRail({
-      label: pool.rewatch ? 'Watch again' : 'Start something new',
-      entries: suggestionEntries(pool, featured)
-    });
-    if (rest) fragment.appendChild(rest);
-    RAILS.forEach(rail => {
-      const section = buildRail(rail);
-      if (section) fragment.appendChild(section);
-    });
-    el.rails.replaceChildren(fragment);
-    ensureThumbnailsRequested();
-  }
-
-  const RAILS = [
-    { category: 'shows', label: 'Shows' },
-    { category: 'anime', label: 'Anime' },
-    { category: 'movies', label: 'Films' }
-  ];
-
-  const RAIL_LIMIT = 20;
-
-  /* The hero suggests something, it does not repeat the Continue watching
-   * rail sitting directly beneath it. Resuming already has a row of its own,
-   * so the one large slot on the page is better spent on a title you have
-   * not started - and it carries no progress bar for the same reason.
-   *
-   * There is no recommendation engine here and inventing one would be
-   * dishonest, so the eyebrow does not claim one. The pool is simply what you
-   * have not begun, ranked by how well it presents, with a rotation that
-   * changes by the day rather than on every render. A hero that reshuffles
-   * whenever the library rescans is unusable.
-   */
-  function suggestionPool() {
-    // Judged per show, not per episode. Counting only the episode meant a
-    // series you were three episodes into could still be offered as something
-    // new, via an episode you had not reached yet.
-    const groups = {};
-    state.videos.forEach(video => {
-      const key = video.series_id || video.id;
-      const group = groups[key] || (groups[key] = { total: 0, started: 0, done: 0 });
-      group.total += 1;
-      const entry = state.progress[video.id];
-      if (!entry) return;
-      if (entry.finished) group.done += 1;
-      if (entry.finished || entry.position > MIN_RESUME) group.started += 1;
-    });
-
-    // One candidate per show, so a long series cannot flood the list.
-    const seen = {};
-    const fresh = [];
-    const again = [];
-    sortVideos(state.videos).forEach(video => {
-      const key = video.series_id || video.id;
-      if (seen[key]) return;
-      const group = groups[key];
-      if (!group.started) {
-        seen[key] = true;
-        fresh.push(video);
-      } else if (group.done === group.total) {
-        // Seen to the end, so Continue watching does not carry it either.
-        seen[key] = true;
-        again.push(video);
-      }
-    });
-
-    // Anything left is part-watched and already sitting in the rail below.
-    const pool = fresh.length ? fresh : again;
-    return {
-      ranked: pool.slice().sort((a, b) => score(b) - score(a)),
-      rewatch: !fresh.length
-    };
-  }
-
-  function heroSubject(pool) {
-    const shortlist = pool.ranked.slice(0, Math.min(8, pool.ranked.length));
-    if (!shortlist.length) return null;
-    const day = Math.floor(Date.now() / 86400000);
-    return { video: shortlist[day % shortlist.length], rewatch: pool.rewatch };
-  }
-
-
-  function firstEpisodeOf(seriesId) {
-    const episodes = state.videos
-      .filter(video => video.series_id === seriesId)
-      .sort(compareByEpisode);
-    return episodes[0];
-  }
-
-  function score(video) {
-    let value = 0;
-    if (video.has_backdrop) value += 4;
-    if (video.has_poster) value += 3;
-    if (video.imdb_rating != null) value += video.imdb_rating / 4;
-    else if (video.rating != null) value += video.rating / 5;
-    if (video.episode_title) value += 1;
-    return value;
-  }
-
-  function renderHero(pool) {
-    const subject = heroSubject(pool);
-    if (!subject) {
-      el.hero.classList.add('hidden');
-      return null;
-    }
-
-    const video = subject.video;
-    el.hero.classList.remove('hidden');
-    // Not "Suggested": the pick is ranked by artwork and rotated by the day,
-    // and there is no signal about taste anywhere in it.
-    el.heroEyebrow.textContent = subject.rewatch ? 'Watch it again'
-      : (video.series_id ? 'Show you have not started' : 'Film you have not started');
-    el.heroTitle.textContent = video.title || video.name;
-
-    const bits = [];
-    if (video.imdb_rating != null) bits.push('\u2605 ' + video.imdb_rating);
-    else if (video.rating != null) bits.push('\u2605 ' + video.rating);
-    if (video.year) bits.push(video.year);
-    if (video.category === 'anime') bits.push('Anime');
-    el.heroMeta.textContent = bits.join(' \u00b7 ');
-
-    el.heroPlot.textContent = '';
-    loadHeroPlot(video);
-
-    // "Play first episode" has to mean the first one, not whichever copy of
-    // the show happened to sort to the top.
-    const target = video.series_id ? firstEpisodeOf(video.series_id) : video;
-    el.heroPlay.textContent = video.series_id ? '\u25b6  Play first episode' : '\u25b6  Play';
-    el.heroPlay.onclick = () => openVideo(target.id);
-
-    // Only a series has anywhere else to go.
-    el.heroBrowse.classList.toggle('hidden', !video.series_id);
-    el.heroBrowse.onclick = () => openSeries(video.series_id);
-
-    // The poster is portrait, so it gets its own card rather than being
-    // stretched across the backdrop.
-    if (video.has_poster) {
-      el.heroPoster.classList.remove('hidden');
-      setImage(el.heroPosterImg,
-               API.artwork + '?id=' + encodeURIComponent(video.id));
-    } else {
-      el.heroPoster.classList.add('hidden');
-    }
-
-    // A real backdrop is landscape art. An episode's own frame is only a
-    // fallback, and a portrait poster is never used here.
-    const src = video.has_backdrop
-      ? API.artwork + '?id=' + encodeURIComponent(video.id) + '&kind=backdrop'
-      : API.thumbnail + '?id=' + encodeURIComponent(video.id);
-    setImage(el.heroImage, src);
-    return video;
-  }
-
-  async function loadHeroPlot(video) {
-    try {
-      const data = await getJSON(API.details + '?id=' + encodeURIComponent(video.id));
-      const meta = (data && data.metadata) || {};
-      const plot = meta.series_plot || meta.plot || '';
-      // The library may have moved on while this was in flight.
-      if (el.heroTitle.textContent === (video.title || video.name)) {
-        el.heroPlot.textContent = plot;
-      }
-    } catch (err) {
-      // No plot is not worth a message.
-    }
-  }
-
-  /* The pool holds one episode per show, so a series card built from it alone
-   * would claim the show had a single episode. The counts come from the whole
-   * library instead.
-   */
-  function suggestionEntries(pool, featured) {
-    const series = groupIntoSeries(state.videos);
-    const skip = featured ? (featured.series_id || featured.id) : null;
-    const entries = [];
-    pool.ranked.forEach(video => {
-      const key = video.series_id || video.id;
-      if (key === skip) return;
-      if (!video.series_id) {
-        entries.push(video);
-        return;
-      }
-      const group = series.get(video.series_id);
-      if (!group) return;
-      group.name = group.title;
-      group.modified_ts = group.newestTs;
-      entries.push(group);
-    });
-    return entries;
-  }
-
-  function buildRail(spec) {
-    let entries = spec.entries;
-    if (!entries) {
-      const list = state.videos.filter(video => video.category === spec.category);
-      entries = buildEntries(sortVideos(list));
-    }
-    entries = entries.slice(0, RAIL_LIMIT);
-    if (!entries.length) return null;
-
-    const section = document.createElement('section');
-    section.className = 'rail-section';
-
-    const head = document.createElement('div');
-    head.className = 'rail-head';
-    const heading = document.createElement('h2');
-    heading.className = 'rail-title';
-    heading.textContent = spec.label;
-    head.appendChild(heading);
-
-    // Only a category rail has a full page to send you to.
-    if (spec.category) {
-      const more = document.createElement('button');
-      more.type = 'button';
-      more.className = 'rail-more';
-      more.textContent = 'See all';
-      more.addEventListener('click', () => selectCategory(spec.category));
-      head.appendChild(more);
-    }
-    section.appendChild(head);
-
-    const row = document.createElement('div');
-    row.className = 'rail';
-    row.setAttribute('role', 'list');
-    entries.forEach(entry => {
-      const card = entry.isSeries ? buildSeriesCard(entry) : buildCard(entry, false);
-      card.classList.add('rail-card');
-      row.appendChild(card);
-    });
-    section.appendChild(row);
-    return section;
-  }
-
-  function syncTopbar() {
-    const hasHero = !el.hero.classList.contains('hidden');
-    document.body.classList.toggle('no-hero', !hasHero);
-    document.body.classList.toggle('at-top', hasHero && window.pageYOffset < 40);
+    if (libraryView) libraryView.applyFilters();
   }
 
   function selectCategory(key) {
-    state.category = key;
-    state.query = '';
-    el.searchInput.value = '';
-    syncNav();
-    applyFilters();
-    window.scrollTo(0, 0);
-    focusFirstCard();
+    if (libraryView) libraryView.selectCategory(key);
   }
 
-  function syncNav() {
-    $$('.nav-link', el.mainNav).forEach(link => {
-      const on = link.dataset.category === state.category;
-      link.classList.toggle('active', on);
-      if (on) link.setAttribute('aria-current', 'page');
-      else link.removeAttribute('aria-current');
-    });
-    const label = { all: 'Media Library', shows: 'Shows', anime: 'Anime',
-                    movies: 'Films' }[state.category] || 'Media Library';
-    if (!state.seriesId) el.sectionTitle.textContent = label;
+  function openSeries(seriesId, skipHistory, season) {
+    return libraryView ? libraryView.openSeries(seriesId, skipHistory, season) : false;
   }
 
-  function openSeries(seriesId) {
-    const group = seriesById(seriesId);
-    if (!group) return;
-    state.seriesId = seriesId;
-    state.season = 'all';
-    state.seriesData = null;
-    renderSeriesHeader(group);
-    applyFilters();
-    loadSeries(seriesId);
-    window.scrollTo(0, 0);
-  }
-
-  function closeSeries() {
-    if (!state.seriesId) return false;
-    state.seriesId = null;
-    state.season = 'all';
-    state.seriesData = null;
-    renderSeriesHeader(null);
-    applyFilters();
-    return true;
-  }
-
-  /* One request for the whole page: the plot of every episode, the cast and
-   * which artwork exists. Asking per row would be one request per episode.
-   */
-  async function loadSeries(seriesId) {
-    try {
-      const data = await getJSON(withViewer(API.series + '?id=' + encodeURIComponent(seriesId)));
-      if (state.seriesId !== seriesId) return;
-      state.seriesData = data;
-      renderSeriesHero(data);
-      renderEpisodes();
-      renderCast(data.cast || []);
-    } catch (err) {
-      // The episode rows still work from the library listing alone.
-      renderEpisodes();
-    }
-  }
-
-  function renderSeriesHero(data) {
-    el.seriesHero.classList.remove('hidden');
-    el.seriesTitle.textContent = data.title || '';
-
-    const bits = [];
-    const rating = data.imdb_rating != null ? data.imdb_rating : data.rating;
-    if (rating != null) bits.push('\u2605 ' + rating);
-    if (data.year) bits.push(data.year);
-    const seasons = {};
-    (data.episodes || []).forEach(ep => { seasons[ep.season] = true; });
-    const seasonCount = Object.keys(seasons).length;
-    if (seasonCount > 1) bits.push(seasonCount + ' seasons');
-    const count = (data.episodes || []).length;
-    bits.push(count + (count === 1 ? ' episode' : ' episodes'));
-    if (data.genres && data.genres.length) bits.push(data.genres.slice(0, 3).join(', '));
-    el.seriesMeta.textContent = bits.join(' \u00b7 ');
-    el.seriesSummary.textContent = data.plot || '';
-
-    const next = nextUnwatched(data.episodes || []);
-    el.seriesPlay.textContent = next.resume
-      ? '\u25b6  Resume ' + next.code : '\u25b6  Play ' + next.code;
-    el.seriesPlay.onclick = () => openVideo(next.id);
-
-    if (data.poster_id) {
-      setImage(el.seriesPosterImg,
-               API.artwork + '?id=' + encodeURIComponent(data.poster_id));
-      el.seriesPoster.classList.remove('hidden');
-    } else {
-      el.seriesPoster.classList.add('hidden');
-    }
-
-    const backdrop = data.backdrop_id
-      ? API.artwork + '?id=' + encodeURIComponent(data.backdrop_id) + '&kind=backdrop'
-      : (count ? API.thumbnail + '?id=' + encodeURIComponent(data.episodes[0].id) : '');
-    if (backdrop) setImage(el.seriesBackdrop, backdrop);
-  }
-
-  function nextUnwatched(episodes) {
-    for (let i = 0; i < episodes.length; i++) {
-      const ep = episodes[i];
-      if (!ep.finished) {
-        return { id: ep.id, code: episodeLabel(ep),
-                 resume: ep.position > 15 };
-      }
-    }
-    const first = episodes[0] || {};
-    return { id: first.id, code: episodeLabel(first), resume: false };
-  }
-
-  function episodeLabel(ep) {
-    if (ep.season == null || ep.episode == null) return '';
-    return 'S' + String(ep.season).padStart(2, '0')
-      + 'E' + String(ep.episode).padStart(2, '0');
-  }
-
-  function setImage(img, src) {
-    if (img.dataset.src === src && img.getAttribute('src')) return;
-    img.dataset.src = src;
-    img.dataset.attempt = '0';
-    img.classList.remove('loaded');
-    img.removeAttribute('src');
-    attemptThumbnail(img, src);
-  }
-
-  function renderEpisodes() {
-    const data = state.seriesData;
-    el.episodeSection.classList.toggle('hidden', !state.seriesId);
-    if (!state.seriesId) {
-      el.episodeList.replaceChildren();
-      return;
-    }
-
-    // Fall back to the library listing when the detail call has not landed.
-    const rows = data && data.episodes
-      ? data.episodes
-      : state.filtered.map(video => ({
-          id: video.id, season: video.season, episode: video.episode,
-          title: video.episode_title || '', plot: '', aired: '',
-          runtime: null, position: 0, duration: 0, finished: false
-        }));
-
-    const visible = state.season === 'all'
-      ? rows : rows.filter(row => String(row.season) === state.season);
-
-    const fragment = document.createDocumentFragment();
-    visible.forEach(row => fragment.appendChild(buildEpisodeRow(row)));
-    el.episodeList.replaceChildren(fragment);
-  }
-
-  function buildEpisodeRow(row) {
-    // A wrapper rather than one big button: the row carries a second control,
-    // and a button may not contain another button.
-    const node = document.createElement('div');
-    node.className = 'episode-row';
-    node.dataset.id = row.id;
-    node.setAttribute('role', 'listitem');
-
-    const main = document.createElement('button');
-    main.type = 'button';
-    main.className = 'episode-main';
-    const code = episodeLabel(row);
-    const heading = (row.episode != null ? row.episode + '. ' : '')
-      + (row.title || 'Episode ' + (row.episode != null ? row.episode : ''));
-    main.setAttribute('aria-label', 'Play ' + (code ? code + ' ' : '') + heading);
-
-    const still = document.createElement('span');
-    still.className = 'episode-still';
-    const pad = document.createElement('span');
-    pad.className = 'episode-still-pad';
-    still.appendChild(pad);
-    const img = document.createElement('img');
-    img.alt = '';
-    img.decoding = 'async';
-    img.dataset.src = API.thumbnail + '?id=' + encodeURIComponent(row.id);
-    still.appendChild(img);
-
-    if (row.duration && row.position > 0 && !row.finished) {
-      const bar = document.createElement('span');
-      bar.className = 'episode-progress';
-      const fill = document.createElement('span');
-      fill.style.width =
-        (Math.min(1, row.position / row.duration) * 100).toFixed(1) + '%';
-      bar.appendChild(fill);
-      still.appendChild(bar);
-    }
-    main.appendChild(still);
-
-    const body = document.createElement('span');
-    body.className = 'episode-body';
-    const title = document.createElement('span');
-    title.className = 'episode-heading';
-    title.textContent = heading;
-    body.appendChild(title);
-
-    if (row.plot) {
-      const plot = document.createElement('span');
-      plot.className = 'episode-synopsis';
-      plot.textContent = row.plot;
-      body.appendChild(plot);
-    }
-
-    const sub = document.createElement('span');
-    sub.className = 'episode-sub';
-    const subBits = [];
-    if (code) subBits.push(code);
-    if (row.runtime) subBits.push(row.runtime + ' min');
-    if (row.aired) subBits.push('Aired ' + formatDate(row.aired));
-    sub.textContent = subBits.join(' \u00b7 ');
-    body.appendChild(sub);
-    main.appendChild(body);
-
-    const go = document.createElement('span');
-    go.className = 'episode-go';
-    go.setAttribute('aria-hidden', 'true');
-    go.textContent = '\u25b6';
-    main.appendChild(go);
-
-    main.addEventListener('click', () => openVideo(row.id));
-    node.appendChild(main);
-    node.appendChild(watchedToggle(row));
-
-    if (thumbObserver) thumbObserver.observe(node);
-    else loadThumbnail(img);
-    return node;
-  }
-
-  /* Marking something watched without sitting through it.
-   *
-   * The progress store has recorded a finished flag all along and the API has
-   * always accepted one; there was simply no control that set it.
-   */
-  function watchedToggle(row) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'episode-watch';
-    paintWatched(button, row.finished);
-    button.addEventListener('click', () => toggleWatched(row, button));
-    return button;
-  }
-
-  function paintWatched(button, finished) {
-    button.classList.toggle('is-watched', !!finished);
-    button.textContent = finished ? '\u2713' : '\u25cb';
-    button.title = finished ? 'Mark as unwatched' : 'Mark as watched';
-    button.setAttribute('aria-label', button.title);
-    button.setAttribute('aria-pressed', finished ? 'true' : 'false');
-  }
-
-  async function toggleWatched(row, button) {
-    const finished = !row.finished;
-    // Without a real duration the store cannot tell "finished" from "at the
-    // start", so fall back to the runtime the metadata gave us.
-    const duration = row.duration || (row.runtime ? row.runtime * 60 : 0);
-    try {
-      await postJSON(API.progress, viewerPayload({
-        id: row.id,
-        position: finished ? duration : 0,
-        duration: duration,
-        finished: finished
-      }));
-    } catch (err) {
-      showToast('Could not update: ' + err.message, 4000);
-      return;
-    }
-
-    row.finished = finished;
-    row.position = finished ? duration : 0;
-    paintWatched(button, finished);
-    state.progress[row.id] = { position: row.position, duration: duration,
-                               finished: finished };
-    const bar = $('.episode-progress', button.parentElement);
-    if (bar) bar.remove();
-    showToast(finished ? 'Marked as watched' : 'Marked as unwatched', 2000);
-  }
-
-  function renderCast(cast) {
-    const usable = cast.filter(member => member.image);
-    el.castSection.classList.toggle('hidden', !usable.length);
-    if (!usable.length) {
-      el.castRow.replaceChildren();
-      return;
-    }
-    const fragment = document.createDocumentFragment();
-    usable.forEach(member => {
-      const item = document.createElement('div');
-      item.className = 'cast-member';
-      item.setAttribute('role', 'listitem');
-
-      const portrait = document.createElement('div');
-      portrait.className = 'cast-portrait';
-      const img = document.createElement('img');
-      img.alt = '';
-      img.decoding = 'async';
-      img.loading = 'lazy';
-      img.src = API.image + '?h=' + encodeURIComponent(member.image);
-      portrait.appendChild(img);
-      item.appendChild(portrait);
-
-      const name = document.createElement('span');
-      name.className = 'cast-name';
-      name.textContent = member.name;
-      item.appendChild(name);
-
-      if (member.character) {
-        const role = document.createElement('span');
-        role.className = 'cast-role';
-        role.textContent = member.character;
-        item.appendChild(role);
-      }
-      fragment.appendChild(item);
-    });
-    el.castRow.replaceChildren(fragment);
-  }
-
-  function renderSeriesHeader(group) {
-    el.seasonChips.classList.add('hidden');
-
-    if (!group) {
-      el.seriesHero.classList.add('hidden');
-      el.episodeSection.classList.add('hidden');
-      el.castSection.classList.add('hidden');
-      el.episodeList.replaceChildren();
-      el.castRow.replaceChildren();
-      renderCategoryChips();
-      return;
-    }
-
-    const seasons = Object.keys(group.seasons).map(Number).sort((a, b) => a - b);
-    if (seasons.length > 1) {
-      const fragment = document.createDocumentFragment();
-      fragment.appendChild(seasonChip('all', 'All seasons'));
-      seasons.forEach(season => {
-        fragment.appendChild(seasonChip(String(season), 'Season ' + season));
-      });
-      el.seasonChips.replaceChildren(fragment);
-      el.seasonChips.classList.remove('hidden');
-    }
-  }
-
-  function seasonChip(value, label) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'chip' + (state.season === value ? ' active' : '');
-    chip.dataset.season = value;
-    chip.setAttribute('aria-pressed', state.season === value ? 'true' : 'false');
-    chip.textContent = label;
-    chip.addEventListener('click', () => {
-      state.season = value;
-      $$('.chip', el.seasonChips).forEach(other => {
-        const on = other.dataset.season === value;
-        other.classList.toggle('active', on);
-        other.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-      renderEpisodes();
-    });
-    return chip;
+  function closeSeries(skipHistory) {
+    return libraryView ? libraryView.closeSeries(skipHistory) : false;
   }
 
   function focusFirstCard() {
-    requestAnimationFrame(() => {
-      const first = $('.card', el.grid) || $('.card', el.library);
-      if (first) first.focus();
-    });
-  }
-
-  function progressFraction(video) {
-    const entry = state.progress[video.id];
-    if (!entry || entry.finished || !entry.duration) return 0;
-    return Math.min(1, Math.max(0, entry.position / entry.duration));
-  }
-
-  function buildCard(video, episodeStyle) {
-    const card = cardTemplate.content.firstElementChild.cloneNode(true);
-    card.dataset.id = video.id;
-    card.setAttribute('aria-label', 'Play ' + video.name);
-    card.title = video.filename;
-
-    // Inside a series the heading can drop the show name; anywhere else it
-    // would leave "Episode 2" with no idea which show that is.
-    const inSeries = episodeStyle === undefined ? !!state.seriesId : episodeStyle;
-    const heading = inSeries ? episodeHeading(video) : video.name;
-    $('.card-title', card).textContent = heading;
-    $('.card-letter', card).textContent = (heading || '?').charAt(0).toUpperCase();
-    $('.card-size', card).textContent = video.size_human || '';
-    $('.card-date', card).textContent = formatDate(video.modified);
-
-    const code = episodeCode(video);
-    if (inSeries && code) {
-      const sub = $('.card-subtitle', card);
-      sub.textContent = code;
-      sub.classList.remove('hidden');
-    }
-
-    const badge = $('.card-badge', card);
-    badge.textContent = (video.extension || '').toUpperCase();
-    badge.classList.add('ext-' + (video.extension || 'unknown').toLowerCase());
-
-    const fraction = progressFraction(video);
-    if (fraction > 0.01) {
-      const wrap = $('.card-progress', card);
-      wrap.classList.remove('hidden');
-      $('.card-progress-fill', wrap).style.width = (fraction * 100).toFixed(1) + '%';
-    }
-
-    const img = $('.thumb-img', card);
-    const shape = artworkShape(video, inSeries);
-    card.classList.add('shape-' + shape);
-    img.dataset.src = artworkUrl(video, shape);
-    if (thumbObserver) thumbObserver.observe(card);
-    else loadThumbnail(img);
-
-    return card;
-  }
-
-  /* Posters are portrait and episode stills are landscape, so the shape has
-   * to follow the content. Forcing both into one box is what cropped every
-   * poster to a slice, and what made a series look like the same picture
-   * repeated once per episode.
-   */
-  function artworkUrl(video, shape) {
-    // An episode's own frame identifies it; the series poster does not.
-    if (shape === 'still' || !video.has_poster) {
-      return API.thumbnail + '?id=' + encodeURIComponent(video.id);
-    }
-    return API.artwork + '?id=' + encodeURIComponent(video.id);
-  }
-
-  function artworkShape(video, inSeries) {
-    if (inSeries || (video.episode != null && video.series_id)) return 'still';
-    return video.has_poster ? 'poster' : 'still';
-  }
-
-  // Without an episode name, repeating the show title on every row says
-  // nothing; the number at least identifies the episode.
-  function episodeHeading(video) {
-    if (video.episode_title) return video.episode_title;
-    if (video.episode != null) return 'Episode ' + video.episode;
-    return video.title || video.name;
-  }
-
-  function buildSeriesCard(group) {
-    const card = cardTemplate.content.firstElementChild.cloneNode(true);
-    card.dataset.seriesId = group.id;
-    card.classList.add('series-card');
-    card.setAttribute('aria-label', 'Open ' + group.title);
-    card.title = group.title;
-
-    $('.card-title', card).textContent = group.title;
-    $('.card-letter', card).textContent = (group.title || '?').charAt(0).toUpperCase();
-
-    const count = group.episodes.length;
-    const sub = $('.card-subtitle', card);
-    sub.textContent = count + (count === 1 ? ' episode' : ' episodes');
-    sub.classList.remove('hidden');
-
-    $('.card-size', card).textContent = humanSize(group.size);
-    $('.card-date', card).textContent = group.newest ? formatDate(group.newest.modified) : '';
-
-    const badge = $('.card-badge', card);
-    badge.textContent = group.category === 'anime' ? 'ANIME' : 'SERIES';
-    badge.classList.add('badge-series');
-
-    // Resume marker for whichever episode is part-watched.
-    const started = group.episodes.find(episode => progressFraction(episode) > 0.01);
-    if (started) {
-      const wrap = $('.card-progress', card);
-      wrap.classList.remove('hidden');
-      $('.card-progress-fill', wrap).style.width =
-        (progressFraction(started) * 100).toFixed(1) + '%';
-    }
-
-    const poster = group.episodes.slice().sort(compareByEpisode)[0] || group.newest;
-    const img = $('.thumb-img', card);
-    if (poster) {
-      // A series is represented by its poster, never by one episode's frame.
-      const shape = poster.has_poster ? 'poster' : 'still';
-      card.classList.add('shape-' + shape);
-      img.dataset.src = artworkUrl(poster, shape);
-      if (thumbObserver) thumbObserver.observe(card);
-      else loadThumbnail(img);
-    }
-
-    return card;
-  }
-
-  function humanSize(bytes) {
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let value = bytes || 0;
-    let unit = 0;
-    while (value >= 1024 && unit < units.length - 1) {
-      value /= 1024;
-      unit += 1;
-    }
-    return value.toFixed(1) + ' ' + units[unit];
-  }
-
-  // The server answers 202 while a thumbnail is still being made, which the
-  // browser reports as a load error. Retrying is what makes them appear on a
-  // slow machine; giving up on the first failure left every card blank.
-  const THUMB_RETRY_DELAYS = [1500, 4000, 9000, 20000];
-
-  function loadThumbnail(img) {
-    if (!img.dataset.src || img.getAttribute('src')) return;
-    attemptThumbnail(img, img.dataset.src);
-  }
-
-  function attemptThumbnail(img, src) {
-    img.addEventListener('load', () => {
-      img.classList.add('loaded');
-      const letter = $('.card-letter', img.parentElement);
-      if (letter) letter.classList.add('hidden');
-    }, { once: true });
-    img.addEventListener('error', () => retryThumbnail(img), { once: true });
-    img.src = src;
-  }
-
-  function retryThumbnail(img) {
-    img.removeAttribute('src');
-    const attempt = Number(img.dataset.attempt || 0);
-    if (attempt >= THUMB_RETRY_DELAYS.length) return;  // Keep the letter.
-    img.dataset.attempt = String(attempt + 1);
-    setTimeout(() => {
-      if (!document.body.contains(img)) return;
-      // Cache-bust so the browser does not reuse the 202 as the answer.
-      attemptThumbnail(img, img.dataset.src + '&try=' + img.dataset.attempt);
-    }, THUMB_RETRY_DELAYS[attempt]);
+    if (libraryView) libraryView.focusFirstCard();
   }
 
   function setupThumbObserver() {
-    if (!('IntersectionObserver' in window)) return;
-    // Observe the card, not the <img>. The image is absolutely positioned
-    // inside a padding-ratio box, and an engine that resolves its percentage
-    // height to zero gives it no layout box, which the observer never reports.
-    thumbObserver = new IntersectionObserver((entries, observer) => {
-      entries.forEach(entry => {
-        if (!entry.isIntersecting) return;
-        observer.unobserve(entry.target);
-        const img = $('.thumb-img', entry.target)
-          || $('img[data-src]', entry.target);
-        if (img) loadThumbnail(img);
-      });
-    }, { rootMargin: '300px 0px' });
-  }
-
-  // Safety net for engines where the observer never reports anything. Without
-  // it, a TV browser that misbehaves here shows no thumbnails at all, forever.
-  function ensureThumbnailsRequested() {
-    clearTimeout(thumbFallbackTimer);
-    thumbFallbackTimer = setTimeout(() => {
-      const images = $$('.thumb-img', el.library);
-      if (!images.length) return;
-      if (images.some(img => img.getAttribute('src'))) return;
-      images.forEach(loadThumbnail);
-    }, 2500);
+    if (libraryView) libraryView.setupThumbObserver();
   }
 
   function renderGrid() {
-    const entries = state.entries;
-    const count = entries.length;
-    const videoCount = state.filtered.length;
-    el.mediaCount.textContent = videoCount + (videoCount === 1 ? ' video' : ' videos');
-
-    if (!count) {
-      el.grid.replaceChildren();
-      el.emptyTitle.textContent = state.videos.length ? 'No matches' : 'No videos found';
-      el.emptyHint.textContent = state.videos.length
-        ? 'Try a different search or filter.'
-        : 'Add a media folder on the admin page, then rescan.';
-      el.emptyState.classList.remove('hidden');
-      return;
-    }
-
-    el.emptyState.classList.add('hidden');
-    const fragment = document.createDocumentFragment();
-    entries.forEach(entry => {
-      fragment.appendChild(entry.isSeries ? buildSeriesCard(entry) : buildCard(entry));
-    });
-    el.grid.replaceChildren(fragment);
-    // Portrait tiles want a narrower column than landscape ones, and a grid
-    // cannot size its tracks from the shape of its children.
-    el.grid.classList.toggle('grid-poster',
-                             !state.seriesId && $$('.shape-poster', el.grid).length
-                               > $$('.shape-still', el.grid).length);
-    requestAnimationFrame(measureColumns);
-    ensureThumbnailsRequested();
+    if (libraryView) libraryView.renderGrid();
   }
 
-  function renderContinueWatching() {
-    // The server decides what belongs here: one row per series, and the next
-    // episode once the last one was finished.
-    const byId = new Map(state.videos.map(video => [video.id, video]));
-    const items = state.continueWatching
-      .map(entry => ({ video: byId.get(entry.id), entry: entry }))
-      .filter(item => item.video);
-
-    // Filtering or searching is a deliberate narrowing; a resume rail on top
-    // of it is just noise. The hero already covers the first of these.
-    if (!items.length || !isHomeView()) {
-      el.continueSection.classList.add('hidden');
-      el.continueRow.replaceChildren();
-      return;
-    }
-
-    const fragment = document.createDocumentFragment();
-    items.forEach(item => {
-      const card = buildCard(item.video, false);
-      card.classList.add('rail-card');
-      // Always a landscape frame here: these are episodes in progress.
-      card.classList.remove('shape-poster');
-      card.classList.add('shape-still');
-      const img = $('.thumb-img', card);
-      img.dataset.src = artworkUrl(item.video, 'still');
-      const meta = $('.card-meta', card);
-      const label = document.createElement('span');
-      if (item.entry.next_up) {
-        label.textContent = 'Next episode';
-      } else {
-        const left = Math.max(0, item.entry.duration - item.entry.position);
-        label.textContent = item.entry.duration
-          ? formatTime(left) + ' left'
-          : 'Resume';
-      }
-      meta.replaceChildren(label);
-      fragment.appendChild(card);
-    });
-    el.continueRow.replaceChildren(fragment);
-    el.continueSection.classList.remove('hidden');
+  function syncTopbar() {
+    if (libraryView) libraryView.syncTopbar();
   }
 
-  /* Rails hide their scrollbar, so a wheel has to move them.
-   *
-   * Measured: with the bar visible it ate 10px of every rail, and a wheel
-   * over a rail scrolled the page anyway - dragging the bar was the only way
-   * a mouse could reach the rest of the row. The page still scrolls once the
-   * rail has nothing left to give, so a row never traps the wheel.
-   */
   function onRailWheel(event) {
-    const rail = event.target.closest && event.target.closest('.rail');
-    if (!rail) return;
-    const limit = rail.scrollWidth - rail.clientWidth;
-    if (limit <= 0) return;
-
-    // Lines rather than pixels on some mice; 16px is roughly one line.
-    const step = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
-    if (!step || Math.abs(step) <= Math.abs(event.deltaX)) return;
-    if ((step < 0 && rail.scrollLeft <= 0) || (step > 0 && rail.scrollLeft >= limit)) return;
-
-    rail.scrollLeft = Math.max(0, Math.min(limit, rail.scrollLeft + step));
-    event.preventDefault();
+    if (libraryView) libraryView.onRailWheel(event);
   }
 
   function measureColumns() {
-    const cards = $$('.card', el.grid);
-    if (cards.length < 2) {
-      state.columns = 1;
-      return;
-    }
-    const firstTop = cards[0].offsetTop;
-    let columns = 1;
-    for (let i = 1; i < cards.length; i++) {
-      if (cards[i].offsetTop === firstTop) columns++;
-      else break;
-    }
-    state.columns = columns;
+    if (libraryView) libraryView.measureColumns();
   }
 
   // --- Playback --------------------------------------------------------
@@ -1779,13 +727,14 @@
     return query;
   }
 
-  async function openVideo(videoId) {
+  async function openVideo(videoId, options) {
     const video = state.videos.find(item => item.id === videoId);
     if (!video) return;
 
     if (state.playback) saveProgress(true);
     playerSession.begin(videoId);
     state.burnSubtitle = '';
+    state.autoplayBlocked = false;
     const operation = playerSession.next('plan');
     mseTeardown();
     clearSubtitleTracks();
@@ -1794,13 +743,16 @@
     cancelUpNext();
     el.osdTitle.textContent = video.name;
     el.osdBadge.textContent = 'Loading...';
-    showPlayerView();
+    if (playerStats) playerStats.reset();
+    showPlayerView(videoId, options);
     el.buffering.classList.remove('hidden');
     showOSD(true);
 
+    const planStart = Date.now();
     try {
       const plan = await getJSON(playbackQuery(videoId, { audio: -1 }), operation.signal);
       if (!playerSession.current(operation)) return;
+      if (playerStats) playerStats.markPlan(Date.now() - planStart);
       operation.finished = true;
       startPlayback(plan);
     } catch (err) {
@@ -1877,15 +829,13 @@
   const SKIP_RETRY_DELAYS = [2500, 6000, 15000];
 
   function cancelSkipRetry() {
-    if (state.skipRetry) clearTimeout(state.skipRetry);
-    state.skipRetry = null;
+    cancelRetry('skipRetry');
   }
 
   function scheduleSkipRetry(plan, attempt) {
     cancelSkipRetry();
     if (!plan.skip_pending || attempt >= SKIP_RETRY_DELAYS.length) return;
-    state.skipRetry = setTimeout(async () => {
-      state.skipRetry = null;
+    scheduleRetry('skipRetry', SKIP_RETRY_DELAYS, attempt, async () => {
       if (state.playback !== plan) return;
       try {
         const data = await getJSON(API.skip + '?id=' + encodeURIComponent(plan.id));
@@ -1902,7 +852,7 @@
         // Offline or the lookup failed; the episode just has no skip button.
       }
       scheduleSkipRetry(plan, attempt + 1);
-    }, SKIP_RETRY_DELAYS[attempt]);
+    });
   }
 
   function renderSegmentMarkers(plan) {
@@ -2125,6 +1075,12 @@
     return plan.url + separator + 'ss=' + ss;
   }
 
+  function syncPlayPauseIcon() {
+    const paused = el.video.paused;
+    $('#icon-play').classList.toggle('hidden', !paused);
+    $('#icon-pause').classList.toggle('hidden', paused);
+  }
+
   function beginPlayback(video, operation) {
     playerSession.once(operation, video, 'loadedmetadata', () => {
       if (state.transport !== 'classic' && playerSession.target > 0) {
@@ -2135,401 +1091,41 @@
     video.load();
     const started = video.play();
     if (started && started.catch) {
-      // Auto-advance calls play() without a fresh gesture, which a browser may
-      // refuse. Say so rather than leaving a black screen.
+      // A browser refresh without a gesture (or auto-advance) may block unmuted
+      // play(). Hide any spinner, flip the center icon to Play, and prompt.
       started.catch(() => {
         if (!playerSession.current(operation)) return;
+        state.autoplayBlocked = true;
+        el.buffering.classList.add('hidden');
+        syncPlayPauseIcon();
         showOSD(true);
+        const playBtn = $('#btn-play-pause');
+        if (playBtn) playBtn.focus();
+        if (playerStats && playerStats.isOpen()) playerStats.syncVisibility();
         showToast('Press play to start', 4000);
       });
     }
   }
 
-  // --- MediaSource transport -------------------------------------------
-  //
-  // A piped fMP4 handed straight to <video src> has no timeline the browser
-  // can seek within: every seek restarts ffmpeg and the clock is faked with
-  // state.offset. Feeding the same pipe through MediaSource gives the browser
-  // absolute timestamps, so a seek inside the buffer is instant and a stream
-  // copy can start at the keyframe before the target while the browser
-  // decodes up to the exact frame. Anything that goes wrong drops back to the
-  // plain <video src> path for the rest of that playback.
-  const MSE_AHEAD_MAX = 90;      // stop pulling once this much is buffered ahead
-  const MSE_AHEAD_RESUME = 30;   // pull again when the reserve falls to this
-  const MSE_BEHIND_KEEP = 30;    // seconds kept behind the playhead for back-seeks
-  const MSE_POLL_MS = 500;
-  const MSE_QUEUE_MAX = 8;
-
-  const mse = {
-    source: null, buffer: null, objectUrl: null, reader: null,
-    queue: [], serial: 0, plan: null, quotaRetries: 0, lastData: 0
-  };
-
-  // A stream that ends right after the last reconnect is failing, not idling.
-  const RECONNECT_QUICK_MS = 5000;
-  const RECONNECT_QUICK_MAX = 3;
-  const STALL_WATCH_MS = 10000;
-  const reconnect = { last: 0, quick: 0 };
-
-  function streamMayReconnect() {
-    const now = Date.now();
-    reconnect.quick = now - reconnect.last < RECONNECT_QUICK_MS ? reconnect.quick + 1 : 0;
-    reconnect.last = now;
-    return reconnect.quick < RECONNECT_QUICK_MAX;
-  }
-
+  // --- MediaSource transport (delegates to static/transport.js) ----------
   function transportPreference() {
-    try { return localStorage.getItem('litejelly_transport') || 'auto'; }
-    catch (err) { return 'auto'; }
-  }
-
-  function mseSupported(plan) {
-    if (!plan || !plan.mime || plan.native_seek) return false;
-    if (state.mseFailures >= 2 || transportPreference() === 'classic') return false;
-    if (!window.MediaSource || typeof MediaSource.isTypeSupported !== 'function') return false;
-    if (!window.fetch || !window.ReadableStream || !window.URL || !URL.createObjectURL) return false;
-    try { return MediaSource.isTypeSupported(plan.mime); } catch (err) { return false; }
-  }
-
-  function mseActive() {
-    return state.transport === 'mse' && !!mse.buffer && !!mse.source &&
-      mse.source.readyState === 'open';
-  }
-
-  function bufferedRangeAt(time) {
-    const ranges = el.video.buffered;
-    for (let i = 0; i < ranges.length; i++) {
-      if (ranges.start(i) <= time + 0.5 && ranges.end(i) >= time - 0.5) {
-        return { start: ranges.start(i), end: ranges.end(i) };
-      }
-    }
-    return null;
-  }
-
-  function mseBufferedAhead() {
-    const range = bufferedRangeAt(el.video.currentTime);
-    return range ? range.end - el.video.currentTime : 0;
-  }
-
-  function mseIsBuffered(time) {
-    const ranges = el.video.buffered;
-    for (let i = 0; i < ranges.length; i++) {
-      // Some runway after the target, or the seek stalls immediately.
-      if (ranges.start(i) <= time + 0.1 && ranges.end(i) >= time + 1) return true;
-    }
-    return false;
+    return window.LiteJelly.transportPreference();
   }
 
   function mseTeardown() {
-    playerSession.cancel('stream');
-    mse.serial++;
-    if (mse.reader) { try { mse.reader.cancel(); } catch (err) { /* already closed */ } }
-    mse.reader = null;
-    mse.queue = [];
-    if (mse.buffer) {
-      mse.buffer.removeEventListener('updateend', mseFlush);
-      mse.buffer.removeEventListener('error', mseOnBufferError);
-    }
-    if (mse.objectUrl) { try { URL.revokeObjectURL(mse.objectUrl); } catch (err) { /* ignore */ } }
-    mse.source = null;
-    mse.buffer = null;
-    mse.objectUrl = null;
-    mse.plan = null;
-    mse.quotaRetries = 0;
+    if (transport) transport.teardown();
   }
 
-  function mseOpen(plan, point, target) {
-    mseTeardown();
-    const serial = mse.serial;
-    const source = new MediaSource();
-    mse.source = source;
-    mse.plan = plan;
-    mse.objectUrl = URL.createObjectURL(source);
-    source.addEventListener('sourceopen', () => {
-      if (serial !== mse.serial) return;
-      let buffer;
-      try {
-        buffer = source.addSourceBuffer(plan.mime);
-        if (plan.duration > 0) source.duration = plan.duration;
-      } catch (err) {
-        mseFallback('MediaSource refused ' + plan.mime, target);
-        return;
-      }
-      mse.buffer = buffer;
-      buffer.addEventListener('updateend', mseFlush);
-      buffer.addEventListener('error', mseOnBufferError);
-      msePump(point, target);
-    }, { once: true });
-    el.video.src = mse.objectUrl;
+  function bufferedRangeAt(time) {
+    return transport ? transport.bufferedRangeAt(time) : null;
   }
 
-  function mseIdle(buffer, operation) {
-    if (!buffer.updating) return Promise.resolve();
-    return new Promise(done => {
-      const finish = () => { buffer.removeEventListener('updateend', finish); done(); };
-      buffer.addEventListener('updateend', finish, { once: true });
-      operation.cleanups.push(finish);
-    });
-  }
-
-  function sleep(ms) {
-    return new Promise(done => setTimeout(done, ms));
-  }
-
-  async function msePump(point, target) {
-    const buffer = mse.buffer;
-    const plan = mse.plan;
-    if (!buffer || !plan) return;
-    const operation = playerSession.next('stream');
-    const serial = ++mse.serial;
-    mse.lastData = Date.now();
-    if (mse.reader) { try { mse.reader.cancel(); } catch (err) { /* already closed */ } }
-    mse.reader = null;
-    mse.queue = [];
-
-    await mseIdle(buffer, operation);
-    if (serial !== mse.serial) return;
-    try {
-      // abort() drops any half-parsed box from the previous stream; the new
-      // one starts with its own init segment.
-      buffer.abort();
-      buffer.timestampOffset = point.landing;
-    } catch (err) {
-      mseFallback('SourceBuffer reset failed: ' + err.name, target);
-      return;
-    }
-
-    let response;
-    try {
-      response = await fetch(streamUrl(plan, point.ss), { cache: 'no-store', signal: operation.signal });
-      if (!response.ok || !response.body) throw new Error('HTTP ' + response.status);
-    } catch (err) {
-      if (serial !== mse.serial) return;
-      mseFallback('stream request failed: ' + err.message, target);
-      return;
-    }
-    if (serial !== mse.serial) {
-      try { response.body.cancel(); } catch (err) { /* ignore */ }
-      return;
-    }
-    const reader = response.body.getReader();
-    mse.reader = reader;
-
-    for (;;) {
-      // Backpressure: with enough buffered ahead, stop pulling. The socket
-      // fills, ffmpeg blocks on its pipe and the server stops spending CPU.
-      if (mseBufferedAhead() > MSE_AHEAD_MAX) {
-        while (serial === mse.serial && mseBufferedAhead() > MSE_AHEAD_RESUME) {
-          await sleep(MSE_POLL_MS);
-        }
-      }
-      while (serial === mse.serial && mse.queue.length >= MSE_QUEUE_MAX) {
-        await sleep(50);
-      }
-      if (serial !== mse.serial) return;
-
-      let result;
-      try {
-        result = await reader.read();
-      } catch (err) {
-        result = { done: true };
-      }
-      if (serial !== mse.serial) return;
-      if (result.done) break;
-      mse.lastData = Date.now();
-      mse.queue.push(result.value);
-      mseFlush();
-    }
-    mse.reader = null;
-    mseOnStreamEnd(serial);
-  }
-
-  function mseFlush() {
-    const buffer = mse.buffer;
-    if (!buffer || buffer.updating || !mseActive()) return;
-    const now = el.video.currentTime;
-    const ranges = el.video.buffered;
-    if (ranges.length && ranges.start(0) < now - MSE_BEHIND_KEEP - 10) {
-      try {
-        buffer.remove(0, now - MSE_BEHIND_KEEP);
-        return;
-      } catch (err) { /* fall through and keep appending */ }
-    }
-    if (!mse.queue.length) return;
-    const chunk = mse.queue.shift();
-    try {
-      buffer.appendBuffer(chunk);
-      mse.quotaRetries = 0;
-    } catch (err) {
-      if (err && err.name === 'QuotaExceededError' && mse.quotaRetries < 3) {
-        mse.quotaRetries++;
-        mse.queue.unshift(chunk);
-        mseEvict(now);
-        return;
-      }
-      mseFallback('append failed: ' + (err && err.name), displayTime());
-    }
-  }
-
-  // Free whatever is furthest from the playhead; updateend retries the append.
-  function mseEvict(now) {
-    const buffer = mse.buffer;
-    const ranges = el.video.buffered;
-    if (!buffer || !ranges.length) return;
-    const last = ranges.end(ranges.length - 1);
-    try {
-      if (last > now + MSE_AHEAD_MAX + 30) {
-        buffer.remove(now + MSE_AHEAD_MAX + 30, Infinity);
-      } else if (ranges.start(0) < now - 5) {
-        buffer.remove(0, now - 5);
-      } else {
-        mseFallback('buffer quota exhausted', displayTime());
-      }
-    } catch (err) {
-      mseFallback('eviction failed: ' + (err && err.name), displayTime());
-    }
-  }
-
-  function mseOnStreamEnd(serial) {
-    const finish = () => {
-      if (serial !== mse.serial || !mseActive()) return;
-      if (mse.queue.length || mse.buffer.updating) { setTimeout(finish, 100); return; }
-      const duration = displayDuration();
-      const range = bufferedRangeAt(el.video.currentTime);
-      const end = range ? range.end : 0;
-      if (!duration || end >= duration - 2) {
-        try { mse.source.endOfStream(); } catch (err) { /* already ended */ }
-        return;
-      }
-      // The pipe stopped short (ffmpeg exited, the server timed out an idle
-      // pipe, a network blip): pick up where the data ends, every time. Only a
-      // stream that keeps dying at once is given up on.
-      if (end > 0 && streamMayReconnect()) {
-        resolveLanding(mse.plan, end, false).then(point => {
-          if (serial === mse.serial && mseActive()) msePump(point, end);
-        });
-      } else {
-        mseFallback('stream keeps ending early', displayTime());
-      }
-    };
-    finish();
-  }
-
-  // A silent connection raises no error, so waiting with nothing buffered and
-  // nothing arriving is the only sign of it.
   function watchStall() {
-    if (state.transport !== 'mse' || !playerSession.active) return;
-    clearTimeout(state.stallTimer);
-    state.stallTimer = setTimeout(checkStall, STALL_WATCH_MS);
+    if (transport) transport.watchStall();
   }
 
-  function checkStall() {
-    state.stallTimer = null;
-    const plan = state.playback;
-    if (!plan || !mseActive() || el.video.paused || el.video.seeking) return;
-    if (mseBufferedAhead() > 0.5) return;
-    if (Date.now() - mse.lastData < STALL_WATCH_MS) { watchStall(); return; }
-    const target = displayTime();
-    const operation = playerSession.next('source');
-    resolveLanding(plan, target, false, operation.signal).then(point => {
-      if (!playerSession.current(operation) || !mseActive()) return;
-      msePump(point, target);
-    }).catch(() => {});
-  }
-
-  function mseOnBufferError() {
-    mseFallback('SourceBuffer error', displayTime());
-  }
-
-  function mseFallback(reason, resumeAt) {
-    if (state.transport !== 'mse') return;
-    const plan = state.playback;
-    state.mseFailures++;
-    mseTeardown();
-    state.transport = 'classic';
-    if (window.console && console.warn) console.warn('MediaSource fallback: ' + reason);
-    showToast('Switched to classic streaming', 3000);
-    if (!plan) return;
-    const operation = playerSession.next('source');
-    classicLoad(resumeAt, false, operation).then(() => {
-      if (state.playback === plan) {
-        el.osdBadge.title = describePipeline(plan) + '\n' + describeTransport();
-      }
-    });
-  }
-
-  async function mseLoad(target, initial, forward, operation) {
-    const plan = state.playback;
-    const video = el.video;
-    state.offset = 0;
-    if (!initial && mseActive()) {
-      if (mseIsBuffered(target)) {
-        video.currentTime = target;
-        return;
-      }
-      const point = await resolveLanding(plan, target, forward, operation.signal);
-      if (!playerSession.current(operation) || state.playback !== plan || !mseActive()) return;
-      // The browser waits at the target until data covering it arrives, and
-      // decodes from the keyframe before it on its own.
-      video.currentTime = target;
-      msePump(point, target);
-      return;
-    }
-    const point = await resolveLanding(plan, target, forward, operation.signal);
-    if (!playerSession.current(operation) || state.playback !== plan) return;
-    mseOpen(plan, point, target);
-    beginPlayback(video, operation);
-    attachSubtitleTracks();
-  }
-
-  async function classicLoad(target, forward, operation) {
-    const plan = state.playback;
-    const video = el.video;
-    const point = await resolveLanding(plan, target, forward, operation.signal);
-    if (!playerSession.current(operation) || state.playback !== plan) return;
-    state.offset = point.landing;
-    video.src = streamUrl(plan, point.ss);
-    beginPlayback(video, operation);
-    attachSubtitleTracks();
-  }
-
-  function describeTransport() {
-    if (state.transport === 'mse') return 'Delivery: buffered stream (seeks inside the buffer are instant)';
-    if (state.transport === 'classic') return 'Delivery: classic stream (each seek restarts the pipe)';
-    return 'Delivery: direct file';
-  }
-
-  async function loadSource(time, initial, forward) {
-    const plan = state.playback;
-    if (!plan) return;
-    const video = el.video;
-    const target = Math.max(0, time || 0);
-    const operation = playerSession.next('source');
-
-    if (plan.native_seek) {
-      state.offset = 0;
-      if (!initial) {
-        video.currentTime = target;
-        return;
-      }
-      mseTeardown();
-      state.transport = 'direct';
-      video.src = plan.url;
-      beginPlayback(video, operation);
-      attachSubtitleTracks();
-    } else {
-      if (initial) {
-        mseTeardown();
-        reconnect.last = 0;
-        reconnect.quick = 0;
-        state.transport = mseSupported(plan) ? 'mse' : 'classic';
-      }
-      if (state.transport === 'mse') await mseLoad(target, initial, forward, operation);
-      else await classicLoad(target, forward, operation);
-    }
-    if (initial && state.playback === plan) {
-      el.osdBadge.title = describePipeline(plan) + '\n' + describeTransport();
-    }
+  function loadSource(time, initial, forward) {
+    return transport ? transport.load(time, initial, forward) : Promise.resolve();
   }
 
   function seekTo(seconds, forward) {
@@ -2582,14 +1178,20 @@
     }
   }
 
-  function showPlayerView() {
+  function showPlayerView(videoId, options) {
+    const alreadyPlayer = state.view === 'PLAYER';
+    const skipHistory = options && options.skipHistory;
     state.view = 'PLAYER';
     el.library.classList.add('hidden');
     el.player.classList.remove('hidden');
     document.body.classList.add('playing');
-    if (!history.state || history.state.view !== 'PLAYER') {
-      history.pushState({ view: 'PLAYER' }, '');
+    if (!skipHistory && !alreadyPlayer && (!history.state || history.state.view !== 'PLAYER')) {
+      state.canPopPlayer = true;
+      syncUrl('push', { view: 'PLAYER', videoId: videoId });
+    } else {
+      syncUrl('replace', { view: 'PLAYER', videoId: videoId });
     }
+    if (playerStats) playerStats.syncVisibility();
   }
 
   function exitPlayer(skipHistory) {
@@ -2617,7 +1219,9 @@
     state.playback = null;
     state.offset = 0;
     state.restartAt = null;
+    state.autoplayBlocked = false;
     state.view = 'LIBRARY';
+    if (playerStats) playerStats.syncVisibility();
     el.player.classList.add('hidden');
     el.player.classList.remove('idle');
     el.library.classList.remove('hidden');
@@ -2630,766 +1234,114 @@
     // The resume rail is built server-side, so refresh it rather than guessing.
     loadLibrary({ silent: true });
 
-    if (!skipHistory && history.state && history.state.view === 'PLAYER') {
+    const canPop = state.canPopPlayer;
+    state.canPopPlayer = false;
+    if (!skipHistory && canPop && history.state && history.state.view === 'PLAYER') {
       history.back();
+    } else if (!skipHistory) {
+      syncUrl('replace', state.seriesId ? { view: 'SERIES', seriesId: state.seriesId } : null);
     }
   }
 
-  // --- Subtitles -------------------------------------------------------
+  // --- Subtitles (delegates to static/subtitles.js) ---------------------
   function clearSubtitleTracks() {
-    Object.keys(playerSession.operations).forEach(kind => {
-      if (kind.indexOf('subtitle:') === 0) playerSession.cancel(kind);
-    });
-    $$('track', el.video).forEach(track => track.remove());
-    state.subtitleSignature = null;
-    state.lastCueKey = null;
-    el.subtitleLayer.replaceChildren();
+    if (subtitles) subtitles.clearTracks();
   }
 
-  /* Ten times a second is far finer than a viewer can notice and costs a
-     binary search each time, so it can run for the whole film. */
   function startSubtitleTicker() {
-    if (state.subtitleTimer) return;
-    state.subtitleTimer = setInterval(renderSubtitleFrame, 100);
-  }
-
-  /* Where the cues sit, measured against the picture rather than the screen.
-   *
-   * object-fit: contain letterboxes anything wider than the screen, and a cue
-   * placed a fixed distance from the screen edge then lands in the black bar
-   * - measured on a 1920x816 file at 1280x720: 30 of the cue's 50px were
-   * below the picture. Fill crops rather than letterboxes, so it has no bar.
-   * Raised clears the control dock, which covers the screen edge whatever
-   * shape the picture is, so that one never drops below 20% of the screen.
-   */
-  function placeSubtitleLayer() {
-    const video = el.video;
-    const box = video.getBoundingClientRect();
-    if (!box.height) return;
-    let inset = 0;
-    let pictureHeight = box.height;
-    if (state.aspect === 'contain' && video.videoWidth && video.videoHeight) {
-      const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
-      pictureHeight = video.videoHeight * scale;
-      inset = Math.max(0, (box.height - pictureHeight) / 2);
-    }
-    const rest = inset + pictureHeight * 0.08;
-    const raised = Math.max(box.height * 0.2, rest);
-    el.subtitleLayer.style.setProperty('--subtitle-rest', Math.round(rest) + 'px');
-    el.subtitleLayer.style.setProperty('--subtitle-raised', Math.round(raised) + 'px');
+    if (subtitles) subtitles.startTicker();
   }
 
   function stopSubtitleTicker() {
-    clearInterval(state.subtitleTimer);
-    state.subtitleTimer = null;
+    if (subtitles) subtitles.stopTicker();
   }
 
-  /* Cues are fetched once, in the file's own timeline.
-   *
-   * They used to be re-based by the server for whatever time the pipe had
-   * restarted at, so every seek refetched the whole file. Measured: one
-   * aborted fetch leaves the track in readyState ERROR with zero cues, and
-   * nothing retried it, so subtitles stayed gone for the rest of the film
-   * and toggling them off and on could not bring them back. displayTime()
-   * is already absolute on every transport, so one copy serves the whole
-   * playback and a restart no longer touches the network.
-   */
-  function subtitleSignature(plan) {
-    return plan.id + '\u0001' + state.subtitleTracks.map(track => track.id).join(',');
+  function placeSubtitleLayer() {
+    if (subtitles) subtitles.placeLayer();
   }
 
   function attachSubtitleTracks() {
-    const plan = state.playback;
-    if (!plan) return;
-
-    // A restart calls video.load(), which can reset the modes, but the cues
-    // themselves survive. Re-apply rather than refetch.
-    if (state.subtitleSignature === subtitleSignature(plan) && $$('track', el.video).length) {
-      applyActiveSubtitle();
-      return;
-    }
-
-    clearSubtitleTracks();
-    state.subtitleSignature = subtitleSignature(plan);
-    state.subtitleTracks.forEach(track => {
-      if (!track.burn_in_only) addSubtitleTrack(plan, track, 0);
-    });
-
-    applyActiveSubtitle();
+    if (subtitles) subtitles.attachTracks();
   }
 
-  const SUBTITLE_RETRIES = [2000, 6000, 15000];
-
-  function addSubtitleTrack(plan, track, attempt) {
-    const operation = playerSession.next('subtitle:' + track.id);
-    const element = document.createElement('track');
-    element.kind = 'subtitles';
-    element.label = track.label;
-    if (track.language) element.srclang = track.language;
-    element.src = API.subtitle + '?id=' + encodeURIComponent(plan.id) +
-      '&track=' + encodeURIComponent(track.id) +
-      (attempt ? '&retry=' + attempt : '');
-    element.dataset.trackId = track.id;
-    element.addEventListener('load', () => {
-      if (playerSession.current(operation)) applyActiveSubtitle();
-    });
-    element.addEventListener('error', () => {
-      if (!playerSession.current(operation)) return;
-      // A failed track stays empty for good, so replace the element instead
-      // of re-enabling a dead one.
-      const signature = state.subtitleSignature;
-      element.remove();
-      if (attempt >= SUBTITLE_RETRIES.length) {
-        if (state.activeSubtitle === track.id) {
-          showToast('Could not load ' + track.label + ' subtitles', 4000);
-        }
-        return;
-      }
-      const retry = setTimeout(() => {
-        if (!playerSession.current(operation) || state.subtitleSignature !== signature) return;
-        // A rebuild may have replaced this track while the retry was waiting.
-        const already = $$('track', el.video)
-          .some(node => node.dataset.trackId === track.id);
-        if (already) return;
-        addSubtitleTrack(plan, track, attempt + 1);
-        applyActiveSubtitle();
-      }, SUBTITLE_RETRIES[attempt]);
-      operation.cleanups.push(() => clearTimeout(retry));
-    });
-    el.video.appendChild(element);
-  }
-
-  function applyActiveSubtitle() {
-    const elements = $$('track', el.video);
-    const textTracks = el.video.textTracks;
-    for (let i = 0; i < textTracks.length; i++) {
-      const track = textTracks[i];
-      const id = elements[i] ? elements[i].dataset.trackId : null;
-      // 'hidden' parses the cues but suppresses the browser's own rendering,
-      // which cannot be positioned above the control dock and cannot be
-      // shifted by the delay control.
-      track.mode = id === state.activeSubtitle ? 'hidden' : 'disabled';
-    }
-    state.lastCueKey = null;
-    renderSubtitleFrame();
-  }
-
-  function activeSubtitleTrack() {
-    const tracks = el.video.textTracks;
-    for (let i = 0; i < tracks.length; i++) {
-      if (tracks[i].mode === 'hidden') return tracks[i];
-    }
-    return null;
-  }
-
-  /* Cues are chosen here instead of by the browser.
-   *
-   * Letting 'cuechange' drive it would pin subtitles to the video clock, and
-   * the delay could then only be changed by refetching the whole file from
-   * the server. Polling the cue list costs nothing and makes the offset
-   * adjustable a millisecond at a time.
-   */
   function renderSubtitleFrame() {
-    const track = activeSubtitleTrack();
-    const cues = track && track.cues;
-    if (!cues || !cues.length) {
-      if (state.lastCueKey !== '') {
-        state.lastCueKey = '';
-        el.subtitleLayer.replaceChildren();
-      }
-      return;
-    }
-    paintCues(cuesAt(cues, displayTime() - state.subtitleOffset / 1000));
-  }
-
-  function cuesAt(cues, at) {
-    // Cue lists run to thousands of entries and this is polled, so find the
-    // last cue that has started by binary search.
-    let low = 0;
-    let high = cues.length - 1;
-    let index = -1;
-    while (low <= high) {
-      const mid = (low + high) >> 1;
-      if (cues[mid].startTime <= at) {
-        index = mid;
-        low = mid + 1;
-      } else {
-        high = mid - 1;
-      }
-    }
-    const found = [];
-    // A few cues back as well, because overlapping ones start out of order.
-    for (let i = Math.max(0, index - 8); i <= index; i++) {
-      const cue = cues[i];
-      if (cue && cue.startTime <= at && cue.endTime > at) found.push(cue);
-    }
-    return found;
+    if (subtitles) subtitles.renderFrame();
   }
 
   function paintCues(cues) {
-    let key = '';
-    for (let i = 0; i < cues.length; i++) {
-      key += cues[i].startTime + '\u0001' + cues[i].text + '\u0002';
-    }
-    if (key === state.lastCueKey) return;
-    state.lastCueKey = key;
-
-    const fragment = document.createDocumentFragment();
-    for (let i = 0; i < cues.length; i++) {
-      const line = document.createElement('div');
-      line.className = 'subtitle-cue';
-      if (typeof cues[i].getCueAsHTML === 'function') {
-        line.appendChild(cues[i].getCueAsHTML());
-      } else {
-        line.textContent = cues[i].text;
-      }
-      fragment.appendChild(line);
-    }
-    el.subtitleLayer.replaceChildren(fragment);
-  }
-
-  /* Track choices belong to a show, not to the whole library.
-   *
-   * They used to be one global setting, so turning subtitles off for a film
-   * left them off everywhere, silently. They are now remembered per series,
-   * which is where carrying them forward is actually wanted - the dub on
-   * episode 1 is the dub on episode 2 - and both menus say so and offer a
-   * reset. A language is stored rather than a track number because the same
-   * dub is rarely the same stream in every file.
-   */
-  const TRACK_PREF_KEY = 'litejelly_tracks';
-  const TRACK_PREF_LIMIT = 60;
-  const DEFAULT_SUBTITLE_LANGUAGE = 'en';
-
-  function readTrackPrefs() {
-    try {
-      const raw = localStorage.getItem(TRACK_PREF_KEY);
-      const parsed = raw ? JSON.parse(raw) : null;
-      return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch (err) {
-      return {};
-    }
+    if (subtitles) subtitles.paintCues(cues);
   }
 
   function trackPref() {
-    return (state.trackScope && readTrackPrefs()[state.trackScope]) || null;
+    return subtitles ? subtitles.trackPref() : null;
   }
 
   function writeTrackPref(patch) {
-    if (!state.trackScope) return;
-    const all = readTrackPrefs();
-    const keys = Object.keys(all);
-    // Oldest first: a library browsed for years should not grow without end.
-    if (keys.length >= TRACK_PREF_LIMIT && !all[state.trackScope]) {
-      delete all[keys[0]];
-    }
-    all[state.trackScope] = Object.assign({}, all[state.trackScope], patch);
-    store(TRACK_PREF_KEY, JSON.stringify(all));
+    if (subtitles) subtitles.writeTrackPref(patch);
   }
 
   function forgetTrackPref() {
-    const all = readTrackPrefs();
-    delete all[state.trackScope];
-    store(TRACK_PREF_KEY, JSON.stringify(all));
+    if (subtitles) subtitles.forgetTrackPref();
   }
 
-  function trackScopeLabel() {
-    const video = state.videos.find(item => item.id === (state.playback && state.playback.id));
-    return (video && (video.title || video.name)) || 'this title';
-  }
-
-  // A note naming what is remembered, and a way to drop it.
   function appendPrefNote(menu, remembered) {
-    if (!remembered) return;
-    const note = document.createElement('div');
-    note.className = 'popup-note';
-
-    const line = document.createElement('div');
-    line.textContent = 'Kept for ' + trackScopeLabel() + '.';
-    note.appendChild(line);
-
-    const reset = document.createElement('button');
-    reset.type = 'button';
-    reset.className = 'popup-reset';
-    reset.setAttribute('role', 'menuitem');
-    reset.dataset.role = 'reset';
-    reset.textContent = 'Use the file\u2019s own tracks';
-    note.appendChild(reset);
-    menu.appendChild(note);
-  }
-
-  function preferredSubtitle(tracks) {
-    const usable = tracks.filter(track => !track.burn_in_only);
-    if (!usable.length) return 'off';
-
-    const pref = trackPref();
-    const saved = (pref && pref.subtitle) || DEFAULT_SUBTITLE_LANGUAGE;
-    if (saved === 'off') return 'off';
-
-    const sameLanguage = usable.filter(track =>
-      (track.language || '').toLowerCase() === saved.toLowerCase());
-    const notForced = list => list.filter(track => !track.forced);
-
-    const choice = notForced(sameLanguage)[0] || sameLanguage[0] ||
-      notForced(usable)[0] || usable[0];
-    return choice ? choice.id : 'off';
+    if (subtitles) subtitles.appendPrefNote(menu, remembered);
   }
 
   function buildSubtitleMenu(plan, autoSelect) {
-    state.subtitleTracks = Array.isArray(plan.subtitles) ? plan.subtitles : [];
-    // Only a different file needs the old cues thrown away. Clearing on every
-    // restart is what forced them to be fetched again.
-    if (state.subtitleSignature && state.subtitleSignature !== subtitleSignature(plan)) {
-      clearSubtitleTracks();
-    }
-
-    if (autoSelect) {
-      state.activeSubtitle = preferredSubtitle(state.subtitleTracks);
-    }
-
-    // Attaching happens in loadSource, once the stream's start time is known.
-    // Doing it here as well fetched every track twice, and the first copy was
-    // built for offset 0, so a resumed film showed the opening subtitles over
-    // the middle of the picture until the correct copy arrived.
-
-    syncSubtitleButton();
-    renderSubtitleMenu();
-  }
-
-  function syncSubtitleButton() {
-    const count = state.subtitleTracks.length;
-    el.btnSubtitles.classList.toggle('unavailable', count === 0);
-    el.btnSubtitles.setAttribute('aria-label',
-      count ? 'Subtitles, ' + count + ' available' : 'No subtitles available');
+    if (subtitles) subtitles.buildMenu(plan, autoSelect);
   }
 
   function renderSubtitleMenu() {
-    const menu = el.subtitleMenu;
-    menu.replaceChildren();
-    updateSubtitleLabel();
-
-    const heading = document.createElement('div');
-    heading.className = 'popup-heading';
-    heading.textContent = 'Subtitles';
-    menu.appendChild(heading);
-
-    const makeItem = (id, label, detail) => {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'popup-item';
-      item.setAttribute('role', 'menuitemradio');
-      item.setAttribute('aria-checked', String(state.activeSubtitle === id));
-      item.dataset.trackId = id;
-
-      const text = document.createElement('span');
-      text.className = 'popup-item-label';
-      text.textContent = label;
-      item.appendChild(text);
-
-      if (detail) {
-        const hint = document.createElement('span');
-        hint.className = 'popup-item-hint';
-        hint.textContent = detail;
-        item.appendChild(hint);
-      }
-      menu.appendChild(item);
-    };
-
-    makeItem('off', 'Off', '');
-
-    if (!state.subtitleTracks.length) {
-      const empty = document.createElement('div');
-      empty.className = 'popup-empty';
-      empty.textContent = 'No subtitle tracks found for this file.';
-      menu.appendChild(empty);
-    } else {
-      state.subtitleTracks.forEach(track => {
-        const detail = track.burn_in_only
-          ? 'Image, needs re-encode'
-          : (track.kind === 'external' ? 'File' : 'Embedded');
-        makeItem(track.id, track.label, detail);
-      });
-
-      const pref = trackPref();
-      appendPrefNote(menu, pref && pref.subtitle);
-    }
-
-    // Offered even when the list is empty, which is exactly when a file with
-    // no subtitles at all needs one.
-    appendSubtitleSources(menu);
-  }
-
-  function appendSubtitleSources(menu) {
-    const action = (role, label, detail) => {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'popup-item';
-      item.setAttribute('role', 'menuitem');
-      item.dataset.role = role;
-
-      const text = document.createElement('span');
-      text.className = 'popup-item-label';
-      text.textContent = label;
-      item.appendChild(text);
-
-      const hint = document.createElement('span');
-      hint.className = 'popup-item-hint';
-      hint.textContent = detail;
-      item.appendChild(hint);
-      menu.appendChild(item);
-    };
-
-    const divider = document.createElement('div');
-    divider.className = 'popup-divider';
-    menu.appendChild(divider);
-    action('upload', 'Add a subtitle file\u2026', 'From this device');
-    action('search', 'Search OpenSubtitles\u2026', 'Needs an account');
-  }
-
-  /* The button reports the chosen track, not the word "Subtitles".
-   *
-   * Track names come from the file and can be a whole sentence, so cut them
-   * to something that fits beside the icon. The full name stays in the
-   * tooltip and in the menu.
-   */
-  function updateSubtitleLabel() {
-    if (!el.subtitleLabel) return;
-    let full;
-    if (!state.subtitleTracks.length) full = 'None';
-    else if (state.activeSubtitle === 'off') full = 'Off';
-    else {
-      const active = state.subtitleTracks.find(
-        item => item.id === state.activeSubtitle);
-      full = active ? active.label : 'Off';
-    }
-    el.subtitleLabel.textContent = trimLabel(full, 10);
-    el.btnSubtitles.title = 'Subtitles: ' + full;
+    if (subtitles) subtitles.renderMenu();
   }
 
   function trimLabel(text, limit) {
-    const value = String(text || '');
-    return value.length > limit
-      ? value.slice(0, limit - 1).replace(/\s+$/, '') + '\u2026'
-      : value;
+    return window.LiteJelly.trimLabel(text, limit);
   }
 
-  /* Adding a subtitle without disturbing what is playing.
-   *
-   * The file is sent as base64 in a JSON body rather than as multipart, so the
-   * server can hand the bytes straight to the decoder that already copes with
-   * cp1252 and utf-16 files. Reading it as text here would have to guess the
-   * encoding in the browser instead, and get it wrong on exactly the files
-   * that need it most.
-   */
-  const MAX_SUBTITLE_UPLOAD = 2 * 1024 * 1024;
-
   function pickSubtitleFile() {
-    if (!el.subtitleFile || !state.playback) return;
-    closeSubtitleMenu();
-    // Cleared so that choosing the same file twice still raises a change.
-    el.subtitleFile.value = '';
-    el.subtitleFile._generation = playerSession.generation;
-    el.subtitleFile.click();
+    if (subtitles) subtitles.pickFile();
   }
 
   function onSubtitleFileChosen() {
-    const file = el.subtitleFile.files && el.subtitleFile.files[0];
-    if (!file) return;
-    const generation = el.subtitleFile._generation == null
-      ? playerSession.generation : el.subtitleFile._generation;
-    const plan = state.playback;
-    if (file.size > MAX_SUBTITLE_UPLOAD) {
-      showToast('Subtitle files are limited to 2 MB', 4000);
-      return;
-    }
-    const reader = new FileReader();
-    reader.onerror = () => showToast('Could not read that file', 4000);
-    reader.onload = () => {
-      if (playerSession.active && generation === playerSession.generation) {
-        uploadSubtitle(file.name, reader.result, plan);
-      }
-    };
-    reader.readAsArrayBuffer(file);
+    if (subtitles) subtitles.onFileChosen();
   }
-
-  function base64Of(buffer) {
-    const bytes = new Uint8Array(buffer);
-    let binary = '';
-    // Applied in slices: one spread of a megabyte-long array overflows the
-    // call stack in every engine we target.
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    }
-    return btoa(binary);
-  }
-
-  async function uploadSubtitle(name, buffer, plan) {
-    if (!plan) return;
-    const operation = playerSession.next('subtitle-source');
-    showToast('Adding ' + name + '\u2026', 4000);
-    let response;
-    try {
-      response = await postJSON(API.subtitleUpload, {
-        id: plan.id,
-        name: name,
-        data: base64Of(buffer)
-      }, operation.signal);
-    } catch (err) {
-      if (!playerSession.current(operation)) return;
-      showToast('Could not reach the server', 4000);
-      return;
-    }
-
-    if (!playerSession.current(operation)) return;
-    if (response.status === 401 || response.status === 403) {
-      // Writing into a media folder takes an account, and the player has none.
-      showToast('Sign in on the admin page to add subtitles', 5000);
-      return;
-    }
-    let body = null;
-    try { body = await response.json(); } catch (err) { /* reported below */ }
-    if (!playerSession.current(operation)) return;
-    if (!response.ok || !body || !body.ok) {
-      showToast((body && body.error) || 'Could not add that subtitle', 5000);
-      return;
-    }
-
-    adoptSubtitleTracks(plan, body.subtitles, body.track);
-    showToast('Subtitle added', 2500);
-  }
-
-  /* A new sidecar renumbers the ext: ids, so the whole list is replaced and
-   * the tracks are rebuilt rather than patched. */
-  function adoptSubtitleTracks(plan, tracks, selectId) {
-    if (!state.playback || state.playback.id !== plan.id || !Array.isArray(tracks)) return;
-    state.playback.subtitles = tracks;
-    state.subtitleTracks = tracks;
-    clearSubtitleTracks();
-    if (selectId) state.activeSubtitle = selectId;
-    attachSubtitleTracks();
-    renderSubtitleMenu();
-    syncSubtitleButton();
-  }
-
-  /* Searching OpenSubtitles from the player.
-   *
-   * Results are listed rather than guessed at: the top hit for a film is
-   * often for a different cut, and the release name is the only way to tell.
-   * Nothing is downloaded until one is picked, because downloads are what the
-   * daily quota counts.
-   */
-  const SUBTITLE_LANGUAGES = [
-    ['en', 'English'], ['hi', 'Hindi'], ['es', 'Spanish'], ['fr', 'French'],
-    ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['ru', 'Russian'],
-    ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese'], ['ar', 'Arabic'],
-    ['ta', 'Tamil'], ['te', 'Telugu'], ['bn', 'Bengali'], ['nl', 'Dutch']
-  ];
 
   function openSubtitleSearch() {
-    if (!state.playback) return;
-    closeSubtitleMenu();
-    const pref = trackPref();
-    state.searchLanguage = state.searchLanguage ||
-      (pref && pref.subtitle && pref.subtitle !== 'off' && pref.subtitle !== 'on'
-        ? pref.subtitle : DEFAULT_SUBTITLE_LANGUAGE);
-    el.searchTitle.textContent = state.playback.title || '';
-    el.searchQuery.value = state.playback.title || '';
-    renderSearchLanguages();
-    el.searchResults.replaceChildren();
-    el.searchStatus.textContent = '';
-    el.searchPanel.classList.remove('hidden');
-    el.searchQuery.focus();
-    runSubtitleSearch();
+    if (subtitles) subtitles.openSearch();
   }
 
-  function closeSubtitleSearch() {
-    playerSession.cancel('subtitle-search');
-    playerSession.cancel('subtitle-source');
-    el.searchPanel.classList.add('hidden');
+  function searchPanelOpen() {
+    return !!(subtitles && subtitles.searchPanelOpen());
   }
 
-  function renderSearchLanguages() {
-    const select = el.searchLanguage;
-    select.replaceChildren();
-    SUBTITLE_LANGUAGES.forEach(pair => {
-      const option = document.createElement('option');
-      option.value = pair[0];
-      option.textContent = pair[1];
-      if (pair[0] === state.searchLanguage) option.selected = true;
-      select.appendChild(option);
-    });
+  function closeSubtitleSearch(restoreFocus) {
+    if (subtitles) subtitles.closeSearch(restoreFocus);
   }
 
-  async function runSubtitleSearch() {
-    const plan = state.playback;
-    if (!plan) return;
-    const operation = playerSession.next('subtitle-search');
-    state.searchLanguage = el.searchLanguage.value || DEFAULT_SUBTITLE_LANGUAGE;
-    el.searchResults.replaceChildren();
-    el.searchStatus.textContent = 'Searching\u2026';
-
-    const url = API.subtitleSearch + '?id=' + encodeURIComponent(plan.id) +
-      '&language=' + encodeURIComponent(state.searchLanguage) +
-      '&q=' + encodeURIComponent(el.searchQuery.value || '');
-    let body;
-    try {
-      const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: operation.signal });
-      if (!playerSession.current(operation)) return;
-      if (response.status === 401 || response.status === 403) {
-        el.searchStatus.textContent = 'Sign in on the admin page to search.';
-        return;
-      }
-      body = await response.json();
-    } catch (err) {
-      if (!playerSession.current(operation)) return;
-      el.searchStatus.textContent = 'Could not reach the server.';
-      return;
-    }
-    if (!playerSession.current(operation)) return;
-    if (!body || !body.ok) {
-      el.searchStatus.textContent = (body && body.error) || 'Search failed.';
-      return;
-    }
-    const results = body.results || [];
-    if (!results.length) {
-      el.searchStatus.textContent = 'Nothing found for that title and language.';
-      return;
-    }
-    el.searchStatus.textContent = results.length + ' found';
-    el.searchResults.replaceChildren(buildSearchResults(plan, results));
+  function runSubtitleSearch() {
+    if (subtitles) subtitles.runSearch();
   }
 
-  function buildSearchResults(plan, results) {
-    const fragment = document.createDocumentFragment();
-    results.forEach(result => {
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'search-result';
-      row.dataset.fileId = String(result.file_id);
-      row.dataset.language = result.language || '';
-
-      const name = document.createElement('span');
-      name.className = 'search-result-name';
-      name.textContent = result.release || 'Untitled release';
-      row.appendChild(name);
-
-      const notes = [];
-      if (result.downloads) notes.push(formatCount(result.downloads) + ' downloads');
-      if (result.from_trusted) notes.push('trusted uploader');
-      if (result.hearing_impaired) notes.push('SDH');
-      const hint = document.createElement('span');
-      hint.className = 'search-result-hint';
-      hint.textContent = notes.join(' \u00b7 ');
-      row.appendChild(hint);
-      fragment.appendChild(row);
-    });
-    return fragment;
+  function fetchSubtitle(fileId, language) {
+    if (subtitles) subtitles.fetch(fileId, language);
   }
 
-  function formatCount(value) {
-    return value >= 1000 ? Math.round(value / 100) / 10 + 'k' : String(value);
+  function selectSubtitle(trackId, silent) {
+    if (subtitles) subtitles.select(trackId, silent);
   }
 
-  async function fetchSubtitle(fileId, language) {
-    const plan = state.playback;
-    if (!plan) return;
-    const operation = playerSession.next('subtitle-source');
-    el.searchStatus.textContent = 'Downloading\u2026';
-    let response;
-    try {
-      response = await postJSON(API.subtitleFetch, {
-        id: plan.id, file_id: Number(fileId), language: language
-      }, operation.signal);
-    } catch (err) {
-      if (!playerSession.current(operation)) return;
-      el.searchStatus.textContent = 'Could not reach the server.';
-      return;
-    }
-    let body = null;
-    try { body = await response.json(); } catch (err) { /* reported below */ }
-    if (!playerSession.current(operation)) return;
-    if (!response.ok || !body || !body.ok) {
-      el.searchStatus.textContent = (body && body.error) || 'Could not download it.';
-      return;
-    }
-    adoptSubtitleTracks(plan, body.subtitles, body.track);
-    closeSubtitleSearch();
-    showToast('Subtitle added', 2500);
-  }
-
-  async function selectSubtitle(trackId, silent) {
-    const plan = state.playback;
-    if (!plan) return;
-
-    const track = state.subtitleTracks.find(item => item.id === trackId);
-
-    if ((track && track.burn_in_only) || state.burnSubtitle) {
-      // Bitmap subtitles have to be composited by ffmpeg, so restart the stream.
-      state.burnSubtitle = track && track.burn_in_only ? trackId : '';
-      state.activeSubtitle = trackId;
-      showToast('Updating subtitle rendering...', 3000);
-      closeSubtitleMenu();
-      try {
-        const next = await restartStream({ sub: state.burnSubtitle });
-        if (!next) return;
-        renderSubtitleMenu();
-      } catch (err) {
-        showToast('Could not enable that track: ' + err.message, 4000);
-      }
-      return;
-    }
-
-    state.activeSubtitle = trackId;
-    if (!silent) {
-      writeTrackPref({ subtitle: trackId === 'off' ? 'off' : ((track && track.language) || 'on') });
-    }
-    applyActiveSubtitle();
-    renderSubtitleMenu();
-    closeSubtitleMenu();
-    if (!silent) {
-      showToast(trackId === 'off' ? 'Subtitles off'
-        : 'Subtitles: ' + (track ? track.label : ''), 1800);
-    }
-  }
-  /* Put a popup directly above the control that opened it.
-   *
-   * Every menu used to be pinned to the bottom right, so pressing Subtitles
-   * on the left opened a panel on the far right, and two menus could land on
-   * top of each other.
-   */
-  function anchorMenu(menu, button) {
-    if (!button || button.offsetParent === null) return;
-    const host = el.player.getBoundingClientRect();
-    const rect = button.getBoundingClientRect();
-    const margin = 16;
-
-    menu.style.right = 'auto';
-    menu.style.bottom = Math.round(host.bottom - rect.top + 12) + 'px';
-
-    const width = menu.offsetWidth;
-    let left = rect.left + rect.width / 2 - width / 2 - host.left;
-    left = Math.max(margin, Math.min(left, host.width - width - margin));
-    menu.style.left = Math.round(left) + 'px';
+  function resetSubtitlePref() {
+    if (subtitles) subtitles.resetPref();
   }
 
   function toggleSubtitleMenu() {
-    if (el.subtitleMenu.classList.contains('hidden')) {
-      closeMenus();
-      renderSubtitleMenu();
-      el.subtitleMenu.classList.remove('hidden');
-      anchorMenu(el.subtitleMenu, el.btnSubtitles);
-      el.btnSubtitles.setAttribute('aria-expanded', 'true');
-      const first = $('.popup-item', el.subtitleMenu);
-      if (first) first.focus();
-      showOSD(true);
-    } else {
-      closeSubtitleMenu();
-    }
+    if (menus) menus.toggle('subtitle');
   }
 
   function closeSubtitleMenu() {
-    el.subtitleMenu.classList.add('hidden');
-    el.btnSubtitles.setAttribute('aria-expanded', 'false');
+    if (menus) menus.close('subtitle', false);
   }
 
   // --- Audio tracks ----------------------------------------------------
@@ -3428,29 +1380,16 @@
   function renderAudioMenu() {
     const menu = el.audioMenu;
     menu.replaceChildren();
-
-    const heading = document.createElement('div');
-    heading.className = 'popup-heading';
-    heading.textContent = 'Audio';
-    menu.appendChild(heading);
+    menu.appendChild(window.LiteJelly.popupHeading('Audio'));
 
     state.audioTracks.forEach(track => {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'popup-item';
-      item.setAttribute('role', 'menuitemradio');
-      item.setAttribute('aria-checked', String(state.audioTrack === track.index));
+      const item = window.LiteJelly.popupItem({
+        role: 'menuitemradio',
+        checked: state.audioTrack === track.index,
+        label: track.label,
+        detail: track.codec + (track.default ? ' \u00b7 Default' : '')
+      });
       item.dataset.audioIndex = String(track.index);
-
-      const text = document.createElement('span');
-      text.className = 'popup-item-label';
-      text.textContent = track.label;
-      item.appendChild(text);
-
-      const hint = document.createElement('span');
-      hint.className = 'popup-item-hint';
-      hint.textContent = track.codec + (track.default ? ' \u00b7 Default' : '');
-      item.appendChild(hint);
       menu.appendChild(item);
     });
 
@@ -3477,24 +1416,11 @@
   }
 
   function toggleAudioMenu() {
-    if (state.audioTracks.length < 2) return;
-    if (el.audioMenu.classList.contains('hidden')) {
-      closeMenus();
-      renderAudioMenu();
-      el.audioMenu.classList.remove('hidden');
-      anchorMenu(el.audioMenu, el.btnAudio);
-      el.btnAudio.setAttribute('aria-expanded', 'true');
-      const first = $('.popup-item', el.audioMenu);
-      if (first) first.focus();
-      showOSD(true);
-    } else {
-      closeAudioMenu();
-    }
+    if (menus) menus.toggle('audio');
   }
 
   function closeAudioMenu() {
-    el.audioMenu.classList.add('hidden');
-    el.btnAudio.setAttribute('aria-expanded', 'false');
+    if (menus) menus.close('audio', false);
   }
 
   function resetAudioPref() {
@@ -3503,12 +1429,6 @@
     showToast('Using the file\u2019s own tracks', 2000);
     if (fallback && fallback.index !== state.audioTrack) selectAudio(fallback.index, true);
     else { renderAudioMenu(); closeAudioMenu(); }
-  }
-
-  function resetSubtitlePref() {
-    forgetTrackPref();
-    showToast('Using the file\u2019s own tracks', 2000);
-    selectSubtitle(preferredSubtitle(state.subtitleTracks), true);
   }
 
   // --- Quality ---------------------------------------------------------
@@ -3520,26 +1440,10 @@
   function renderQualityMenu() {
     const menu = el.qualityMenu;
     menu.replaceChildren();
-
-    const heading = document.createElement('div');
-    heading.className = 'popup-heading';
-    heading.textContent = 'Quality';
-    menu.appendChild(heading);
+    menu.appendChild(window.LiteJelly.popupHeading('Quality'));
 
     const plan = state.playback;
     state.qualities.forEach(level => {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'popup-item';
-      item.setAttribute('role', 'menuitemradio');
-      item.setAttribute('aria-checked', String(state.quality === level.id));
-      item.dataset.qualityId = level.id;
-
-      const text = document.createElement('span');
-      text.className = 'popup-item-label';
-      text.textContent = level.label;
-      item.appendChild(text);
-
       let hint = '';
       if (level.id === 'auto') hint = 'Server default';
       else if (level.id === 'original') {
@@ -3549,12 +1453,13 @@
       } else {
         hint = 'Re-encode, smaller';
       }
-      if (hint) {
-        const note = document.createElement('span');
-        note.className = 'popup-item-hint';
-        note.textContent = hint;
-        item.appendChild(note);
-      }
+      const item = window.LiteJelly.popupItem({
+        role: 'menuitemradio',
+        checked: state.quality === level.id,
+        label: level.label,
+        detail: hint
+      });
+      item.dataset.qualityId = level.id;
       menu.appendChild(item);
     });
 
@@ -3595,60 +1500,28 @@
   }
 
   function toggleQualityMenu() {
-    if (el.qualityMenu.classList.contains('hidden')) {
-      closeMenus();
-      renderQualityMenu();
-      el.qualityMenu.classList.remove('hidden');
-      anchorMenu(el.qualityMenu, el.btnQuality);
-      el.btnQuality.setAttribute('aria-expanded', 'true');
-      const first = $('.popup-item', el.qualityMenu);
-      if (first) first.focus();
-      showOSD(true);
-    } else {
-      closeQualityMenu();
-    }
+    if (menus) menus.toggle('quality');
   }
 
   function closeQualityMenu() {
-    el.qualityMenu.classList.add('hidden');
-    el.btnQuality.setAttribute('aria-expanded', 'false');
+    if (menus) menus.close('quality', false);
   }
 
   function menusOpen() {
-    return !el.subtitleMenu.classList.contains('hidden') ||
-      !el.audioMenu.classList.contains('hidden') ||
-      !el.qualityMenu.classList.contains('hidden') ||
-      !el.optionsMenu.classList.contains('hidden') ||
-      !el.timingMenu.classList.contains('hidden');
+    return !!(menus && menus.isOpen());
   }
 
   function closeMenus() {
-    closeSubtitleSearch();
-    closeSubtitleMenu();
-    closeAudioMenu();
-    closeQualityMenu();
-    closeTimingMenu();
-    closeOptionsMenu();
+    if (menus) menus.closeAll(false);
+    else closeSubtitleSearch();
   }
 
   function toggleOptionsMenu() {
-    if (el.optionsMenu.classList.contains('hidden')) {
-      closeMenus();
-      el.optionsMenu.classList.remove('hidden');
-      anchorMenu(el.optionsMenu, el.btnOptions);
-      el.btnOptions.setAttribute('aria-expanded', 'true');
-      const first = $('.popup-item', el.optionsMenu);
-      if (first) first.focus();
-      showOSD();
-    } else {
-      closeOptionsMenu();
-      el.btnOptions.focus();
-    }
+    if (menus) menus.toggle('options');
   }
 
   function closeOptionsMenu() {
-    el.optionsMenu.classList.add('hidden');
-    el.btnOptions.setAttribute('aria-expanded', 'false');
+    if (menus) menus.close('options', false);
   }
 
   // --- Timing ----------------------------------------------------------
@@ -3776,25 +1649,11 @@
   }
 
   function toggleTimingMenu() {
-    if (el.timingMenu.classList.contains('hidden')) {
-      // Opened from inside Options, which has to close or the two overlap.
-      // That leaves its own button hidden, so anchor to the one still on screen.
-      closeMenus();
-      renderTimingMenu();
-      el.timingMenu.classList.remove('hidden');
-      anchorMenu(el.timingMenu, el.btnOptions);
-      el.btnTiming.setAttribute('aria-expanded', 'true');
-      const first = $('.timing-btn', el.timingMenu);
-      if (first) first.focus();
-      showOSD(true);
-    } else {
-      closeTimingMenu();
-    }
+    if (menus) menus.toggle('timing');
   }
 
   function closeTimingMenu() {
-    el.timingMenu.classList.add('hidden');
-    el.btnTiming.setAttribute('aria-expanded', 'false');
+    if (menus) menus.close('timing', false);
   }
 
   // --- Progress persistence --------------------------------------------
@@ -3845,6 +1704,9 @@
   }
 
   function hideOSD() {
+    clearTimeout(state.osdTimer);
+    state.osdTimer = null;
+    state.lastPointerMove = 0;
     el.osd.classList.add('hidden');
     el.subtitleLayer.classList.remove('raised');
     // Hiding the chrome should hide the pointer with it.
@@ -3871,8 +1733,7 @@
   const TRICKPLAY_RETRIES = [4000, 12000, 30000];
 
   function cancelTrickplay() {
-    if (state.trickplayTimer) clearTimeout(state.trickplayTimer);
-    state.trickplayTimer = null;
+    cancelRetry('trickplayTimer');
   }
 
   function resetTrickplay() {
@@ -3899,9 +1760,9 @@
     } catch (err) {
       return;
     }
-    state.trickplayTimer = setTimeout(() => {
+    scheduleRetry('trickplayTimer', TRICKPLAY_RETRIES, attempt, () => {
       if (playerSession.current(operation)) loadTrickplay(plan, attempt + 1);
-    }, TRICKPLAY_RETRIES[attempt]);
+    });
   }
 
   function paintScrubThumb(seconds) {
@@ -4173,17 +2034,24 @@
   }
 
   function handlePlayerKeys(event) {
-    if (isTypingTarget(event.target) && event.target !== el.seekRange) return;
-
     // 10009 (Tizen) and 461 (webOS) are the remote's Back button.
     const isBackKey = event.keyCode === 10009 || event.keyCode === 461;
+
+    if (searchPanelOpen()) {
+      if (event.key === 'Escape' || event.key === 'BrowserBack' || isBackKey ||
+          (event.key === 'Backspace' && !isTypingTarget(event.target))) {
+        event.preventDefault();
+        closeSubtitleSearch(true);
+      }
+      return;
+    }
+
+    if (isTypingTarget(event.target) && event.target !== el.seekRange) return;
 
     if (menusOpen() &&
         (event.key === 'Escape' || event.key === 'Backspace' || isBackKey)) {
       event.preventDefault();
-      const wasQuality = !el.qualityMenu.classList.contains('hidden');
-      closeMenus();
-      (wasQuality ? el.btnQuality : el.btnSubtitles).focus();
+      menus.closeAll(true);
       return;
     }
 
@@ -4211,6 +2079,7 @@
       case 'n': playSibling('next_id'); break;
       case 'p': playSibling('prev_id'); break;
       case 's': skipCurrentSegment(); break;
+      case 'i': if (playerStats) playerStats.toggle(); break;
       case '+':
       case '=': nudgeVolume(VOLUME_STEP); break;
       case '-': nudgeVolume(-VOLUME_STEP); break;
@@ -4237,7 +2106,6 @@
     el.library = $('#library');
     el.libraryHeader = $('.library-header');
     el.mainNav = $('#main-nav');
-    el.sectionTitle = $('#section-title');
     el.grid = $('#video-grid');
     el.sectionTitle = $('#section-title');
     el.sectionSubtitle = $('#section-subtitle');
@@ -4322,6 +2190,11 @@
     el.btnAspect = $('#btn-aspect');
     el.btnTransport = $('#btn-transport');
     el.btnLevel = $('#btn-level');
+    el.btnStats = $('#btn-stats');
+    el.playerStats = $('#player-stats');
+    el.statsVerdict = $('#stats-verdict');
+    el.statsHint = $('#stats-hint');
+    el.statsGrid = $('#stats-grid');
     el.btnPrevEpisode = $('#btn-prev-episode');
     el.btnNextEpisode = $('#btn-next-episode');
     el.skipSegment = $('#skip-segment');
@@ -4336,19 +2209,24 @@
     cardTemplate = $('#card-template');
   }
 
+  function syncChipGroup(group, key) {
+    if (!group) return;
+    $$('.chip', group).forEach(chip => {
+      const on = chip.dataset[key] === state[key];
+      chip.classList.toggle('active', on);
+      chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
   function bindChipGroup(group, key) {
     if (!group) return;
     $$('.chip', group).forEach(chip => {
       chip.addEventListener('click', () => {
-        $$('.chip', group).forEach(other => {
-          other.classList.remove('active');
-          other.setAttribute('aria-pressed', 'false');
-        });
-        chip.classList.add('active');
-        chip.setAttribute('aria-pressed', 'true');
         state[key] = chip.dataset[key];
-        if (key === 'category' && state.seriesId) closeSeries();
+        syncChipGroup(group, key);
+        if (key === 'category' && state.seriesId) closeSeries(true);
         applyFilters();
+        syncUrl('replace');
       });
     });
   }
@@ -4372,19 +2250,22 @@
     el.searchInput.addEventListener('input', debounce(event => {
       state.query = event.target.value.trim();
       // A search spans the whole library, not the series being browsed.
-      if (state.query && state.seriesId) closeSeries();
+      if (state.query && state.seriesId) closeSeries(true);
       applyFilters();
+      syncUrl('replace');
     }, 180));
 
     el.sortSelect.addEventListener('change', event => {
       state.sort = event.target.value;
       applyFilters();
+      syncUrl('replace');
     });
 
     bindChipGroup(el.watchChips, 'watch');
     el.genreSelect.addEventListener('change', event => {
       state.genre = event.target.value;
       applyFilters();
+      syncUrl('replace');
     });
     $$('.nav-link', el.mainNav).forEach(link => {
       link.addEventListener('click', () => selectCategory(link.dataset.category));
@@ -4421,6 +2302,13 @@
     el.btnTransport.addEventListener('click', toggleTransport);
     el.btnLevel.addEventListener('click', cycleLevel);
     el.btnSpeed.addEventListener('click', cycleSpeed);
+    el.btnStats.addEventListener('click', () => {
+      if (playerStats) playerStats.toggle();
+      closeOptionsMenu();
+    });
+    $('#stats-close').addEventListener('click', () => {
+      if (playerStats) playerStats.setOpen(false);
+    });
     el.btnMute.addEventListener('click', () =>
       applyVolume(video.muted || video.volume === 0 ? 1 : 0));
     el.volumeRange.addEventListener('input', event => applyVolume(event.target.value / 100));
@@ -4443,7 +2331,7 @@
     });
     el.subtitleFile.addEventListener('change', onSubtitleFileChosen);
 
-    $('#search-close').addEventListener('click', closeSubtitleSearch);
+    $('#search-close').addEventListener('click', () => closeSubtitleSearch(true));
     $('#search-go').addEventListener('click', runSubtitleSearch);
     el.searchLanguage.addEventListener('change', runSubtitleSearch);
     el.searchQuery.addEventListener('keydown', event => {
@@ -4505,7 +2393,7 @@
     // The hidden OSD has pointer-events disabled, so listen on the container.
     el.player.addEventListener('mousemove', () => {
       const now = Date.now();
-      if (now - state.lastPointerMove < 120) return;
+      if (!el.osd.classList.contains('hidden') && now - state.lastPointerMove < 120) return;
       state.lastPointerMove = now;
       showOSD();
     });
@@ -4563,21 +2451,27 @@
     video.addEventListener('durationchange', updateOSD);
     video.addEventListener('waiting', () => {
       el.buffering.classList.remove('hidden');
+      if (playerStats) playerStats.markWaiting();
       watchStall();
+    });
+    video.addEventListener('stalled', () => {
+      if (playerStats) playerStats.markStalled();
     });
     video.addEventListener('seeking', () => el.buffering.classList.remove('hidden'));
     video.addEventListener('canplay', () => el.buffering.classList.add('hidden'));
-    video.addEventListener('playing', () => el.buffering.classList.add('hidden'));
+    video.addEventListener('playing', () => {
+      el.buffering.classList.add('hidden');
+      if (playerStats) playerStats.markStarted();
+    });
 
     video.addEventListener('play', () => {
-      $('#icon-play').classList.add('hidden');
-      $('#icon-pause').classList.remove('hidden');
+      state.autoplayBlocked = false;
+      syncPlayPauseIcon();
       acquireWakeLock();
     });
 
     video.addEventListener('pause', () => {
-      $('#icon-play').classList.remove('hidden');
-      $('#icon-pause').classList.add('hidden');
+      syncPlayPauseIcon();
       // The centred transport already shows the state, so keep it on screen.
       if (state.playback) showOSD(true);
       saveProgress(true);
@@ -4586,23 +2480,8 @@
 
     video.addEventListener('ended', () => {
       if (!state.playback) return;
+      if (transport && transport.handleEarlyEnd(state.playback)) return;
       const duration = displayDuration();
-      // A restarted ffmpeg pipe can end early; only treat a real end as finished.
-      if (!state.playback.native_seek && duration && displayTime() < duration - 5) {
-        el.buffering.classList.add('hidden');
-        // The classic pipe has no other way to notice that the server closed it.
-        const idle = state.restartAt === null && state.pendingSeek === null &&
-          !playerSession.planning();
-        if (state.transport === 'classic' && idle) {
-          if (streamMayReconnect()) {
-            el.buffering.classList.remove('hidden');
-            classicLoad(displayTime(), false, playerSession.next('source'));
-          } else {
-            showToast('The server keeps closing the stream', 5000);
-          }
-        }
-        return;
-      }
       const id = state.playback.id;
       const nextId = state.playback.next_id;
       postJSON(API.progress, viewerPayload({ id: id, position: 0, duration: duration,
@@ -4628,10 +2507,7 @@
     video.addEventListener('error', () => {
       el.buffering.classList.add('hidden');
       if (!video.error || !state.playback) return;
-      if (state.transport === 'mse') {
-        mseFallback('media error ' + video.error.code, displayTime());
-        return;
-      }
+      if (transport && transport.handleError(video.error.code)) return;
       const messages = {
         1: 'Playback aborted.',
         2: 'Network error while streaming.',
@@ -4640,16 +2516,15 @@
           ? 'This format is not supported by your browser.'
           : 'Unsupported format. Put ffmpeg next to server.py to enable transcoding.'
       };
-      showToast(messages[video.error.code] || 'Playback error', 5000);
+      const message = messages[video.error.code] || 'Playback error';
+      if (playerStats) playerStats.markError(message);
+      showToast(message, 5000);
     });
 
     document.addEventListener('click', event => {
-      if (!menusOpen()) return;
-      const insideMenu = event.target.closest('.popup-menu');
-      const onToggle = el.btnSubtitles.contains(event.target) ||
-        el.btnAudio.contains(event.target) ||
-        el.btnQuality.contains(event.target);
-      if (!insideMenu && !onToggle) closeMenus();
+      if (menusOpen() && (!menus || !menus.containsTarget(event.target))) {
+        closeMenus();
+      }
     });
   }
 
@@ -4666,10 +2541,96 @@
     if (!supported) document.documentElement.classList.add('no-flex-gap');
   }
 
+  function initModules() {
+    libraryView = window.LiteJelly.createLibraryView({
+      state: state,
+      el: el,
+      cardTemplate: cardTemplate,
+      $: $,
+      $$: $$,
+      api: API,
+      minResume: MIN_RESUME,
+      getJSON: getJSON,
+      postJSON: postJSON,
+      withViewer: withViewer,
+      viewerPayload: viewerPayload,
+      formatDate: formatDate,
+      formatTime: formatTime,
+      showToast: showToast,
+      openVideo: openVideo,
+      syncUrl: syncUrl
+    });
+    subtitles = window.LiteJelly.createSubtitles({
+      state: state,
+      el: el,
+      session: playerSession,
+      api: API,
+      $$: $$,
+      displayTime: displayTime,
+      postJSON: postJSON,
+      restartStream: restartStream,
+      closeSubtitleMenu: closeSubtitleMenu,
+      showToast: showToast
+    });
+    transport = window.LiteJelly.createTransport({
+      video: el.video,
+      state: state,
+      session: playerSession,
+      osdBadge: el.osdBadge,
+      displayTime: displayTime,
+      displayDuration: displayDuration,
+      resolveLanding: resolveLanding,
+      beginPlayback: beginPlayback,
+      attachSubtitleTracks: attachSubtitleTracks,
+      describePipeline: describePipeline,
+      showBuffering: on => el.buffering.classList.toggle('hidden', !on),
+      showToast: showToast
+    });
+    playerStats = window.LiteJelly.createPlayerStats({
+      el: el,
+      state: state,
+      transport: transport,
+      $: $,
+      displayTime: displayTime,
+      displayDuration: displayDuration,
+      formatTime: formatTime,
+      showToast: showToast
+    });
+    menus = window.LiteJelly.createMenuController({
+      hostEl: el.player,
+      showOSD: showOSD,
+      onCloseAll: closeSubtitleSearch
+    });
+    menus.register('subtitle', {
+      menu: el.subtitleMenu, button: el.btnSubtitles,
+      render: renderSubtitleMenu, stickyOSD: true
+    });
+    menus.register('audio', {
+      menu: el.audioMenu, button: el.btnAudio,
+      canOpen: () => state.audioTracks.length >= 2,
+      render: renderAudioMenu, stickyOSD: true
+    });
+    menus.register('quality', {
+      menu: el.qualityMenu, button: el.btnQuality,
+      render: renderQualityMenu, stickyOSD: true
+    });
+    menus.register('options', {
+      menu: el.optionsMenu, button: el.btnOptions,
+      stickyOSD: false
+    });
+    menus.register('timing', {
+      menu: el.timingMenu, button: el.btnTiming,
+      anchorTo: el.btnOptions, returnFocusTo: el.btnOptions,
+      firstFocusSelector: '.timing-btn', render: renderTimingMenu, stickyOSD: true
+    });
+  }
+
   function init() {
+    pendingRoute = parseRoute();
     applyProfile(storedProfile() || detectProfile(), false);
     watchInputModality();
     cacheElements();
+    initModules();
     detectFlexGap();
     setupThumbObserver();
     bindLibraryEvents();
@@ -4699,6 +2660,7 @@
     updateSyncLabel();
     updateTransportLabel();
     updateLevelLabel();
+    if (playerStats) playerStats.syncButtonLabel();
 
     document.addEventListener('keydown', handleKeyDown);
     document.addEventListener('fullscreenchange', () => { syncFullscreenIcons(); placeSubtitleLayer(); });
@@ -4706,8 +2668,27 @@
     // Not passive: the wheel has to be taken over while the rail can move.
     document.addEventListener('wheel', onRailWheel, { passive: false });
 
-    window.addEventListener('popstate', () => {
-      if (state.view === 'PLAYER') exitPlayer(true);
+    window.addEventListener('popstate', event => {
+      const next = event.state;
+      if (state.view === 'PLAYER' && (!next || next.view !== 'PLAYER')) {
+        exitPlayer(true);
+      }
+      if (next && next.view === 'PLAYER' && next.videoId) {
+        if (state.view !== 'PLAYER' || playerSession.videoId !== next.videoId) {
+          openVideo(next.videoId, { skipHistory: true });
+        }
+        return;
+      }
+      if (next && next.view === 'SERIES' && next.seriesId) {
+        const route = parseRoute();
+        if (state.seriesId !== next.seriesId || state.season !== route.season) {
+          openSeries(next.seriesId, true, route.season);
+        }
+      } else if (state.seriesId) {
+        closeSeries(true);
+        const y = state.libraryScrollY || 0;
+        requestAnimationFrame(() => window.scrollTo(0, y));
+      }
     });
 
     window.addEventListener('resize', debounce(() => {

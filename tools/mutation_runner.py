@@ -136,6 +136,16 @@ def run_mutations(root: Path, suite: str, mutations: list[dict]) -> int:
         return int(failed)
 
 
+def load_manifest(raw: str) -> list[dict]:
+    """Parse a JSON mutation manifest, tolerating a leading UTF-8 BOM from PowerShell."""
+    mutations = json.loads(raw.lstrip("\ufeff"))
+    if isinstance(mutations, dict):
+        mutations = [mutations]
+    if not isinstance(mutations, list):
+        raise ValueError("Expected a list of mutations")
+    return mutations
+
+
 def main() -> int:
     """Read a mutation manifest from stdin or run the isolated unittest worker."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -148,11 +158,7 @@ def main() -> int:
     if not args.suite:
         parser.error("--suite is required")
     try:
-        mutations = json.load(sys.stdin)
-        if isinstance(mutations, dict):
-            mutations = [mutations]
-        if not isinstance(mutations, list):
-            raise ValueError("Expected a list of mutations")
+        mutations = load_manifest(sys.stdin.read())
     except ValueError as error:
         parser.error(str(error))
     return run_mutations(Path(__file__).resolve().parent.parent, args.suite, mutations)

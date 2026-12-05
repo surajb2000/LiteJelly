@@ -123,44 +123,88 @@ def _clean_media_dirs(value, errors: list[str]):
     return cleaned
 
 
-def _clean_transcode(value, errors: list[str]):
+_INT_BOUNDS: dict[str, tuple[int, int]] = {
+    "scan_interval": (5, 86400),
+    "thumbnail_workers": (1, 16),
+    "stream_buffer_mb": (1, 512),
+    "trickplay_interval": (2, 120),
+    "port": (1, 65535),
+    "log_max_mb": (1, 512),
+    "log_backups": (0, 20),
+}
+_BOOL_FIELDS = (
+    "allow_hevc_direct", "trickplay", "online_metadata",
+    "log_to_file", "log_to_console",
+)
+_TRANSCODE_NONEMPTY = ("video_codec", "audio_codec", "max_video_bitrate", "audio_bitrate")
+_TRANSCODE_INT_BOUNDS = {"crf": (0, 51), "max_concurrent": (1, 16)}
+_TRANSCODE_CHOICES = {"preset": PRESETS, "hwaccel": HWACCEL_CHOICES}
+
+
+def _clean_choice(value, choices: tuple[str, ...], field: str,
+                  errors: list[str], default: str | None = None) -> str | None:
+    text = str((default if value is None and default is not None else value) or "").strip().lower()
+    if text not in choices:
+        errors.append(f"{field} must be one of: {', '.join(choices)}")
+        return None
+    return text
+
+
+def _clean_nonempty(value, field: str, errors: list[str],
+                    max_length: int | None = None) -> str | None:
+    text = str(value).strip()
+    if not text:
+        errors.append(f"{field} cannot be empty")
+        return None
+    if max_length is not None and len(text) > max_length:
+        errors.append(f"{field} must be {max_length} characters or fewer")
+        return None
+    return text
+
+
+def _clean_existing_path(value, field: str, errors: list[str]) -> str | None:
+    text = str(value or "").strip()
+    if text:
+        candidate = Path(os.path.expandvars(os.path.expanduser(text)))
+        if not candidate.exists():
+            errors.append(f"{field} does not exist: {text}")
+            return None
+    return text
+
+
+def _clean_api_key(value, field: str, errors: list[str]) -> str | None:
+    text = str(value or "").strip()
+    if text and (len(text) > 128 or any(ch.isspace() for ch in text)):
+        errors.append(f"{field} does not look like an API key")
+        return None
+    return text
+
+
+def _clean_transcode(value, errors: list[str]) -> dict | None:
+    """Validate nested transcode settings dict using declarative constraints."""
     if not isinstance(value, dict):
         errors.append("transcode must be an object")
         return None
 
-    out = {}
-    for key in ("video_codec", "audio_codec", "max_video_bitrate", "audio_bitrate"):
+    out: dict = {}
+    for key in _TRANSCODE_NONEMPTY:
         if key in value:
-            text = str(value[key]).strip()
-            if not text:
-                errors.append(f"transcode.{key} cannot be empty")
-            else:
-                out[key] = text
+            cleaned = _clean_nonempty(value[key], f"transcode.{key}", errors)
+            if cleaned is not None:
+                out[key] = cleaned
 
-    if "preset" in value:
-        preset = str(value["preset"]).strip().lower()
-        if preset not in PRESETS:
-            errors.append(f"transcode.preset must be one of: {', '.join(PRESETS)}")
-        else:
-            out["preset"] = preset
+    for key, choices in _TRANSCODE_CHOICES.items():
+        if key in value:
+            default = "none" if key == "hwaccel" else None
+            cleaned = _clean_choice(value[key], choices, f"transcode.{key}", errors, default=default)
+            if cleaned is not None:
+                out[key] = cleaned
 
-    if "crf" in value:
-        number = _as_int(value["crf"], 0, 51, "transcode.crf", errors)
-        if number is not None:
-            out["crf"] = number
-
-    if "hwaccel" in value:
-        choice = str(value["hwaccel"] or "none").strip().lower()
-        if choice not in HWACCEL_CHOICES:
-            errors.append("transcode.hwaccel must be one of: "
-                          + ", ".join(HWACCEL_CHOICES))
-        else:
-            out["hwaccel"] = choice
-
-    if "max_concurrent" in value:
-        number = _as_int(value["max_concurrent"], 1, 16, "transcode.max_concurrent", errors)
-        if number is not None:
-            out["max_concurrent"] = number
+    for key, (low, high) in _TRANSCODE_INT_BOUNDS.items():
+        if key in value:
+            number = _as_int(value[key], low, high, f"transcode.{key}", errors)
+            if number is not None:
+                out[key] = number
 
     if "resolution" in value:
         text = str(value["resolution"]).strip().lower()
@@ -175,20 +219,21 @@ def _clean_transcode(value, errors: list[str]):
 
 def validate(payload: dict) -> tuple[dict, list[str]]:
     """Return (accepted settings, errors). Unknown keys are ignored."""
-    errors: list[str] = []
-    clean: dict = {}
-
     if not isinstance(payload, dict):
         return {}, ["settings must be a JSON object"]
 
+    errors: list[str] = []
+    clean: dict = {}
+
     if "server_name" in payload:
-        name = str(payload["server_name"]).strip()
-        if not name:
-            errors.append("server_name cannot be empty")
-        elif len(name) > 64:
-            errors.append("server_name must be 64 characters or fewer")
-        else:
+        name = _clean_nonempty(payload["server_name"], "server_name", errors, max_length=64)
+        if name is not None:
             clean["server_name"] = name
+
+    if "host" in payload:
+        host = _clean_nonempty(payload["host"], "host", errors)
+        if host is not None:
+            clean["host"] = host
 
     if "media_dirs" in payload:
         dirs = _clean_media_dirs(payload["media_dirs"], errors)
@@ -197,87 +242,32 @@ def validate(payload: dict) -> tuple[dict, list[str]]:
             # points the user at this page to add some.
             clean["media_dirs"] = dirs
 
-    if "scan_interval" in payload:
-        number = _as_int(payload["scan_interval"], 5, 86400, "scan_interval", errors)
-        if number is not None:
-            clean["scan_interval"] = number
+    for key, (low, high) in _INT_BOUNDS.items():
+        if key in payload:
+            number = _as_int(payload[key], low, high, key, errors)
+            if number is not None:
+                clean[key] = number
 
-    if "thumbnail_workers" in payload:
-        number = _as_int(payload["thumbnail_workers"], 1, 16, "thumbnail_workers", errors)
-        if number is not None:
-            clean["thumbnail_workers"] = number
-
-    if "stream_buffer_mb" in payload:
-        number = _as_int(payload["stream_buffer_mb"], 1, 512, "stream_buffer_mb", errors)
-        if number is not None:
-            clean["stream_buffer_mb"] = number
-
-    if "allow_hevc_direct" in payload:
-        clean["allow_hevc_direct"] = bool(payload["allow_hevc_direct"])
-
-    if "trickplay" in payload:
-        clean["trickplay"] = bool(payload["trickplay"])
-
-    if "trickplay_interval" in payload:
-        number = _as_int(payload["trickplay_interval"], 2, 120, "trickplay_interval", errors)
-        if number is not None:
-            clean["trickplay_interval"] = number
-
-    if "online_metadata" in payload:
-        clean["online_metadata"] = bool(payload["online_metadata"])
+    for key in _BOOL_FIELDS:
+        if key in payload:
+            clean[key] = bool(payload[key])
 
     for key in ("tmdb_api_key", "omdb_api_key"):
         if key in payload:
-            value = str(payload[key] or "").strip()
-            if value and (len(value) > 128 or any(ch.isspace() for ch in value)):
-                errors.append(f"{key} does not look like an API key")
-            else:
-                clean[key] = value
+            cleaned = _clean_api_key(payload[key], key, errors)
+            if cleaned is not None:
+                clean[key] = cleaned
 
     for key in ("ffmpeg_path", "ffprobe_path"):
         if key in payload:
-            text = str(payload[key] or "").strip()
-            if text:
-                candidate = Path(os.path.expandvars(os.path.expanduser(text)))
-                if not candidate.exists():
-                    errors.append(f"{key} does not exist: {text}")
-                    continue
-            clean[key] = text
-
-    if "port" in payload:
-        number = _as_int(payload["port"], 1, 65535, "port", errors)
-        if number is not None:
-            clean["port"] = number
-
-    if "host" in payload:
-        host = str(payload["host"]).strip()
-        if not host:
-            errors.append("host cannot be empty")
-        else:
-            clean["host"] = host
+            cleaned = _clean_existing_path(payload[key], key, errors)
+            if cleaned is not None:
+                clean[key] = cleaned
 
     if "log_verbosity" in payload:
-        verbosity = str(payload["log_verbosity"] or "").strip().lower()
-        if verbosity not in VERBOSITY:
-            errors.append(f"log_verbosity must be one of: {', '.join(VERBOSITY)}")
-        else:
+        verbosity = _clean_choice(payload["log_verbosity"], VERBOSITY, "log_verbosity", errors)
+        if verbosity is not None:
             clean["log_verbosity"] = verbosity
-
-    if "log_to_file" in payload:
-        clean["log_to_file"] = bool(payload["log_to_file"])
-
-    if "log_to_console" in payload:
-        clean["log_to_console"] = bool(payload["log_to_console"])
-
-    if "log_max_mb" in payload:
-        number = _as_int(payload["log_max_mb"], 1, 512, "log_max_mb", errors)
-        if number is not None:
-            clean["log_max_mb"] = number
-
-    if "log_backups" in payload:
-        number = _as_int(payload["log_backups"], 0, 20, "log_backups", errors)
-        if number is not None:
-            clean["log_backups"] = number
 
     if "transcode" in payload:
         transcode = _clean_transcode(payload["transcode"], errors)

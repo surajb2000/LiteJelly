@@ -95,7 +95,7 @@ class CsrfTests(unittest.TestCase):
 class SettingsValidationTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = Path(self._tmp.name).resolve()
         self.media = self.root / "media"
         self.media.mkdir()
 
@@ -238,7 +238,7 @@ class RestartRequiredTests(unittest.TestCase):
 class SettingsFileTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = Path(self._tmp.name).resolve()
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -280,7 +280,7 @@ class SettingsFileTests(unittest.TestCase):
 class ConfigLayeringTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = Path(self._tmp.name).resolve()
         self.movies = self.root / "movies"
         self.shows = self.root / "shows"
         self.movies.mkdir()
@@ -435,7 +435,7 @@ class PublicConfigTests(unittest.TestCase):
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = Path(self._tmp.name).resolve()
         (self.root / "movies").mkdir()
         (self.root / "config.json").write_text(json.dumps({
             "media_dirs": [str(self.root / "movies")],
@@ -465,7 +465,7 @@ class PublicConfigTests(unittest.TestCase):
 class LibraryReconfigureTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = Path(self._tmp.name).resolve()
         self.first = self.root / "first"
         self.second = self.root / "second"
         self.first.mkdir()

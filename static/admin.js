@@ -25,6 +25,82 @@
     while (node.firstChild) { node.removeChild(node.firstChild); }
   }
 
+  function text(node, value) {
+    clear(node);
+    node.appendChild(document.createTextNode(value == null ? '' : String(value)));
+  }
+
+  function showStatus(statusId, message, kind) {
+    var node = $(statusId);
+    if (!node) { return; }
+    node.className = 'save-status' + (kind ? ' ' + kind : '');
+    text(node, message);
+  }
+
+  function showBanner(message, kind) {
+    var banner = $('banner');
+    if (!message) { banner.hidden = true; return; }
+    banner.className = 'banner' + (kind ? ' ' + kind : '');
+    text(banner, message);
+    banner.hidden = false;
+  }
+
+  function gateError(id, message) {
+    var node = $(id);
+    if (!message) { node.hidden = true; return; }
+    text(node, message);
+    node.hidden = false;
+  }
+
+  function errorText(result, fallback) {
+    var data = result && result.data ? result.data : {};
+    if (data.errors && data.errors.length) { return data.errors.join(' '); }
+    return data.error || fallback;
+  }
+
+  // Auth rides on an HttpOnly session cookie, so there is nothing to keep here.
+  function request(method, url, body) {
+    var headers = { 'X-LiteJelly-Admin': '1' };
+    var options = { method: method, headers: headers, credentials: 'same-origin' };
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+    return fetch(url, options).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        return { ok: response.ok, status: response.status, data: data };
+      });
+    }, function () {
+      return {
+        ok: false,
+        status: 0,
+        networkError: true,
+        data: { error: 'Could not reach the server.' }
+      };
+    });
+  }
+
+  // Disables a trigger while its async request runs and guarantees re-enable.
+  function withBusy(buttonId, task) {
+    var button = $(buttonId);
+    if (button) { button.disabled = true; }
+    function release() {
+      if (button) { button.disabled = false; }
+    }
+    try {
+      return Promise.resolve(task()).then(function (value) {
+        release();
+        return value;
+      }, function (err) {
+        release();
+        throw err;
+      });
+    } catch (err) {
+      release();
+      return Promise.reject(err);
+    }
+  }
+
   // -- tabs ----------------------------------------------------------------
 
   function showPanel(panelId) {
@@ -45,9 +121,22 @@
   function initTabs() {
     var tabs = $('tabs').querySelectorAll('.tab');
     for (var i = 0; i < tabs.length; i++) {
-      tabs[i].addEventListener('click', function () {
-        showPanel(this.getAttribute('data-panel'));
-      });
+      (function (index) {
+        tabs[index].addEventListener('click', function () {
+          showPanel(this.getAttribute('data-panel'));
+        });
+        tabs[index].addEventListener('keydown', function (event) {
+          var next = null;
+          if (event.key === 'ArrowRight') { next = (index + 1) % tabs.length; }
+          else if (event.key === 'ArrowLeft') { next = (index - 1 + tabs.length) % tabs.length; }
+          else if (event.key === 'Home') { next = 0; }
+          else if (event.key === 'End') { next = tabs.length - 1; }
+          if (next === null) { return; }
+          event.preventDefault();
+          tabs[next].focus();
+          showPanel(tabs[next].getAttribute('data-panel'));
+        });
+      })(i);
     }
     var remembered = null;
     try {
@@ -56,41 +145,7 @@
     showPanel(remembered && $(remembered) ? remembered : 'panel-library');
   }
 
-  function text(node, value) {
-    clear(node);
-    node.appendChild(document.createTextNode(value == null ? '' : String(value)));
-  }
-
-  // Auth rides on an HttpOnly session cookie, so there is nothing to keep here.
-  function request(method, url, body) {
-    var headers = { 'X-LiteJelly-Admin': '1' };
-    var options = { method: method, headers: headers, credentials: 'same-origin' };
-    if (body !== undefined) {
-      headers['Content-Type'] = 'application/json';
-      options.body = JSON.stringify(body);
-    }
-    return fetch(url, options).then(function (response) {
-      return response.json().catch(function () { return {}; }).then(function (data) {
-        return { ok: response.ok, status: response.status, data: data };
-      });
-    });
-  }
-
-  function showBanner(message, kind) {
-    var banner = $('banner');
-    if (!message) { banner.hidden = true; return; }
-    banner.className = 'banner' + (kind ? ' ' + kind : '');
-    text(banner, message);
-    banner.hidden = false;
-  }
-
-  function setStatus(message, kind) {
-    var node = $('save-status');
-    node.className = 'save-status' + (kind ? ' ' + kind : '');
-    text(node, message);
-  }
-
-  // -- media directory rows ------------------------------------------------
+  // -- provider keys -------------------------------------------------------
 
   // Only the provider's own answer may call a key ready; typing proves nothing.
   var KEY_FIELDS = {
@@ -116,10 +171,10 @@
     var pill = $(field.pill);
     pill.className = 'pill ' + look[1];
     text(pill, look[0]);
-    var note = $(field.note);
-    note.className = 'save-status' + (current === 'valid' ? ' ok'
-      : (current === 'rejected' || current === 'failed') ? ' error' : '');
-    text(note, current === 'valid' ? 'Accepted by the provider.' : (known ? check.detail : ''));
+    var kind = current === 'valid' ? 'ok'
+      : (current === 'rejected' || current === 'failed') ? 'error' : '';
+    showStatus(field.note, current === 'valid' ? 'Accepted by the provider.'
+      : (known ? check.detail : ''), kind);
     $(field.button).disabled = !value || current === 'checking';
   }
 
@@ -145,18 +200,24 @@
     }
     request('POST', '/api/admin/metadata/test', { provider: provider, key: value })
       .then(function (result) {
+        if (result.networkError) {
+          settle('failed', 'The check could not be sent.');
+          return;
+        }
         var data = result.data || {};
         if (result.ok && KEY_LOOKS[data.state]) {
           settle(data.state, data.detail || '');
         } else {
           settle('failed', errorText(result, 'The check failed.'));
         }
-      }, function () { settle('failed', 'The check could not be sent.'); });
+      });
   }
 
   function checkSavedKeys() {
     Object.keys(KEY_FIELDS).forEach(function (provider) { checkKey(provider, false); });
   }
+
+  // -- media directory rows ------------------------------------------------
 
   // Capitalising the raw value gives "Qsv" and "Mediafoundation".
   var LABELS = {
@@ -214,29 +275,53 @@
 
   // -- form <-> settings ---------------------------------------------------
 
+  var STRING_FIELDS = [
+    ['server_name', ''],
+    ['host', ''],
+    ['tmdb_api_key', ''],
+    ['omdb_api_key', ''],
+    ['ffmpeg_path', ''],
+    ['ffprobe_path', ''],
+    ['log_verbosity', 'info']
+  ];
+
+  var BOOL_FIELDS = [
+    ['allow_hevc_direct', false],
+    ['trickplay', true],
+    ['online_metadata', false],
+    ['log_to_file', true],
+    ['log_to_console', false]
+  ];
+
+  var NUMERIC_FIELDS = [
+    'port', 'scan_interval', 'thumbnail_workers', 'trickplay_interval',
+    'stream_buffer_mb', 'log_max_mb', 'log_backups'
+  ];
+
+  function number(id) {
+    var value = $(id).value.trim();
+    return value === '' ? null : Number(value);
+  }
+
   function fillForm(settings) {
-    $('server_name').value = settings.server_name || '';
-    $('host').value = settings.host || '';
-    $('port').value = settings.port || '';
-    $('scan_interval').value = settings.scan_interval || '';
-    $('thumbnail_workers').value = settings.thumbnail_workers || '';
-    $('stream_buffer_mb').value = settings.stream_buffer_mb || '';
-    $('allow_hevc_direct').checked = !!settings.allow_hevc_direct;
-    $('trickplay').checked = settings.trickplay !== false;
-    $('trickplay_interval').value = settings.trickplay_interval == null
-      ? '' : settings.trickplay_interval;
-    $('online_metadata').checked = !!settings.online_metadata;
-    $('tmdb_api_key').value = settings.tmdb_api_key || '';
-    $('omdb_api_key').value = settings.omdb_api_key || '';
+    var i;
+    for (i = 0; i < STRING_FIELDS.length; i++) {
+      var strSpec = STRING_FIELDS[i];
+      $(strSpec[0]).value = settings[strSpec[0]] || strSpec[1];
+    }
+    for (i = 0; i < BOOL_FIELDS.length; i++) {
+      var boolSpec = BOOL_FIELDS[i];
+      $(boolSpec[0]).checked = boolSpec[1]
+        ? settings[boolSpec[0]] !== false
+        : settings[boolSpec[0]] === true;
+    }
+    for (i = 0; i < NUMERIC_FIELDS.length; i++) {
+      var key = NUMERIC_FIELDS[i];
+      $(key).value = settings[key] == null ? '' : settings[key];
+    }
+
     syncProviderStatus();
     checkSavedKeys();
-    $('ffmpeg_path').value = settings.ffmpeg_path || '';
-    $('ffprobe_path').value = settings.ffprobe_path || '';
-    $('log_verbosity').value = settings.log_verbosity || 'info';
-    $('log_to_file').checked = settings.log_to_file !== false;
-    $('log_to_console').checked = settings.log_to_console === true;
-    $('log_max_mb').value = settings.log_max_mb == null ? '' : settings.log_max_mb;
-    $('log_backups').value = settings.log_backups == null ? '' : settings.log_backups;
 
     var tc = settings.transcode || {};
     fillSelect($('tc_preset'), state.presets, tc.preset);
@@ -249,7 +334,7 @@
 
     clear($('dirs'));
     var dirs = settings.media_dirs || [];
-    for (var i = 0; i < dirs.length; i++) { addDirRow(dirs[i]); }
+    for (i = 0; i < dirs.length; i++) { addDirRow(dirs[i]); }
     if (!dirs.length) { addDirRow(); }
 
     state.port = settings.port || state.port;
@@ -273,26 +358,10 @@
     select.value = value;
   }
 
-  function number(id) {
-    var value = $(id).value.trim();
-    return value === '' ? null : Number(value);
-  }
-
   function collect() {
+    var i;
     var payload = {
-      server_name: $('server_name').value.trim(),
-      host: $('host').value.trim(),
       media_dirs: readDirs(),
-      allow_hevc_direct: $('allow_hevc_direct').checked,
-      trickplay: $('trickplay').checked,
-      online_metadata: $('online_metadata').checked,
-      tmdb_api_key: $('tmdb_api_key').value.trim(),
-      omdb_api_key: $('omdb_api_key').value.trim(),
-      ffmpeg_path: $('ffmpeg_path').value.trim(),
-      ffprobe_path: $('ffprobe_path').value.trim(),
-      log_verbosity: $('log_verbosity').value,
-      log_to_file: $('log_to_file').checked,
-      log_to_console: $('log_to_console').checked,
       transcode: {
         preset: $('tc_preset').value,
         hwaccel: $('tc_hwaccel').value,
@@ -302,19 +371,18 @@
       }
     };
 
-    var numeric = {
-      port: 'port',
-      scan_interval: 'scan_interval',
-      thumbnail_workers: 'thumbnail_workers',
-      trickplay_interval: 'trickplay_interval',
-      stream_buffer_mb: 'stream_buffer_mb',
-      log_max_mb: 'log_max_mb',
-      log_backups: 'log_backups'
-    };
-    for (var key in numeric) {
-      if (!numeric.hasOwnProperty(key)) { continue; }
-      var value = number(numeric[key]);
-      if (value !== null) { payload[key] = value; }
+    for (i = 0; i < STRING_FIELDS.length; i++) {
+      var name = STRING_FIELDS[i][0];
+      payload[name] = $(name).value.trim();
+    }
+    for (i = 0; i < BOOL_FIELDS.length; i++) {
+      var flag = BOOL_FIELDS[i][0];
+      payload[flag] = $(flag).checked;
+    }
+    for (i = 0; i < NUMERIC_FIELDS.length; i++) {
+      var numKey = NUMERIC_FIELDS[i];
+      var value = number(numKey);
+      if (value !== null) { payload[numKey] = value; }
     }
 
     var crf = number('tc_crf');
@@ -361,49 +429,41 @@
     $('meta-clear').disabled = !meta.enabled;
   }
 
-  function metadataStatus(message, kind) {
-    var node = $('meta-status');
-    node.className = 'save-status' + (kind ? ' ' + kind : '');
-    text(node, message);
-  }
-
   function forgetShow() {
     var seriesId = $('meta-show').value;
     if (!seriesId) { return; }
-    metadataStatus('Clearing…');
-    request('POST', '/api/admin/metadata/forget', { series_id: seriesId })
-      .then(function (result) {
-        if (!result.ok) {
-          metadataStatus((result.data && result.data.error) || 'Failed', 'error');
-          return;
-        }
-        metadataStatus('Cleared ' + result.data.title + ', rescanning', 'ok');
-        window.setTimeout(load, 1500);
-      });
+    showStatus('meta-status', 'Clearing…');
+    withBusy('meta-forget', function () {
+      return request('POST', '/api/admin/metadata/forget', { series_id: seriesId })
+        .then(function (result) {
+          if (!result.ok) {
+            showStatus('meta-status', errorText(result, 'Failed'), 'error');
+            return;
+          }
+          showStatus('meta-status', 'Cleared ' + result.data.title + ', rescanning', 'ok');
+          window.setTimeout(load, 1500);
+        });
+    });
   }
 
   function clearMetadata() {
     if (!window.confirm('Forget every cached lookup? They will be fetched again.')) {
       return;
     }
-    metadataStatus('Clearing…');
-    request('POST', '/api/admin/metadata/clear', {}).then(function (result) {
-      if (!result.ok) {
-        metadataStatus((result.data && result.data.error) || 'Failed', 'error');
-        return;
-      }
-      metadataStatus('Removed ' + result.data.removed + ' records', 'ok');
-      window.setTimeout(load, 1500);
+    showStatus('meta-status', 'Clearing…');
+    withBusy('meta-clear', function () {
+      return request('POST', '/api/admin/metadata/clear', {}).then(function (result) {
+        if (!result.ok) {
+          showStatus('meta-status', errorText(result, 'Failed'), 'error');
+          return;
+        }
+        showStatus('meta-status', 'Removed ' + result.data.removed + ' records', 'ok');
+        window.setTimeout(load, 1500);
+      });
     });
   }
 
   // -- OpenSubtitles -------------------------------------------------------
-
-  function openSubtitlesStatus(message, kind) {
-    var node = $('os-status');
-    node.className = 'save-status' + (kind ? ' ' + kind : '');
-    text(node, message);
-  }
 
   function openSubtitlesState(info) {
     if (!info || !(info.has_key || info.username || info.has_password)) {
@@ -431,62 +491,60 @@
   }
 
   function saveOpenSubtitles() {
-    openSubtitlesStatus('Saving…');
-    request('POST', '/api/admin/opensubtitles', {
-      api_key: $('os_api_key').value,
-      username: $('os_username').value,
-      password: $('os_password').value
-    }).then(function (result) {
-      if (!result.ok) {
-        openSubtitlesStatus((result.data && result.data.error) || 'Failed', 'error');
-        return;
-      }
-      renderOpenSubtitles(result.data.opensubtitles);
-      openSubtitlesStatus('Saved', 'ok');
-      if (result.data.opensubtitles && result.data.opensubtitles.configured) {
-        testOpenSubtitles();
-      }
+    showStatus('os-status', 'Saving…');
+    withBusy('os-save', function () {
+      return request('POST', '/api/admin/opensubtitles', {
+        api_key: $('os_api_key').value,
+        username: $('os_username').value,
+        password: $('os_password').value
+      }).then(function (result) {
+        if (!result.ok) {
+          showStatus('os-status', errorText(result, 'Failed'), 'error');
+          return;
+        }
+        renderOpenSubtitles(result.data.opensubtitles);
+        showStatus('os-status', 'Saved', 'ok');
+        if (result.data.opensubtitles && result.data.opensubtitles.configured) {
+          testOpenSubtitles();
+        }
+      });
     });
   }
 
   function testOpenSubtitles() {
-    openSubtitlesStatus('Signing in\u2026');
-    $('os-test').disabled = true;
-    request('POST', '/api/admin/opensubtitles/test', {}).then(function (result) {
-      $('os-test').disabled = false;
-      if (!result.ok) {
-        var message = (result.data && result.data.error) || 'Failed';
-        text($('os-state'), 'Sign-in failed: ' + message);
-        openSubtitlesStatus(message, 'error');
-        return;
-      }
-      text($('os-state'), 'Ready, signed in as ' + result.data.username);
-      openSubtitlesStatus('Signed in as ' + result.data.username, 'ok');
+    showStatus('os-status', 'Signing in\u2026');
+    withBusy('os-test', function () {
+      return request('POST', '/api/admin/opensubtitles/test', {}).then(function (result) {
+        if (!result.ok) {
+          var message = errorText(result, 'Failed');
+          text($('os-state'), 'Sign-in failed: ' + message);
+          showStatus('os-status', message, 'error');
+          return;
+        }
+        text($('os-state'), 'Ready, signed in as ' + result.data.username);
+        showStatus('os-status', 'Signed in as ' + result.data.username, 'ok');
+      });
     });
   }
 
   function forgetOpenSubtitles() {
     if (!window.confirm('Forget the OpenSubtitles key and account?')) { return; }
-    openSubtitlesStatus('Clearing…');
-    request('POST', '/api/admin/opensubtitles', { forget: true })
-      .then(function (result) {
-        if (!result.ok) {
-          openSubtitlesStatus((result.data && result.data.error) || 'Failed', 'error');
-          return;
-        }
-        $('os_username').value = '';
-        renderOpenSubtitles(result.data.opensubtitles);
-        openSubtitlesStatus('Cleared', 'ok');
-      });
+    showStatus('os-status', 'Clearing…');
+    withBusy('os-forget', function () {
+      return request('POST', '/api/admin/opensubtitles', { forget: true })
+        .then(function (result) {
+          if (!result.ok) {
+            showStatus('os-status', errorText(result, 'Failed'), 'error');
+            return;
+          }
+          $('os_username').value = '';
+          renderOpenSubtitles(result.data.opensubtitles);
+          showStatus('os-status', 'Cleared', 'ok');
+        });
+    });
   }
 
   // -- profiles ------------------------------------------------------------
-
-  function profileStatus(message, kind) {
-    var node = $('profile-status');
-    node.className = 'save-status' + (kind ? ' ' + kind : '');
-    text(node, message);
-  }
 
   function renderProfiles(list) {
     var host = $('profiles');
@@ -531,11 +589,11 @@
 
   function profileResult(result, done) {
     if (!result.ok) {
-      profileStatus(errorText(result, 'Failed'), 'error');
+      showStatus('profile-status', errorText(result, 'Failed'), 'error');
       return false;
     }
     renderProfiles(result.data.profiles || []);
-    profileStatus(done, 'ok');
+    showStatus('profile-status', done, 'ok');
     return true;
   }
 
@@ -546,16 +604,18 @@
   }
 
   function addProfile() {
-    profileStatus('Adding\u2026');
-    request('POST', '/api/admin/profiles', { name: $('profile-new').value })
-      .then(function (result) {
-        var name = result.data && result.data.profile ? result.data.profile.name : '';
-        if (profileResult(result, 'Added ' + name)) { $('profile-new').value = ''; }
-      });
+    showStatus('profile-status', 'Adding\u2026');
+    withBusy('profile-add', function () {
+      return request('POST', '/api/admin/profiles', { name: $('profile-new').value })
+        .then(function (result) {
+          var name = result.data && result.data.profile ? result.data.profile.name : '';
+          if (profileResult(result, 'Added ' + name)) { $('profile-new').value = ''; }
+        });
+    });
   }
 
   function renameProfile(profile, name) {
-    profileStatus('Renaming\u2026');
+    showStatus('profile-status', 'Renaming\u2026');
     request('POST', '/api/admin/profiles/rename', { id: profile.id, name: name })
       .then(function (result) {
         var renamed = result.data && result.data.profile ? result.data.profile.name : '';
@@ -567,7 +627,7 @@
     if (!window.confirm('Delete ' + profile.name + ' and everything it has watched?')) {
       return;
     }
-    profileStatus('Deleting\u2026');
+    showStatus('profile-status', 'Deleting\u2026');
     request('POST', '/api/admin/profiles/delete', { id: profile.id })
       .then(function (result) {
         var removed = result.data ? result.data.removed : 0;
@@ -576,41 +636,34 @@
       });
   }
 
-  // -- backup --------------------------------------------------------------
+  // -- encoder self-test & backup ------------------------------------------
 
   function testEncoder() {
-    var node = $('encoder-status');
     var choice = $('tc_hwaccel').value;
-    node.className = 'save-status';
-    text(node, 'Encoding ten seconds\u2026');
-    $('encoder-test').disabled = true;
-    request('POST', '/api/admin/encoder/test', { hwaccel: choice })
-      .then(function (result) {
-        $('encoder-test').disabled = false;
-        var data = result.data || {};
-        if (!result.ok || !data.ok) {
-          node.className = 'save-status error';
-          text(node, (data.detail || 'Failed') +
-               (data.encoder ? ' (' + data.encoder + ')' : ''));
-          return;
-        }
-        node.className = 'save-status ' + (data.speed >= 1.5 ? 'ok' : 'error');
-        text(node, data.encoder + ': ' + data.speed + '\u00d7 real time');
-      });
-  }
-
-  function backupStatus(message, kind) {
-    var node = $('backup-status');
-    node.className = 'save-status' + (kind ? ' ' + kind : '');
-    text(node, message);
+    showStatus('encoder-status', 'Encoding ten seconds\u2026');
+    withBusy('encoder-test', function () {
+      return request('POST', '/api/admin/encoder/test', { hwaccel: choice })
+        .then(function (result) {
+          var data = result.data || {};
+          if (!result.ok || !data.ok) {
+            var reason = data.detail || errorText(result, 'Failed');
+            showStatus('encoder-status', reason +
+              (data.encoder ? ' (' + data.encoder + ')' : ''), 'error');
+            return;
+          }
+          showStatus('encoder-status',
+            data.encoder + ': ' + data.speed + '\u00d7 real time',
+            data.speed >= 1.5 ? 'ok' : 'error');
+        });
+    });
   }
 
   function exportSettings() {
-    backupStatus('Preparing…');
+    showStatus('backup-status', 'Preparing…');
     // A plain navigation carries the session cookie and keeps the filename
     // the server chose.
     window.location.href = '/api/admin/settings/export';
-    backupStatus('Downloaded', 'ok');
+    showStatus('backup-status', 'Downloaded', 'ok');
   }
 
   function importSettings(file) {
@@ -621,18 +674,17 @@
       try {
         parsed = JSON.parse(String(reader.result));
       } catch (e) {
-        backupStatus('That file is not settings JSON', 'error');
+        showStatus('backup-status', 'That file is not settings JSON', 'error');
         return;
       }
-      backupStatus('Restoring…');
+      showStatus('backup-status', 'Restoring…');
       request('POST', '/api/admin/settings/import', { settings: parsed })
         .then(function (result) {
           if (!result.ok) {
-            var errors = (result.data && result.data.errors) || ['Failed'];
-            backupStatus(errors.join(' '), 'error');
+            showStatus('backup-status', errorText(result, 'Failed'), 'error');
             return;
           }
-          backupStatus('Restored', 'ok');
+          showStatus('backup-status', 'Restored', 'ok');
           if (result.data.restart_required && result.data.restart_required.length) {
             showBanner('Restart LiteJelly to apply: ' +
                        result.data.restart_required.join(', ') + '.', 'warn');
@@ -640,7 +692,7 @@
           load();
         });
     };
-    reader.onerror = function () { backupStatus('Could not read that file', 'error'); };
+    reader.onerror = function () { showStatus('backup-status', 'Could not read that file', 'error'); };
     reader.readAsText(file);
   }
 
@@ -728,28 +780,30 @@
     return row;
   }
 
-  function pad(text, width) {
-    var out = String(text);
+  function pad(value, width) {
+    var out = String(value);
     while (out.length < width) { out += ' '; }
     return out;
   }
 
   function clearLogs() {
     if (!window.confirm('Clear the log file?')) { return; }
-    request('POST', '/api/admin/logs/clear', {}).then(function () {
-      loadLogs();
+    request('POST', '/api/admin/logs/clear', {}).then(function (result) {
+      if (result.ok) { loadLogs(); }
     });
   }
 
   // -- directory picker ----------------------------------------------------
 
-  var picker = { current: '', target: null };
+  var picker = { current: '', target: null, opener: null };
 
   function openPicker(row) {
     picker.target = row;
+    picker.opener = document.activeElement;
     $('picker').hidden = false;
     var start = row ? row.querySelector('.dir-path').value.trim() : '';
     loadPicker(start);
+    $('picker-cancel').focus();
   }
 
   function loadPicker(path) {
@@ -765,6 +819,7 @@
       picker.current = result.data.path || '';
       text($('picker-path'), picker.current || 'Select a drive');
       var list = $('picker-list');
+      var hadFocusInside = list.contains(document.activeElement);
       clear(list);
 
       if (result.data.parent) {
@@ -775,6 +830,11 @@
         appendPickerItem(list, entries[i].name, entries[i].path);
       }
       $('picker-choose').disabled = !picker.current;
+      if (hadFocusInside) {
+        var firstItem = list.querySelector('.picker-item');
+        var fallbackBtn = $('picker-choose').disabled ? $('picker-cancel') : $('picker-choose');
+        (firstItem || fallbackBtn).focus();
+      }
     });
   }
 
@@ -787,8 +847,13 @@
   }
 
   function closePicker() {
+    var opener = picker.opener;
     $('picker').hidden = true;
     picker.target = null;
+    picker.opener = null;
+    if (opener && typeof opener.focus === 'function' && document.body.contains(opener)) {
+      opener.focus();
+    }
   }
 
   // -- session -------------------------------------------------------------
@@ -843,13 +908,6 @@
     });
   }
 
-  function gateError(id, message) {
-    var node = $(id);
-    if (!message) { node.hidden = true; return; }
-    text(node, message);
-    node.hidden = false;
-  }
-
   function submitSetup(event) {
     event.preventDefault();
     gateError('setup-error', '');
@@ -902,37 +960,29 @@
 
   function submitPassword(event) {
     if (event) { event.preventDefault(); }
-    var node = $('acct-status');
-    node.className = 'save-status';
+    showStatus('acct-status', '');
     var next = $('acct-new').value;
     if (next !== $('acct-confirm').value) {
-      node.className = 'save-status error';
-      text(node, 'The two passwords do not match.');
+      showStatus('acct-status', 'The two passwords do not match.', 'error');
       return;
     }
-    request('POST', '/api/admin/password', {
-      username: $('acct-username').value,
-      current_password: $('acct-current').value,
-      new_password: next
-    }).then(function (result) {
-      $('acct-current').value = '';
-      $('acct-new').value = '';
-      $('acct-confirm').value = '';
-      if (!result.ok) {
-        node.className = 'save-status error';
-        text(node, errorText(result, 'Could not update the account.'));
-        return;
-      }
-      node.className = 'save-status ok';
-      text(node, 'Updated');
-      showSettings(result.data.username);
+    withBusy('acct-save', function () {
+      return request('POST', '/api/admin/password', {
+        username: $('acct-username').value,
+        current_password: $('acct-current').value,
+        new_password: next
+      }).then(function (result) {
+        $('acct-current').value = '';
+        $('acct-new').value = '';
+        $('acct-confirm').value = '';
+        if (!result.ok) {
+          showStatus('acct-status', errorText(result, 'Could not update the account.'), 'error');
+          return;
+        }
+        showStatus('acct-status', 'Updated', 'ok');
+        showSettings(result.data.username);
+      });
     });
-  }
-
-  function errorText(result, fallback) {
-    var data = result.data || {};
-    if (data.errors && data.errors.length) { return data.errors.join(' '); }
-    return data.error || fallback;
   }
 
   // -- load and save -------------------------------------------------------
@@ -958,39 +1008,56 @@
       // Kept in their own file, so they come from their own route.
       loadOpenSubtitles();
       loadProfiles();
-      setStatus('');
+      showStatus('save-status', '');
     });
   }
 
   function save(event) {
     event.preventDefault();
-    setStatus('Saving…');
+    showStatus('save-status', 'Saving…');
     showBanner('');
-    $('save').disabled = true;
+    withBusy('save', function () {
+      return request('POST', API, collect()).then(function (result) {
+        if (result.status === 401) {
+          refreshSession();
+          return;
+        }
+        if (!result.ok) {
+          var errors = (result.data && result.data.errors) ||
+            [errorText(result, 'Save failed.')];
+          showBanner(errors.join(' · '), 'error');
+          showStatus('save-status', 'Not saved', 'error');
+          return;
+        }
+        fillForm(result.data.settings || {});
+        var notes = [];
+        if (result.data.warnings && result.data.warnings.length) {
+          notes = notes.concat(result.data.warnings);
+        }
+        if (result.data.restart_required && result.data.restart_required.length) {
+          notes.push('Restart LiteJelly to apply: ' +
+                     result.data.restart_required.join(', ') + '.');
+        }
+        showBanner(notes.join(' '), notes.length ? 'warn' : '');
+        showStatus('save-status', 'Saved', 'ok');
+      });
+    });
+  }
 
-    request('POST', API, collect()).then(function (result) {
-      $('save').disabled = false;
-      if (result.status === 401) {
-        refreshSession();
-        return;
-      }
-      if (!result.ok) {
-        var errors = result.data.errors || [result.data.error || 'Save failed.'];
-        showBanner(errors.join(' · '), 'error');
-        setStatus('Not saved', 'error');
-        return;
-      }
-      fillForm(result.data.settings || {});
-      var notes = [];
-      if (result.data.warnings && result.data.warnings.length) {
-        notes = notes.concat(result.data.warnings);
-      }
-      if (result.data.restart_required && result.data.restart_required.length) {
-        notes.push('Restart LiteJelly to apply: ' +
-                   result.data.restart_required.join(', ') + '.');
-      }
-      showBanner(notes.join(' '), notes.length ? 'warn' : '');
-      setStatus('Saved', 'ok');
+  function rescanLibrary() {
+    showStatus('rescan-status', 'Rescanning…');
+    withBusy('rescan', function () {
+      return request('POST', '/api/rescan', {}).then(function (result) {
+        if (!result.ok) {
+          showStatus('rescan-status', errorText(result, 'Rescan failed'), 'error');
+          return;
+        }
+        window.setTimeout(function () {
+          load().then(function () {
+            showStatus('rescan-status', 'Done', 'ok');
+          });
+        }, 1200);
+      });
     });
   }
 
@@ -1049,19 +1116,7 @@
     $('log-auto').addEventListener('change', function () {
       setAutoRefresh(this.checked && !$('panel-logs').hidden);
     });
-    $('rescan').addEventListener('click', function () {
-      var node = $('rescan-status');
-      node.className = 'save-status';
-      text(node, 'Rescanning…');
-      request('POST', '/api/rescan', {}).then(function () {
-        window.setTimeout(function () {
-          load().then(function () {
-            node.className = 'save-status ok';
-            text(node, 'Done');
-          });
-        }, 1200);
-      });
-    });
+    $('rescan').addEventListener('click', rescanLibrary);
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && !$('picker').hidden) { closePicker(); }
     });

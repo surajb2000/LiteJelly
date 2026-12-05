@@ -147,12 +147,10 @@ def _coerce_int(value, fallback: int) -> int:
         return fallback
 
 
-def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
-    """Load config.json, apply CLI overrides. Returns (config, warnings)."""
-    warnings: list[str] = []
+def _read_raw_config(app_dir: Path, warnings: list[str]) -> dict:
+    """Read config.json and merge admin overrides from settings.json."""
     raw: dict = {}
     config_path = app_dir / CONFIG_FILE
-
     if config_path.exists():
         try:
             # utf-8-sig also accepts a BOM, which Notepad and PowerShell add.
@@ -162,8 +160,6 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
                 raw = {}
         except (OSError, json.JSONDecodeError) as exc:
             warnings.append(f"Could not read {CONFIG_FILE}: {exc}")
-
-    cfg = Config(app_dir=app_dir)
 
     # settings.json holds admin-page edits and wins over the hand-written file.
     overrides = load_overrides(app_dir)
@@ -175,56 +171,27 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
             merged = dict(base) if isinstance(base, dict) else {}
             merged.update(transcode_override)
             raw["transcode"] = merged
+    return raw
 
-    cfg.port = _coerce_int(raw.get("port"), DEFAULT_PORT)
-    cfg.host = str(raw.get("host") or "0.0.0.0")
-    cfg.server_name = str(raw.get("server_name") or DEFAULT_SERVER_NAME)
-    cfg.scan_interval = max(5, _coerce_int(raw.get("scan_interval"), 60))
-    cfg.thumbnail_workers = max(1, _coerce_int(raw.get("thumbnail_workers"), 2))
-    cfg.allow_hevc_direct = bool(raw.get("allow_hevc_direct", False))
-    cfg.trickplay = bool(raw.get("trickplay", True))
-    cfg.trickplay_interval = max(2, _coerce_int(raw.get("trickplay_interval"), 10))
-    cfg.online_metadata = bool(raw.get("online_metadata", False))
-    cfg.tmdb_api_key = str(raw.get("tmdb_api_key") or "").strip()
-    cfg.omdb_api_key = str(raw.get("omdb_api_key") or "").strip()
-    cfg.stream_buffer_mb = max(1, _coerce_int(raw.get("stream_buffer_mb"), 8))
-    cfg.ffmpeg_path = str(raw.get("ffmpeg_path") or "")
-    cfg.ffprobe_path = str(raw.get("ffprobe_path") or "")
-    if raw.get("admin_token"):
-        warnings.append("'admin_token' is no longer used; the admin page now "
-                        "has a username and password. You can remove it.")
-    cfg.log_verbosity = str(raw.get("log_verbosity") or "info").lower()
-    cfg.log_to_file = bool(raw.get("log_to_file", True))
-    cfg.log_to_console = bool(raw.get("log_to_console", False))
-    cfg.log_max_mb = max(1, _coerce_int(raw.get("log_max_mb"), 2))
-    cfg.log_backups = max(0, _coerce_int(raw.get("log_backups"), 3))
 
+def _build_transcode(raw: dict, warnings: list[str]) -> TranscodeSettings:
     ts = raw.get("transcode")
     if isinstance(ts, dict):
         defaults = asdict(TranscodeSettings())
         merged = {k: ts.get(k, v) for k, v in defaults.items()}
         merged["crf"] = _coerce_int(merged["crf"], 22)
         merged["max_concurrent"] = max(1, _coerce_int(merged["max_concurrent"], 2))
-        cfg.transcode = TranscodeSettings(**merged)
-    elif ts is not None:
+        return TranscodeSettings(**merged)
+    if ts is not None:
         warnings.append("'transcode' in config.json must be an object; using defaults.")
+    return TranscodeSettings()
 
-    raw_dirs = list(raw.get("media_dirs") or [])
-    if args is not None:
-        if getattr(args, "port", None):
-            cfg.port = args.port
-        if getattr(args, "host", None):
-            cfg.host = args.host
-        if getattr(args, "dir", None):
-            if raw_dirs:
-                warnings.append("--dir replaces the saved media folders for this run; "
-                                "they are unchanged on disk.")
-            raw_dirs = list(args.dir)
 
+def _resolve_media_dirs(raw_dirs: list, warnings: list[str]) -> list[MediaDir]:
+    """Validate, resolve, and deduplicate configured media directories."""
     resolved: list[MediaDir] = []
     seen: set[str] = set()
     for entry in raw_dirs:
-        # Accept both the original list of paths and the tagged object form.
         if isinstance(entry, dict):
             raw_path = entry.get("path")
             content_type = str(entry.get("content_type") or "mixed").lower()
@@ -254,6 +221,52 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
             continue
         seen.add(as_str.lower())
         resolved.append(MediaDir(path=as_str, content_type=content_type, label=label))
+    return resolved
 
-    cfg.media_dirs = resolved
+
+def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
+    """Load config.json, merge settings.json, and apply CLI overrides."""
+    warnings: list[str] = []
+    raw = _read_raw_config(app_dir, warnings)
+    if raw.get("admin_token"):
+        warnings.append("'admin_token' is no longer used; the admin page now "
+                        "has a username and password. You can remove it.")
+
+    cfg = Config(
+        app_dir=app_dir,
+        port=_coerce_int(raw.get("port"), DEFAULT_PORT),
+        host=str(raw.get("host") or "0.0.0.0"),
+        server_name=str(raw.get("server_name") or DEFAULT_SERVER_NAME),
+        scan_interval=max(5, _coerce_int(raw.get("scan_interval"), 60)),
+        thumbnail_workers=max(1, _coerce_int(raw.get("thumbnail_workers"), 2)),
+        allow_hevc_direct=bool(raw.get("allow_hevc_direct", False)),
+        trickplay=bool(raw.get("trickplay", True)),
+        trickplay_interval=max(2, _coerce_int(raw.get("trickplay_interval"), 10)),
+        online_metadata=bool(raw.get("online_metadata", False)),
+        tmdb_api_key=str(raw.get("tmdb_api_key") or "").strip(),
+        omdb_api_key=str(raw.get("omdb_api_key") or "").strip(),
+        stream_buffer_mb=max(1, _coerce_int(raw.get("stream_buffer_mb"), 8)),
+        ffmpeg_path=str(raw.get("ffmpeg_path") or ""),
+        ffprobe_path=str(raw.get("ffprobe_path") or ""),
+        log_verbosity=str(raw.get("log_verbosity") or "info").lower(),
+        log_to_file=bool(raw.get("log_to_file", True)),
+        log_to_console=bool(raw.get("log_to_console", False)),
+        log_max_mb=max(1, _coerce_int(raw.get("log_max_mb"), 2)),
+        log_backups=max(0, _coerce_int(raw.get("log_backups"), 3)),
+        transcode=_build_transcode(raw, warnings),
+    )
+
+    raw_dirs = list(raw.get("media_dirs") or [])
+    if args is not None:
+        if getattr(args, "port", None):
+            cfg.port = args.port
+        if getattr(args, "host", None):
+            cfg.host = args.host
+        if getattr(args, "dir", None):
+            if raw_dirs:
+                warnings.append("--dir replaces the saved media folders for this run; "
+                                "they are unchanged on disk.")
+            raw_dirs = list(args.dir)
+
+    cfg.media_dirs = _resolve_media_dirs(raw_dirs, warnings)
     return cfg, warnings

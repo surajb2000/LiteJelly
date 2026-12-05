@@ -10,12 +10,9 @@ import threading
 from email.utils import formatdate
 from http import HTTPStatus
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import Any, Protocol
 
 from .ffmpeg import popen_quiet
-
-if TYPE_CHECKING:
-    from .web import Application
 
 log = logging.getLogger("litejelly.streaming")
 CHUNK_SIZE = 256 * 1024
@@ -23,10 +20,20 @@ CHUNK_SIZE = 256 * 1024
 STREAM_WRITE_TIMEOUT = 120.0
 
 
+class StreamApp(Protocol):
+    """Application surface needed by stream transport without coupling to web.py."""
+
+    config: Any
+    tools: Any
+
+    def track_stream(self, process: subprocess.Popen) -> bool: ...
+    def forget_stream(self, process: subprocess.Popen) -> None: ...
+
+
 class ResponseSink(Protocol):
     """The part of the HTTP handler a stream writes through."""
 
-    app: Application
+    app: StreamApp
     headers: object
     wfile: object
     connection: object

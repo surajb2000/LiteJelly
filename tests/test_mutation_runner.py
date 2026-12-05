@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from tools.mutation_runner import execute_suite, replacement, run_mutations, verdict
+from tools.mutation_runner import execute_suite, load_manifest, replacement, run_mutations, verdict
 
 
 class VerdictTests(unittest.TestCase):
@@ -135,6 +135,11 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(returncode, 0, output)
         self.assertEqual(report["tests"], 2)
         self.assertEqual(verdict(report, 2, returncode), "SURVIVED")
+
+    def test_manifest_tolerates_utf8_bom_from_powershell(self):
+        loaded = load_manifest('\ufeff{"name": "probe", "file": "litejelly/sample.py", "from": "1", "to": "2"}')
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded[0]["name"], "probe")
 
 
 if __name__ == "__main__":

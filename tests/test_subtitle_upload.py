@@ -240,19 +240,19 @@ class RouteTests(unittest.TestCase):
 
 class MenuTests(unittest.TestCase):
     def setUp(self):
-        self.code = (STATIC / "app.js").read_text(encoding="utf-8")
+        self.code = (STATIC / "subtitles.js").read_text(encoding="utf-8")
 
     def test_adding_is_offered_when_there_are_no_tracks(self):
         # A file with no subtitles at all is exactly when you need to add one,
         # and the menu used to return before it could offer anything.
         render = self.code[self.code.index("function renderSubtitleMenu"):
-                           self.code.index("function appendSubtitleSources")]
+                           self.code.index("function syncSubtitleButton")]
         self.assertIn("appendSubtitleSources(menu);", render)
         self.assertNotIn("return;", render.split("popup-empty")[1])
 
     def test_a_signed_out_viewer_is_told_what_to_do(self):
         upload = self.code[self.code.index("async function uploadSubtitle"):]
-        upload = upload[:upload.index("function adoptSubtitleTracks")]
+        upload = upload[:upload.index("function pickSubtitleFile")]
         self.assertIn("401", upload)
         self.assertIn("403", upload)
         self.assertIn("admin page", upload)
@@ -261,7 +261,7 @@ class MenuTests(unittest.TestCase):
         # Adding a sidecar renumbers every ext: id, so patching the list in
         # place would leave the ids pointing at the wrong files.
         adopt = self.code[self.code.index("function adoptSubtitleTracks"):]
-        adopt = adopt[:adopt.index("async function selectSubtitle")]
+        adopt = adopt[:adopt.index("async function uploadSubtitle")]
         self.assertIn("clearSubtitleTracks()", adopt)
         self.assertIn("attachSubtitleTracks()", adopt)
 

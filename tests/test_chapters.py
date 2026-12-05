@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from litejelly import web
+from litejelly import playback
 from litejelly.chapters import Chapter, parse_chapters, read_chapters, skippable
 
 logging.getLogger("litejelly.chapters").setLevel(logging.CRITICAL)
@@ -180,12 +180,6 @@ class _FakeVideo:
         self.episode = episode
 
 
-class _FakeApp:
-    def __init__(self, metadata, enricher):
-        self.metadata = metadata
-        self.enricher = enricher
-
-
 class SkipSourceTests(unittest.TestCase):
     """Which provider answers, and whether the client is told to ask again."""
 
@@ -193,7 +187,7 @@ class SkipSourceTests(unittest.TestCase):
         self.enricher = _FakeEnricher()
 
     def _cached(self, metadata, video, duration=1800.0):
-        return web._cached_skip(_FakeApp(metadata, self.enricher), video, duration)
+        return playback.cached_skip(metadata, video, duration)
 
     def test_aniskip_answers_for_anime(self):
         segment = {"start": 10.0, "end": 90.0, "label": "Skip intro", "kind": "intro"}
@@ -243,25 +237,24 @@ class SkipSourceTests(unittest.TestCase):
 
     def test_enqueue_asks_both_sources_it_can(self):
         video = _FakeVideo(imdb_id="tt09", mal_id=123, season=2, episode=5)
-        web._enqueue_skip(_FakeApp(_FakeMetadata(), self.enricher), video, 1800.0)
+        playback.enqueue_skip(self.enricher, video, 1800.0)
         self.assertEqual(self.enricher.skips, [(123, 5)])
         self.assertEqual(self.enricher.intros, [("tt09", 2, 5)])
 
     def test_enqueue_skips_what_it_cannot_identify(self):
-        web._enqueue_skip(_FakeApp(_FakeMetadata(), self.enricher), _FakeVideo(),
-                          1800.0)
+        playback.enqueue_skip(self.enricher, _FakeVideo(), 1800.0)
         self.assertEqual(self.enricher.skips, [])
         self.assertEqual(self.enricher.intros, [])
 
     def test_a_seasonless_episode_is_assumed_to_be_season_one(self):
         video = _FakeVideo(imdb_id="tt09", episode=7)
-        self.assertEqual(web._skip_episode(video), (1, 7))
+        self.assertEqual(playback.skip_episode(video), (1, 7))
 
     def test_a_film_has_no_season_or_episode(self):
-        self.assertEqual(web._skip_episode(_FakeVideo(imdb_id="tt09")), (None, None))
+        self.assertEqual(playback.skip_episode(_FakeVideo(imdb_id="tt09")), (None, None))
 
     def test_payload_shape(self):
-        self.assertEqual(web._skip_payload([], True),
+        self.assertEqual(playback.skip_payload([], True),
                          {"skip_segments": [], "skip_pending": True})
 
 

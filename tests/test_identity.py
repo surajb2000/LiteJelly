@@ -19,7 +19,7 @@ class IdentityTests(unittest.TestCase):
         """Prepare two roots with the same relative filename and isolated durable storage."""
         self.temporary = TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
         self.first, self.second = self.root / "first", self.root / "second"
         self.first.mkdir()
         self.second.mkdir()
