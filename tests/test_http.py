@@ -121,7 +121,7 @@ class LiveServerTests(unittest.TestCase):
         self.addCleanup(second.close)
         video_id = self.video_id(first)
         payload = bytes(range(256)) * 4
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             path = Path(directory) / "ranges.mp4"
             path.write_bytes(payload)
             with mock.patch.object(self.app, "resolve_video",
