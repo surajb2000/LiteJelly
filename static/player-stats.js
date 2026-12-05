@@ -5,8 +5,20 @@
   'use strict';
 
   const STORAGE_KEY = 'litejelly_stats';
-  const READY_STATES = ['HAVE_NOTHING', 'HAVE_METADATA', 'HAVE_CURRENT', 'HAVE_FUTURE', 'HAVE_ENOUGH'];
-  const NET_STATES = ['EMPTY', 'IDLE', 'LOADING', 'NO_SOURCE'];
+  const RECENT_WINDOW_MS = 8000;
+  const READY_LABELS = [
+    'No media',
+    'Metadata only',
+    'Low buffer',
+    'Buffering ahead',
+    'Ready (enough data)'
+  ];
+  const NET_LABELS = [
+    'Empty',
+    'Idle (buffered)',
+    'Downloading',
+    'No source'
+  ];
 
   function formatRate(bps) {
     if (!bps || bps <= 0) return '--';
@@ -20,6 +32,18 @@
     if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
     if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
     return Math.round(bytes / 1024) + ' KB';
+  }
+
+  function formatPreciseClock(seconds, formatTime) {
+    if (!isFinite(seconds) || seconds < 0) return '0:00.0';
+    const whole = Math.floor(seconds);
+    const tenths = Math.floor((seconds - whole) * 10);
+    return formatTime(whole) + '.' + tenths;
+  }
+
+  function formatOffsetMs(ms) {
+    const rounded = Math.round(ms || 0);
+    return (rounded > 0 ? '+' : '') + rounded + ' ms';
   }
 
   function readPlaybackQuality(video) {
@@ -39,8 +63,49 @@
     return { dropped: 0, total: 0 };
   }
 
+  function activeSubtitleDetails(video, state, nowSec) {
+    if (state.burnSubtitle) {
+      const burned = state.subtitleTracks.find(item => item.id === state.burnSubtitle);
+      return {
+        label: (burned ? burned.label : 'Embedded') + ' (burned in)',
+        cueCount: null,
+        activeCues: 0,
+        clockSec: nowSec
+      };
+    }
+    if (!state.activeSubtitle || state.activeSubtitle === 'off') {
+      return { label: 'Off', cueCount: null, activeCues: 0, clockSec: null };
+    }
+    const chosen = state.subtitleTracks.find(item => item.id === state.activeSubtitle);
+    const tracks = video && video.textTracks;
+    let cueCount = 0;
+    let activeCues = 0;
+    const subClock = Math.max(0, nowSec - (state.subtitleOffset || 0) / 1000);
+    if (tracks) {
+      for (let i = 0; i < tracks.length; i++) {
+        if (tracks[i].mode !== 'hidden') continue;
+        const cues = tracks[i].cues;
+        cueCount = cues ? cues.length : 0;
+        if (cues) {
+          for (let j = 0; j < cues.length; j++) {
+            if (cues[j].startTime <= subClock && cues[j].endTime > subClock) {
+              activeCues += 1;
+            }
+          }
+        }
+        break;
+      }
+    }
+    return {
+      label: chosen ? chosen.label : 'On',
+      cueCount: cueCount,
+      activeCues: activeCues,
+      clockSec: subClock
+    };
+  }
+
   function createPlayerStats(deps) {
-    const { el, state, transport, $, showToast } = deps;
+    const { el, state, transport, $, displayTime, displayDuration, formatTime, showToast } = deps;
     let enabled = false;
     let timer = null;
 
@@ -49,8 +114,14 @@
       planMs: null,
       startupMs: null,
       waitingCount: 0,
+      lastWaitingAt: 0,
       stalledCount: 0,
-      lastError: ''
+      lastStalledAt: 0,
+      lastError: '',
+      prevDropped: 0,
+      prevTotal: 0,
+      recentDroppedPct: 0,
+      recentFrames: 0
     };
 
     try {
@@ -105,8 +176,14 @@
       counters.planMs = null;
       counters.startupMs = null;
       counters.waitingCount = 0;
+      counters.lastWaitingAt = 0;
       counters.stalledCount = 0;
+      counters.lastStalledAt = 0;
       counters.lastError = '';
+      counters.prevDropped = 0;
+      counters.prevTotal = 0;
+      counters.recentDroppedPct = 0;
+      counters.recentFrames = 0;
       if (enabled && state.view === 'PLAYER') render();
     }
 
@@ -123,6 +200,7 @@
     function markWaiting() {
       if (counters.startupMs !== null && !el.video.seeking) {
         counters.waitingCount += 1;
+        counters.lastWaitingAt = Date.now();
       }
       if (enabled && state.view === 'PLAYER') render();
     }
@@ -130,6 +208,7 @@
     function markStalled() {
       if (!el.video.paused && !el.video.seeking) {
         counters.stalledCount += 1;
+        counters.lastStalledAt = Date.now();
       }
       if (enabled && state.view === 'PLAYER') render();
     }
@@ -139,12 +218,30 @@
       if (enabled && state.view === 'PLAYER') render();
     }
 
+    function sampleRecentDrops(quality) {
+      const deltaTotal = quality.total - counters.prevTotal;
+      const deltaDropped = quality.dropped - counters.prevDropped;
+      if (deltaTotal >= 30) {
+        counters.recentFrames = deltaTotal;
+        counters.recentDroppedPct = Math.max(0, (deltaDropped / deltaTotal) * 100);
+        counters.prevTotal = quality.total;
+        counters.prevDropped = quality.dropped;
+      } else if (deltaTotal < 0) {
+        counters.prevTotal = quality.total;
+        counters.prevDropped = quality.dropped;
+        counters.recentFrames = 0;
+        counters.recentDroppedPct = 0;
+      }
+    }
+
     function diagnose(info) {
+      const video = el.video;
       const plan = info.plan || {};
       const net = info.net;
+      const now = Date.now();
       const transcoding = plan.video_action === 'encode' || plan.audio_action === 'encode';
 
-      if (counters.lastError || (el.video && el.video.error)) {
+      if (counters.lastError || (video && video.error)) {
         return {
           level: 'bad',
           label: 'Playback error',
@@ -152,58 +249,84 @@
         };
       }
 
-      if (info.quality.total >= 60 && info.droppedPct >= 3) {
+      if (video && video.paused) {
+        if (video.seeking || counters.startupMs === null) {
+          return {
+            level: 'warn',
+            label: video.seeking ? 'Seeking…' : 'Starting…',
+            hint: 'Waiting for the player to reach the requested position.'
+          };
+        }
         return {
-          level: 'warn',
-          label: 'Bottleneck: Browser / Decoder',
-          hint: info.droppedPct.toFixed(1) + '% dropped frames while buffered — try lower Quality or a lighter codec.'
+          level: 'ok',
+          label: 'Paused',
+          hint: net.bufferAhead.toFixed(1) + 's buffered ahead.'
         };
       }
 
-      if (info.net.bufferAhead >= 4 && !el.video.paused && el.video.readyState <= 2 && counters.waitingCount > 0) {
+      if (counters.recentFrames >= 30 && counters.recentDroppedPct >= 3) {
         return {
           level: 'warn',
           label: 'Bottleneck: Browser / Decoder',
-          hint: 'Buffer has ' + info.net.bufferAhead.toFixed(1) + 's queued, so the browser decoder is falling behind.'
+          hint: counters.recentDroppedPct.toFixed(1) + '% recent dropped frames — try lower Quality.'
+        };
+      }
+
+      const recentWait = counters.lastWaitingAt && (now - counters.lastWaitingAt < RECENT_WINDOW_MS);
+      const recentStall = counters.lastStalledAt && (now - counters.lastStalledAt < RECENT_WINDOW_MS);
+      const recentReconnect = net.lastReconnectAt && (now - net.lastReconnectAt < RECENT_WINDOW_MS);
+      const lowReady = video && video.readyState < 3;
+      const activelyStruggling = !!(lowReady || recentWait || recentStall);
+
+      if (counters.startupMs === null && lowReady) {
+        return {
+          level: 'warn',
+          label: 'Starting…',
+          hint: transcoding ? 'Waiting for the server to start transcoding.' : 'Loading initial stream data.'
+        };
+      }
+
+      if (!activelyStruggling) {
+        return {
+          level: 'ok',
+          label: 'Healthy',
+          hint: 'Playing smoothly (' + net.bufferAhead.toFixed(1) + 's buffered ahead).'
+        };
+      }
+
+      if (net.bufferAhead >= 4 && lowReady) {
+        return {
+          level: 'warn',
+          label: 'Bottleneck: Browser / Decoder',
+          hint: 'Buffer has ' + net.bufferAhead.toFixed(1) + 's ready, so the browser decoder is falling behind.'
         };
       }
 
       if (transcoding && (
         (net.streamTtfbMs !== null && net.streamTtfbMs > 1800) ||
-        (counters.planMs !== null && counters.planMs > 1500) ||
-        (net.bufferAhead < 1.5 && !el.video.paused && counters.startupMs !== null &&
-         (counters.planMs === null || counters.planMs < 150))
+        (net.bufferAhead < 1.5 && (counters.planMs === null || counters.planMs < 250))
       )) {
         return {
           level: 'warn',
           label: 'Bottleneck: Server / FFmpeg',
-          hint: 'Server transcoding is struggling to keep ahead — lower Quality, disable Dialogue boost, or avoid burn-in subtitles.'
+          hint: 'Server transcode is slower than realtime — try lower Quality or disable burn-in subtitles.'
         };
       }
 
-      if ((net.reconnects >= 1 || net.stallChecks >= 1 ||
-           (counters.planMs !== null && counters.planMs >= 300) ||
-           (!el.video.paused && net.bufferAhead < 1.5 && counters.waitingCount >= 1))) {
+      if (recentReconnect || net.bufferAhead < 1.5 ||
+          (counters.planMs !== null && counters.planMs >= 400)) {
         return {
           level: 'warn',
           label: 'Bottleneck: Network / Connection',
-          hint: 'Stream data is arriving slowly or dropping (' +
-            (net.throughputBps ? formatRate(net.throughputBps) : 'low buffer') + ').'
-        };
-      }
-
-      if (counters.startupMs === null || (!el.video.paused && el.video.readyState < 3)) {
-        return {
-          level: 'warn',
-          label: 'Buffering…',
-          hint: transcoding ? 'Waiting for server transcode chunks.' : 'Waiting for initial stream bytes.'
+          hint: 'Stream data is arriving slowly or reconnecting (' +
+            (net.throughputBps ? formatRate(net.throughputBps) : net.bufferAhead.toFixed(1) + 's buf') + ').'
         };
       }
 
       return {
-        level: 'ok',
-        label: 'Healthy',
-        hint: 'Smooth playback (' + net.bufferAhead.toFixed(1) + 's buffered ahead).'
+        level: 'warn',
+        label: 'Buffering…',
+        hint: 'Filling playback buffer (' + net.bufferAhead.toFixed(1) + 's ready).'
       };
     }
 
@@ -222,13 +345,13 @@
       const plan = state.playback || {};
       const net = transport ? transport.getDiagnostics() : {
         bytes: 0, throughputBps: 0, streamTtfbMs: null,
-        reconnects: 0, stallChecks: 0, queueDepth: 0,
-        bufferAhead: 0, lastDataAgeMs: null, lastFallback: ''
+        reconnects: 0, lastReconnectAt: 0, stallChecks: 0, lastStallCheckAt: 0,
+        queueDepth: 0, bufferAhead: 0, bufferedRange: null, lastDataAgeMs: null, lastFallback: ''
       };
       const quality = readPlaybackQuality(video);
-      const droppedPct = quality.total > 0 ? (quality.dropped / quality.total) * 100 : 0;
+      sampleRecentDrops(quality);
 
-      const verdict = diagnose({ plan: plan, net: net, quality: quality, droppedPct: droppedPct });
+      const verdict = diagnose({ plan: plan, net: net });
       el.statsVerdict.textContent = verdict.label;
       el.statsVerdict.className = 'stats-verdict is-' + verdict.level;
       el.statsHint.textContent = verdict.hint;
@@ -236,29 +359,65 @@
       const grid = el.statsGrid;
       grid.replaceChildren();
 
-      const delivery = state.transport === 'mse' ? 'MSE buffered'
-        : state.transport === 'classic' ? 'Classic pipe' : 'Direct file';
-      addRow(grid, 'Transport', delivery + (net.lastFallback ? ' (fallback)' : ''));
+      const nowSec = displayTime();
+      const totalSec = displayDuration();
+      let posText = formatPreciseClock(nowSec, formatTime) + ' / ' + formatTime(totalSec);
+      if (state.offset > 0 && !plan.native_seek) {
+        posText += ' (pipe @ ' + formatTime(state.offset) + ')';
+      }
+      if (state.pendingSeek !== null) {
+        posText += ' -> seeking ' + formatTime(state.pendingSeek);
+      } else if (state.restartAt !== null) {
+        posText += ' (restarting @ ' + formatTime(state.restartAt) + ')';
+      }
+      addRow(grid, 'Position', posText);
 
       const vAct = plan.video_action === 'copy' ? 'copy' : 'encode';
-      const aAct = plan.audio_action === 'copy' ? 'copy' : (plan.audio_codec ? 'encode' : 'none');
-      addRow(grid, 'Pipeline', 'Video ' + vAct + ' · Audio ' + aAct);
-
-      const res = video && video.videoWidth
+      const vRes = video && video.videoWidth
         ? video.videoWidth + '×' + video.videoHeight
         : (plan.output_width ? plan.output_width + '×' + plan.output_height : '--');
-      addRow(grid, 'Resolution', res + ' (' + (state.quality || 'auto') + ')');
+      const range = net.bufferedRange;
+      const bufText = range
+        ? 'buf ' + formatTime(range.start + (plan.native_seek ? 0 : state.offset)) + '–' +
+          formatTime(range.end + (plan.native_seek ? 0 : state.offset)) +
+          ' (+' + net.bufferAhead.toFixed(1) + 's)'
+        : '0.0s buffered';
+      addRow(grid, 'Video', vRes + ' · ' + vAct + ' · seek ' +
+        formatPreciseClock(nowSec, formatTime) + ' · ' + bufText);
 
-      const latencyBits = [];
-      if (counters.planMs !== null) latencyBits.push('API ' + counters.planMs + ' ms');
-      if (net.streamTtfbMs !== null) latencyBits.push('TTFB ' + net.streamTtfbMs + ' ms');
-      if (counters.startupMs !== null) latencyBits.push('Start ' + counters.startupMs + ' ms');
-      addRow(grid, 'Latency', latencyBits.length ? latencyBits.join(' · ') : '--');
+      const aCodec = plan.audio_codec || 'none';
+      const aAct = plan.audio_action === 'copy' ? 'copy' : (plan.audio_codec ? 'encode' : 'none');
+      let audioText = aCodec + ' (' + aAct + ') · seek ' + formatPreciseClock(nowSec, formatTime) +
+        ' (' + formatOffsetMs(state.appliedAudioOffset) + ')';
+      if (state.audioOffset !== state.appliedAudioOffset) {
+        audioText += ' [pending ' + formatOffsetMs(state.audioOffset) + ']';
+      }
+      addRow(grid, 'Audio', audioText);
 
-      const netBits = [net.bufferAhead.toFixed(1) + 's buf'];
-      if (net.throughputBps) netBits.push(formatRate(net.throughputBps));
-      if (net.bytes) netBits.push(formatBytes(net.bytes));
-      addRow(grid, 'Stream', netBits.join(' · '));
+      const subInfo = activeSubtitleDetails(video, state, nowSec);
+      let subText = subInfo.label;
+      if (subInfo.clockSec !== null) {
+        subText += ' · seek ' + formatPreciseClock(subInfo.clockSec, formatTime);
+        if (!state.burnSubtitle) {
+          subText += ' (' + formatOffsetMs(state.subtitleOffset);
+          if (subInfo.cueCount !== null) subText += ', ' + subInfo.cueCount + ' cues';
+          subText += ')';
+        }
+      }
+      addRow(grid, 'Subtitles', subText);
+
+      const delivery = state.transport === 'mse' ? 'MSE buffered'
+        : state.transport === 'classic' ? 'Classic pipe' : 'Direct file';
+      const streamBits = [delivery + (net.lastFallback ? ' (fallback)' : '')];
+      if (net.throughputBps) streamBits.push(formatRate(net.throughputBps));
+      if (net.bytes) streamBits.push(formatBytes(net.bytes));
+      addRow(grid, 'Stream', streamBits.join(' · '));
+
+      const timingBits = [];
+      if (counters.planMs !== null) timingBits.push('Plan request ' + counters.planMs + ' ms');
+      if (net.streamTtfbMs !== null) timingBits.push('First chunk ' + net.streamTtfbMs + ' ms');
+      if (counters.startupMs !== null) timingBits.push('Start ' + counters.startupMs + ' ms');
+      addRow(grid, 'Response', timingBits.length ? timingBits.join(' · ') : '--');
 
       const conn = navigator && navigator.connection;
       if (conn && (conn.effectiveType || conn.downlink)) {
@@ -269,16 +428,15 @@
         addRow(grid, 'Link', parts.join(' · '));
       }
 
-      addRow(grid, 'Frames', quality.total
-        ? quality.dropped + '/' + quality.total + ' dropped (' + droppedPct.toFixed(1) + '%)'
-        : '--');
+      const rState = READY_LABELS[video.readyState] || String(video.readyState);
+      const nState = NET_LABELS[video.networkState] || String(video.networkState);
+      addRow(grid, 'Player', rState + ' · ' + nState);
 
-      const rState = READY_STATES[video.readyState] || String(video.readyState);
-      const nState = NET_STATES[video.networkState] || String(video.networkState);
-      addRow(grid, 'Element', rState + ' · ' + nState);
-
-      addRow(grid, 'Stalls', counters.waitingCount + ' wait · ' +
-        counters.stalledCount + ' stall · ' + net.reconnects + ' reconn');
+      const droppedTotal = quality.total
+        ? quality.dropped + '/' + quality.total + ' dropped'
+        : '0 dropped';
+      addRow(grid, 'Stability', droppedTotal + ' · ' + counters.waitingCount + ' rebuffers · ' +
+        net.reconnects + ' reconnects');
     }
 
     return {

@@ -3075,7 +3075,7 @@ body.no-hero #topbar {
   position: absolute;
   top: 72px;
   left: 24px;
-  width: 340px;
+  width: 390px;
   max-width: calc(100vw - 48px);
   padding: 12px 14px;
   border-radius: 10px;
@@ -3134,9 +3134,9 @@ body.no-hero #topbar {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: 88px 1fr;
-  row-gap: 3px;
-  column-gap: 8px;
+  grid-template-columns: 76px 1fr;
+  row-gap: 4px;
+  column-gap: 10px;
   margin: 0;
   font-variant-numeric: tabular-nums;
 }

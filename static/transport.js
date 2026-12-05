@@ -39,8 +39,9 @@
     const reconnect = { last: 0, quick: 0 };
     const metrics = {
       bytes: 0, throughputBps: 0, streamTtfbMs: null,
-      reconnects: 0, stallChecks: 0, lastFallback: '',
-      sampleAt: 0, sampleBytes: 0
+      reconnects: 0, lastReconnectAt: 0,
+      stallChecks: 0, lastStallCheckAt: 0,
+      lastFallback: '', sampleAt: 0, sampleBytes: 0
     };
 
     function resetMetrics() {
@@ -48,7 +49,9 @@
       metrics.throughputBps = 0;
       metrics.streamTtfbMs = null;
       metrics.reconnects = 0;
+      metrics.lastReconnectAt = 0;
       metrics.stallChecks = 0;
+      metrics.lastStallCheckAt = 0;
       metrics.lastFallback = '';
       metrics.sampleAt = 0;
       metrics.sampleBytes = 0;
@@ -187,6 +190,7 @@
         }
         if (end > 0 && streamMayReconnect()) {
           metrics.reconnects++;
+          metrics.lastReconnectAt = Date.now();
           deps.resolveLanding(mse.plan, end, false).then(point => {
             if (serial === mse.serial && active()) pump(point, end);
           });
@@ -327,6 +331,7 @@
       if (bufferedAhead() > 0.5) return;
       if (Date.now() - mse.lastData < STALL_WATCH_MS) { watchStall(); return; }
       metrics.stallChecks++;
+      metrics.lastStallCheckAt = Date.now();
       const target = deps.displayTime();
       const operation = session.next('source');
       if (initial) resetMetrics();
@@ -432,6 +437,7 @@
       if (state.transport === 'classic' && idleState) {
         if (streamMayReconnect()) {
           metrics.reconnects++;
+          metrics.lastReconnectAt = Date.now();
           deps.showBuffering(true);
           loadClassic(deps.displayTime(), false, session.next('source'));
         } else {
@@ -453,9 +459,12 @@
         throughputBps: metrics.throughputBps,
         streamTtfbMs: metrics.streamTtfbMs,
         reconnects: metrics.reconnects,
+        lastReconnectAt: metrics.lastReconnectAt,
         stallChecks: metrics.stallChecks,
+        lastStallCheckAt: metrics.lastStallCheckAt,
         queueDepth: mse.queue.length,
         bufferAhead: Math.max(0, bufferedAhead()),
+        bufferedRange: bufferedRangeAt(video.currentTime),
         lastDataAgeMs: mse.lastData ? Math.max(0, Date.now() - mse.lastData) : null,
         lastFallback: metrics.lastFallback
       };

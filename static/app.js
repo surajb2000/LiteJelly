@@ -2574,6 +2574,9 @@
       state: state,
       transport: transport,
       $: $,
+      displayTime: displayTime,
+      displayDuration: displayDuration,
+      formatTime: formatTime,
       showToast: showToast
     });
     menus = window.LiteJelly.createMenuController({
