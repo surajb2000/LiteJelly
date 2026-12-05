@@ -151,6 +151,7 @@
     season: 'all',
     libraryScrollY: 0,
     heroVideoId: '',
+    canPopPlayer: false,
     columns: 4,
     ffmpegAvailable: false,
     playback: null,
@@ -283,6 +284,88 @@
     toast._timer = setTimeout(() => toast.classList.add('hidden'), duration || 2200);
   }
 
+  // --- URL routing -----------------------------------------------------
+  let pendingRoute = null;
+
+  function parseQueryParams(search) {
+    const out = {};
+    const raw = (search || '').replace(/^\?/, '');
+    if (!raw) return out;
+    raw.split('&').forEach(pair => {
+      if (!pair) return;
+      const eq = pair.indexOf('=');
+      const k = eq === -1 ? pair : pair.slice(0, eq);
+      const v = eq === -1 ? '' : pair.slice(eq + 1);
+      try {
+        const key = decodeURIComponent(k.replace(/\+/g, ' '));
+        const val = decodeURIComponent(v.replace(/\+/g, ' '));
+        if (key) out[key] = val;
+      } catch (err) { /* ignore malformed escape sequences */ }
+    });
+    return out;
+  }
+
+  function parseRoute(search) {
+    const params = parseQueryParams(search === undefined ? window.location.search : search);
+    const categories = { all: 1, shows: 1, anime: 1, movies: 1 };
+    const filters = { all: 1, unwatched: 1, started: 1, watched: 1 };
+    const sorts = { recent: 1, name: 1, size: 1, folder: 1 };
+    return {
+      category: categories[params.category] ? params.category : 'all',
+      watch: filters[params.filter] ? params.filter : 'all',
+      genre: params.genre || 'all',
+      sort: sorts[params.sort] ? params.sort : 'recent',
+      query: params.q || '',
+      series: params.series || '',
+      season: params.season || 'all',
+      watchId: params.watch || ''
+    };
+  }
+
+  function currentRouteUrl() {
+    const parts = [];
+    function add(k, v) {
+      parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
+    }
+    if (state.category && state.category !== 'all') add('category', state.category);
+    if (state.watch && state.watch !== 'all') add('filter', state.watch);
+    if (state.genre && state.genre !== 'all') add('genre', state.genre);
+    if (state.sort && state.sort !== 'recent') add('sort', state.sort);
+    if (state.query) add('q', state.query);
+    if (state.seriesId) {
+      add('series', state.seriesId);
+      if (state.season && state.season !== 'all') add('season', state.season);
+    }
+    if (state.view === 'PLAYER' && playerSession.videoId) {
+      add('watch', playerSession.videoId);
+    }
+    return window.location.pathname + (parts.length ? '?' + parts.join('&') : '');
+  }
+
+  function syncUrl(mode, historyState) {
+    if (!window.history || !history.replaceState) return;
+    const target = currentRouteUrl();
+    const current = window.location.pathname + window.location.search;
+    const payload = historyState === undefined ? null : historyState;
+    if (mode === 'push' && history.pushState) {
+      if (target !== current) history.pushState(payload, '', target);
+      else history.replaceState(payload, '', target);
+    } else {
+      history.replaceState(payload, '', target);
+    }
+  }
+
+  function applyBrowseRoute(route) {
+    state.category = route.category;
+    state.watch = route.watch;
+    state.genre = route.genre;
+    state.sort = route.sort;
+    state.query = route.query;
+    if (el.searchInput) el.searchInput.value = state.query;
+    if (el.sortSelect) el.sortSelect.value = state.sort;
+    syncChipGroup(el.watchChips, 'watch');
+  }
+
   // --- Fullscreen ------------------------------------------------------
   function fullscreenElement() {
     return document.fullscreenElement || document.webkitFullscreenElement ||
@@ -396,7 +479,7 @@
     }
     renderViewerButton();
     closeViewerPicker();
-    closeSeries(true);
+    if (closeSeries(true)) syncUrl('replace');
     loadLibrary();
   }
 
@@ -484,9 +567,22 @@
       state.continueWatching = Array.isArray(data.continue_watching)
         ? data.continue_watching : [];
       state.ffmpegAvailable = !!data.ffmpeg_available;
+      const route = !silent ? pendingRoute : null;
+      if (route) {
+        pendingRoute = null;
+        applyBrowseRoute(route);
+      }
       renderCategoryChips();
       renderGenreFilter();
-      applyFilters();
+      if (!(route && route.series && openSeries(route.series, true, route.season))) {
+        applyFilters();
+      }
+      if (route) {
+        if (route.watchId) openVideo(route.watchId, { skipHistory: true });
+        syncUrl('replace', state.view === 'PLAYER'
+          ? { view: 'PLAYER', videoId: playerSession.videoId }
+          : (state.seriesId ? { view: 'SERIES', seriesId: state.seriesId } : null));
+      }
     } catch (err) {
       // Deleted in Settings while this screen was open: ask again.
       if (state.viewer && err.message === 'Unknown profile') {
@@ -529,8 +625,8 @@
     if (libraryView) libraryView.selectCategory(key);
   }
 
-  function openSeries(seriesId, skipHistory) {
-    if (libraryView) libraryView.openSeries(seriesId, skipHistory);
+  function openSeries(seriesId, skipHistory, season) {
+    return libraryView ? libraryView.openSeries(seriesId, skipHistory, season) : false;
   }
 
   function closeSeries(skipHistory) {
@@ -629,7 +725,7 @@
     return query;
   }
 
-  async function openVideo(videoId) {
+  async function openVideo(videoId, options) {
     const video = state.videos.find(item => item.id === videoId);
     if (!video) return;
 
@@ -644,7 +740,7 @@
     cancelUpNext();
     el.osdTitle.textContent = video.name;
     el.osdBadge.textContent = 'Loading...';
-    showPlayerView();
+    showPlayerView(videoId, options);
     el.buffering.classList.remove('hidden');
     showOSD(true);
 
@@ -1064,13 +1160,18 @@
     }
   }
 
-  function showPlayerView() {
+  function showPlayerView(videoId, options) {
+    const alreadyPlayer = state.view === 'PLAYER';
+    const skipHistory = options && options.skipHistory;
     state.view = 'PLAYER';
     el.library.classList.add('hidden');
     el.player.classList.remove('hidden');
     document.body.classList.add('playing');
-    if (!history.state || history.state.view !== 'PLAYER') {
-      history.pushState({ view: 'PLAYER' }, '');
+    if (!skipHistory && !alreadyPlayer && (!history.state || history.state.view !== 'PLAYER')) {
+      state.canPopPlayer = true;
+      syncUrl('push', { view: 'PLAYER', videoId: videoId });
+    } else {
+      syncUrl('replace', { view: 'PLAYER', videoId: videoId });
     }
   }
 
@@ -1112,8 +1213,12 @@
     // The resume rail is built server-side, so refresh it rather than guessing.
     loadLibrary({ silent: true });
 
-    if (!skipHistory && history.state && history.state.view === 'PLAYER') {
+    const canPop = state.canPopPlayer;
+    state.canPopPlayer = false;
+    if (!skipHistory && canPop && history.state && history.state.view === 'PLAYER') {
       history.back();
+    } else if (!skipHistory) {
+      syncUrl('replace', state.seriesId ? { view: 'SERIES', seriesId: state.seriesId } : null);
     }
   }
 
@@ -2074,19 +2179,24 @@
     cardTemplate = $('#card-template');
   }
 
+  function syncChipGroup(group, key) {
+    if (!group) return;
+    $$('.chip', group).forEach(chip => {
+      const on = chip.dataset[key] === state[key];
+      chip.classList.toggle('active', on);
+      chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
   function bindChipGroup(group, key) {
     if (!group) return;
     $$('.chip', group).forEach(chip => {
       chip.addEventListener('click', () => {
-        $$('.chip', group).forEach(other => {
-          other.classList.remove('active');
-          other.setAttribute('aria-pressed', 'false');
-        });
-        chip.classList.add('active');
-        chip.setAttribute('aria-pressed', 'true');
         state[key] = chip.dataset[key];
+        syncChipGroup(group, key);
         if (key === 'category' && state.seriesId) closeSeries(true);
         applyFilters();
+        syncUrl('replace');
       });
     });
   }
@@ -2112,17 +2222,20 @@
       // A search spans the whole library, not the series being browsed.
       if (state.query && state.seriesId) closeSeries(true);
       applyFilters();
+      syncUrl('replace');
     }, 180));
 
     el.sortSelect.addEventListener('change', event => {
       state.sort = event.target.value;
       applyFilters();
+      syncUrl('replace');
     });
 
     bindChipGroup(el.watchChips, 'watch');
     el.genreSelect.addEventListener('change', event => {
       state.genre = event.target.value;
       applyFilters();
+      syncUrl('replace');
     });
     $$('.nav-link', el.mainNav).forEach(link => {
       link.addEventListener('click', () => selectCategory(link.dataset.category));
@@ -2399,7 +2512,8 @@
       formatDate: formatDate,
       formatTime: formatTime,
       showToast: showToast,
-      openVideo: openVideo
+      openVideo: openVideo,
+      syncUrl: syncUrl
     });
     subtitles = window.LiteJelly.createSubtitles({
       state: state,
@@ -2457,6 +2571,7 @@
   }
 
   function init() {
+    pendingRoute = parseRoute();
     applyProfile(storedProfile() || detectProfile(), false);
     watchInputModality();
     cacheElements();
@@ -2498,13 +2613,21 @@
     document.addEventListener('wheel', onRailWheel, { passive: false });
 
     window.addEventListener('popstate', event => {
-      if (state.view === 'PLAYER') {
+      const next = event.state;
+      if (state.view === 'PLAYER' && (!next || next.view !== 'PLAYER')) {
         exitPlayer(true);
+      }
+      if (next && next.view === 'PLAYER' && next.videoId) {
+        if (state.view !== 'PLAYER' || playerSession.videoId !== next.videoId) {
+          openVideo(next.videoId, { skipHistory: true });
+        }
         return;
       }
-      const next = event.state;
       if (next && next.view === 'SERIES' && next.seriesId) {
-        if (state.seriesId !== next.seriesId) openSeries(next.seriesId, true);
+        const route = parseRoute();
+        if (state.seriesId !== next.seriesId || state.season !== route.season) {
+          openSeries(next.seriesId, true, route.season);
+        }
       } else if (state.seriesId) {
         closeSeries(true);
         const y = state.libraryScrollY || 0;

@@ -145,7 +145,7 @@
     const {
       state, el, cardTemplate, $, $$, api, minResume,
       getJSON, postJSON, withViewer, viewerPayload,
-      formatDate, formatTime, showToast, openVideo
+      formatDate, formatTime, showToast, openVideo, syncUrl
     } = deps;
 
     let thumbObserver = null;
@@ -585,6 +585,7 @@
       el.searchInput.value = '';
       syncNav();
       applyFilters();
+      if (syncUrl) syncUrl('replace');
       window.scrollTo(0, 0);
       focusFirstCard();
     }
@@ -603,24 +604,24 @@
 
     // --- Series view ---------------------------------------------------
 
-    function openSeries(seriesId, skipHistory) {
+    function openSeries(seriesId, skipHistory, season) {
       const group = seriesById(seriesId);
-      if (!group) return;
+      if (!group) return false;
       if (!state.seriesId) {
         state.libraryScrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
       }
       const entering = state.seriesId !== seriesId;
       state.seriesId = seriesId;
-      state.season = 'all';
+      state.season = season || 'all';
       state.seriesData = null;
-      if (entering && !skipHistory && window.history && history.pushState &&
-          (!history.state || history.state.view !== 'SERIES' || history.state.seriesId !== seriesId)) {
-        history.pushState({ view: 'SERIES', seriesId: seriesId }, '');
+      if (!skipHistory && syncUrl) {
+        syncUrl(entering ? 'push' : 'replace', { view: 'SERIES', seriesId: seriesId });
       }
       renderSeriesHeader(group);
       applyFilters();
       loadSeries(seriesId);
       window.scrollTo(0, 0);
+      return true;
     }
 
     function closeSeries(skipHistory) {
@@ -634,6 +635,8 @@
         if (window.history && history.back &&
             history.state && history.state.view === 'SERIES') {
           history.back();
+        } else if (syncUrl) {
+          syncUrl('replace');
         }
         const y = state.libraryScrollY || 0;
         requestAnimationFrame(() => window.scrollTo(0, y));
@@ -947,6 +950,7 @@
           other.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
         renderEpisodes();
+        if (syncUrl) syncUrl('replace', { view: 'SERIES', seriesId: state.seriesId });
       });
       return chip;
     }
