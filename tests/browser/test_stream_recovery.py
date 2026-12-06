@@ -156,6 +156,67 @@ class StreamRecoveryTests(unittest.TestCase):
         self.assertGreaterEqual(reached, CLIP_SECONDS - 12, "playback never reached the end of the clip")
         self.assertGreaterEqual(len(streams), 3, "the server never cut the stream, so nothing was tested")
 
+    def test_stats_show_measured_fmp4_and_paused_stream_does_not_churn(self):
+        context = self.browser.new_context(viewport={"width": 960, "height": 600}, bypass_csp=True)
+        self.addCleanup(context.close)
+        context.add_init_script("localStorage.setItem('litejelly_audio_level', 'boost');")
+        page = context.new_page()
+        page.set_default_timeout(30000)
+        streams = []
+        errors = []
+        page.on("request", lambda r: streams.append(r.url) if "/media/transcode" in r.url else None)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+
+        def shrink_thresholds(route):
+            source = route.fetch().text()
+            for before, after in THRESHOLDS:
+                source = source.replace(before, after)
+            route.fulfill(body=source, content_type="application/javascript")
+
+        page.route("**/static/transport.js", shrink_thresholds)
+        with mock.patch("litejelly.streaming.STREAM_WRITE_TIMEOUT", 1.0):
+            video_id = self.app.library.videos[0].id
+            page.goto(f"http://127.0.0.1:{self.port}/?watch={video_id}")
+            page.wait_for_function("document.querySelector('#video-player').currentTime >= 1.5")
+
+            # Wait until MSE buffer is comfortably above MSE_AHEAD_RESUME before pausing.
+            page.wait_for_function("""() => {
+              const v = document.querySelector('#video-player');
+              return v.buffered.length > 0 && (v.buffered.end(0) - v.currentTime) > 10;
+            }""")
+            page.evaluate("document.querySelector('#video-player').pause()")
+            count_at_pause = len(streams)
+            page.wait_for_timeout(2500)
+            count_after_idle = len(streams)
+
+            page.locator("#btn-options").click()
+            page.locator("#btn-stats").click()
+            page.wait_for_function(
+                "() => !document.querySelector('#player-stats').classList.contains('hidden')")
+            stats_rows = page.evaluate("""() => {
+              const out = {};
+              const dts = document.querySelectorAll('#stats-grid dt');
+              const dds = document.querySelectorAll('#stats-grid dd');
+              for (let i = 0; i < dts.length; i++) out[dts[i].textContent] = dds[i].textContent;
+              return out;
+            }""")
+
+            page.evaluate("document.querySelector('#video-player').play()")
+            page.wait_for_function("document.querySelector('#video-player').currentTime >= 3.0")
+
+        self.assertEqual(errors, [])
+        self.assertEqual(count_after_idle, count_at_pause,
+                         "paused MSE with > MSE_AHEAD_RESUME buffered should not churn reconnects")
+        self.assertIn("Video", stats_rows)
+        self.assertIn("fMP4 v0", stats_rows["Video"])
+        self.assertNotIn("seek ", stats_rows["Video"])
+        self.assertIn("Audio", stats_rows)
+        self.assertIn("fMP4 a0", stats_rows["Audio"])
+        self.assertNotIn("seek ", stats_rows["Audio"])
+        self.assertIn("Sync", stats_rows)
+        self.assertIn("fMP4 V−A", stats_rows["Sync"])
+        self.assertIn("MSE offset", stats_rows["Sync"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -70,26 +70,47 @@
         label: (burned ? burned.label : 'Embedded') + ' (burned in)',
         cueCount: null,
         activeCues: 0,
-        clockSec: nowSec
+        domActiveCues: 0,
+        clockSec: nowSec,
+        currentCue: null,
+        nextCueStart: null
       };
     }
     if (!state.activeSubtitle || state.activeSubtitle === 'off') {
-      return { label: 'Off', cueCount: null, activeCues: 0, clockSec: null };
+      return {
+        label: 'Off',
+        cueCount: null,
+        activeCues: 0,
+        domActiveCues: 0,
+        clockSec: null,
+        currentCue: null,
+        nextCueStart: null
+      };
     }
     const chosen = state.subtitleTracks.find(item => item.id === state.activeSubtitle);
     const tracks = video && video.textTracks;
     let cueCount = 0;
     let activeCues = 0;
+    let domActiveCues = 0;
+    let currentCue = null;
+    let nextCueStart = null;
     const subClock = Math.max(0, nowSec - (state.subtitleOffset || 0) / 1000);
     if (tracks) {
       for (let i = 0; i < tracks.length; i++) {
         if (tracks[i].mode !== 'hidden') continue;
         const cues = tracks[i].cues;
+        const domActive = tracks[i].activeCues;
+        domActiveCues = domActive ? domActive.length : 0;
         cueCount = cues ? cues.length : 0;
         if (cues) {
           for (let j = 0; j < cues.length; j++) {
-            if (cues[j].startTime <= subClock && cues[j].endTime > subClock) {
+            const cue = cues[j];
+            if (cue.startTime <= subClock && cue.endTime > subClock) {
               activeCues += 1;
+              if (!currentCue) currentCue = { start: cue.startTime, end: cue.endTime };
+            } else if (cue.startTime > subClock &&
+              (nextCueStart === null || cue.startTime < nextCueStart)) {
+              nextCueStart = cue.startTime;
             }
           }
         }
@@ -100,7 +121,10 @@
       label: chosen ? chosen.label : 'On',
       cueCount: cueCount,
       activeCues: activeCues,
-      clockSec: subClock
+      domActiveCues: domActiveCues,
+      clockSec: subClock,
+      currentCue: currentCue,
+      nextCueStart: nextCueStart
     };
   }
 
@@ -353,7 +377,9 @@
       const net = transport ? transport.getDiagnostics() : {
         bytes: 0, throughputBps: 0, streamTtfbMs: null,
         reconnects: 0, lastReconnectAt: 0, stallChecks: 0, lastStallCheckAt: 0,
-        queueDepth: 0, bufferAhead: 0, bufferedRange: null, lastDataAgeMs: null, lastFallback: ''
+        queueDepth: 0, bufferAhead: 0, bufferedRange: null, bufferedRanges: [],
+        lastDataAgeMs: null, lastFallback: '',
+        appliedOffset: null, videoStartPts: null, audioStartPts: null, avDeltaMs: null
       };
       const quality = readPlaybackQuality(video);
       sampleRecentDrops(quality);
@@ -367,10 +393,16 @@
       grid.replaceChildren();
 
       const nowSec = displayTime();
+      const rawTime = video && isFinite(video.currentTime) ? video.currentTime : 0;
       const totalSec = displayDuration();
       let posText = formatPreciseClock(nowSec, formatTime) + ' / ' + formatTime(totalSec);
-      if (state.offset > 0 && !plan.native_seek) {
-        posText += ' (pipe @ ' + formatTime(state.offset) + ')';
+      if (!plan.native_seek) {
+        if (state.transport === 'classic') {
+          posText += ' (el ' + formatPreciseClock(rawTime, formatTime) +
+            ' + offset ' + formatTime(state.offset) + ')';
+        } else if (net.appliedOffset !== null) {
+          posText += ' (anchor ' + formatTime(net.appliedOffset) + ')';
+        }
       }
       if (state.pendingSeek !== null) {
         posText += ' -> seeking ' + formatTime(state.pendingSeek);
@@ -384,18 +416,32 @@
         ? video.videoWidth + '×' + video.videoHeight
         : (plan.output_width ? plan.output_width + '×' + plan.output_height : '--');
       const range = net.bufferedRange;
-      const bufText = range
-        ? 'buf ' + formatTime(range.start + (plan.native_seek ? 0 : state.offset)) + '–' +
-          formatTime(range.end + (plan.native_seek ? 0 : state.offset)) +
+      const rangeShift = plan.native_seek ? 0 : state.offset;
+      let bufText = range
+        ? 'buf ' + formatTime(range.start + rangeShift) + '–' +
+          formatTime(range.end + rangeShift) +
           ' (+' + net.bufferAhead.toFixed(1) + 's)'
         : '0.0s buffered';
-      addRow(grid, 'Video', vRes + ' · ' + vAct + ' · seek ' +
-        formatPreciseClock(nowSec, formatTime) + ' · ' + bufText);
+      if (net.bufferedRanges && net.bufferedRanges.length > 1) {
+        bufText += ' [' + net.bufferedRanges.length + ' ranges]';
+      }
+      let videoText = vRes + ' · ' + vAct + ' · ' + bufText;
+      if (net.videoStartPts !== null) {
+        videoText += ' · fMP4 v0 ' + formatOffsetMs(Math.round(net.videoStartPts * 1000));
+      } else if (!plan.native_seek && state.transport === 'classic') {
+        videoText += ' · el ' + formatPreciseClock(rawTime, formatTime);
+      }
+      addRow(grid, 'Video', videoText);
 
       const aCodec = plan.audio_codec || 'none';
       const aAct = plan.audio_action === 'copy' ? 'copy' : (plan.audio_codec ? 'encode' : 'none');
-      let audioText = aCodec + ' (' + aAct + ') · seek ' + formatPreciseClock(nowSec, formatTime) +
-        ' (' + formatOffsetMs(state.appliedAudioOffset) + ')';
+      let audioText = aCodec + ' (' + aAct + ')';
+      if (net.audioStartPts !== null) {
+        audioText += ' · fMP4 a0 ' + formatOffsetMs(Math.round(net.audioStartPts * 1000));
+      } else {
+        audioText += ' · pts unmeasured (' + (state.transport === 'direct' ? 'direct' : 'classic') + ')';
+      }
+      audioText += ' · trim ' + formatOffsetMs(state.appliedAudioOffset);
       if (state.audioOffset !== state.appliedAudioOffset) {
         audioText += ' [pending ' + formatOffsetMs(state.audioOffset) + ']';
       }
@@ -403,15 +449,31 @@
 
       const subInfo = activeSubtitleDetails(video, state, nowSec);
       let subText = subInfo.label;
-      if (subInfo.clockSec !== null) {
-        subText += ' · seek ' + formatPreciseClock(subInfo.clockSec, formatTime);
-        if (!state.burnSubtitle) {
-          subText += ' (' + formatOffsetMs(state.subtitleOffset);
-          if (subInfo.cueCount !== null) subText += ', ' + subInfo.cueCount + ' cues';
-          subText += ')';
+      if (state.burnSubtitle) {
+        subText += ' · burned @ ' + formatPreciseClock(nowSec, formatTime);
+      } else if (subInfo.clockSec !== null) {
+        subText += ' · lookup ' + formatPreciseClock(subInfo.clockSec, formatTime) +
+          ' (' + formatOffsetMs(state.subtitleOffset) + ')';
+        if (subInfo.currentCue) {
+          subText += ' · cue ' + formatPreciseClock(subInfo.currentCue.start, formatTime) +
+            '–' + formatPreciseClock(subInfo.currentCue.end, formatTime);
+        } else if (subInfo.nextCueStart !== null) {
+          subText += ' · next ' + formatPreciseClock(subInfo.nextCueStart, formatTime);
         }
+        if (subInfo.cueCount !== null) subText += ' (' + subInfo.cueCount + ' cues)';
       }
       addRow(grid, 'Subtitles', subText);
+
+      const syncParts = [];
+      if (net.avDeltaMs !== null) syncParts.push('fMP4 V−A ' + formatOffsetMs(net.avDeltaMs));
+      else syncParts.push('fMP4 V−A unmeasured');
+      if (net.appliedOffset !== null && state.transport === 'mse') {
+        syncParts.push('MSE offset ' + formatTime(net.appliedOffset));
+      }
+      if (subInfo.clockSec !== null && !state.burnSubtitle) {
+        syncParts.push('sub offset ' + formatOffsetMs(state.subtitleOffset));
+      }
+      addRow(grid, 'Sync', syncParts.join(' · '));
 
       const delivery = state.transport === 'mse' ? 'MSE buffered'
         : state.transport === 'classic' ? 'Classic pipe' : 'Direct file';

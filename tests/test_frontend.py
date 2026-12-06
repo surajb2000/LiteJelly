@@ -523,5 +523,32 @@ class NoRemoteAssetTests(unittest.TestCase):
                 self.assertTrue(target.exists(), f"missing font file {url}")
 
 
+class TransportSyncAndStatsTests(unittest.TestCase):
+    """Reconnect & sync fixes plus real observed values in the stats overlay."""
+
+    def test_transport_has_no_stray_initial_metric_resets(self):
+        code = strip_js(read("transport.js"))
+        self.assertEqual(code.count("if (initial) resetMetrics()"), 1,
+                         "if (initial) resetMetrics() belongs only inside load()")
+
+    def test_transport_verifies_landings_and_stamps_fmp4_video_start(self):
+        transport = read("transport.js")
+        app = read("app.js")
+        self.assertIn("parseMp4Offsets", transport)
+        self.assertIn("resolveVerifiedLanding", transport)
+        self.assertIn("waitUntilResumable", transport)
+        self.assertIn("point.landing - videoStart", transport)
+        self.assertIn("verified", app)
+
+    def test_player_stats_shows_observed_metrics_not_mirrored_seeks(self):
+        stats = read("player-stats.js")
+        self.assertIn("videoStartPts", stats)
+        self.assertIn("audioStartPts", stats)
+        self.assertIn("avDeltaMs", stats)
+        self.assertIn("appliedOffset", stats)
+        self.assertIn("currentCue", stats)
+        self.assertNotIn("' · seek ' + formatPreciseClock(nowSec", stats)
+
+
 if __name__ == "__main__":
     unittest.main()

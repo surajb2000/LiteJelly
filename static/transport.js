@@ -27,6 +27,211 @@
     return plan.url + separator + 'ss=' + ss;
   }
 
+  function readU32(bytes, off) {
+    return (((bytes[off] << 24) >>> 0) +
+      ((bytes[off + 1] << 16) | (bytes[off + 2] << 8) | bytes[off + 3]));
+  }
+
+  function readI32(bytes, off) {
+    return ((bytes[off] << 24) | (bytes[off + 1] << 16) | (bytes[off + 2] << 8) | bytes[off + 3]);
+  }
+
+  function readU64(bytes, off) {
+    return readU32(bytes, off) * 4294967296 + readU32(bytes, off + 4);
+  }
+
+  function boxType(bytes, off) {
+    return String.fromCharCode(bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]);
+  }
+
+  function concatBytes(chunks) {
+    let total = 0;
+    for (let i = 0; i < chunks.length; i++) total += chunks[i].byteLength || 0;
+    const out = new Uint8Array(total);
+    let pos = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      out.set(chunks[i], pos);
+      pos += chunks[i].byteLength;
+    }
+    return out;
+  }
+
+  // Inspect initial ISO-BMFF moov + moof boxes to measure real stream start PTS
+  // after FFmpeg -avoid_negative_ts make_zero and B-frame reordering.
+  function parseMp4Offsets(bytes) {
+    const tracks = {};
+    let seenMoov = false;
+    let videoStart = null;
+    let audioStart = null;
+
+    function walkContainer(start, end, visit) {
+      let pos = start;
+      while (pos + 8 <= end) {
+        let size = readU32(bytes, pos);
+        const type = boxType(bytes, pos + 4);
+        let hdr = 8;
+        if (size === 1) {
+          if (pos + 16 > end) break;
+          size = readU64(bytes, pos + 8);
+          hdr = 16;
+        } else if (size === 0) {
+          size = end - pos;
+        }
+        if (size < hdr || pos + size > end) break;
+        visit(type, pos + hdr, pos + size);
+        pos += size;
+      }
+    }
+
+    function parseTrak(start, end) {
+      let trackId = null;
+      let kind = null;
+      let timescale = 0;
+      walkContainer(start, end, (type, bStart, bEnd) => {
+        if (type === 'tkhd' && bStart + 16 <= bEnd) {
+          const ver = bytes[bStart];
+          const off = ver === 0 ? bStart + 12 : bStart + 20;
+          if (off + 4 <= bEnd) trackId = readU32(bytes, off);
+        } else if (type === 'mdia') {
+          walkContainer(bStart, bEnd, (mType, mStart, mEnd) => {
+            if (mType === 'mdhd' && mStart + 16 <= mEnd) {
+              const ver = bytes[mStart];
+              const off = ver === 0 ? mStart + 12 : mStart + 20;
+              if (off + 4 <= mEnd) timescale = readU32(bytes, off);
+            } else if (mType === 'hdlr' && mStart + 12 <= mEnd) {
+              kind = boxType(bytes, mStart + 8);
+            }
+          });
+        }
+      });
+      if (trackId !== null && !tracks[trackId]) {
+        tracks[trackId] = { kind: kind, timescale: timescale, defaultDuration: 0 };
+      } else if (trackId !== null) {
+        if (kind) tracks[trackId].kind = kind;
+        if (timescale) tracks[trackId].timescale = timescale;
+      }
+    }
+
+    function parseMoov(start, end) {
+      seenMoov = true;
+      walkContainer(start, end, (type, bStart, bEnd) => {
+        if (type === 'trak') {
+          parseTrak(bStart, bEnd);
+        } else if (type === 'mvex') {
+          walkContainer(bStart, bEnd, (mType, mStart, mEnd) => {
+            if (mType === 'trex' && mStart + 16 <= mEnd) {
+              const tid = readU32(bytes, mStart + 4);
+              const defDur = readU32(bytes, mStart + 12);
+              if (!tracks[tid]) tracks[tid] = { kind: null, timescale: 0, defaultDuration: defDur };
+              else tracks[tid].defaultDuration = defDur;
+            }
+          });
+        }
+      });
+    }
+
+    function parseTraf(start, end) {
+      let trackId = null;
+      let tfDefaultDur = null;
+      let baseDecode = 0;
+      let hasTfdt = false;
+      let minSamplePts = null;
+
+      walkContainer(start, end, (type, bStart, bEnd) => {
+        if (type === 'tfhd' && bStart + 8 <= bEnd) {
+          const flags = ((bytes[bStart + 1] << 16) | (bytes[bStart + 2] << 8) | bytes[bStart + 3]);
+          trackId = readU32(bytes, bStart + 4);
+          let off = bStart + 8;
+          if (flags & 0x01) off += 8;
+          if (flags & 0x02) off += 4;
+          if ((flags & 0x08) && off + 4 <= bEnd) tfDefaultDur = readU32(bytes, off);
+        } else if (type === 'tfdt' && bStart + 8 <= bEnd) {
+          const ver = bytes[bStart];
+          if (ver === 0) {
+            baseDecode = readU32(bytes, bStart + 4);
+            hasTfdt = true;
+          } else if (bStart + 12 <= bEnd) {
+            baseDecode = readU64(bytes, bStart + 4);
+            hasTfdt = true;
+          }
+        } else if (type === 'trun' && bStart + 8 <= bEnd) {
+          const ver = bytes[bStart];
+          const flags = ((bytes[bStart + 1] << 16) | (bytes[bStart + 2] << 8) | bytes[bStart + 3]);
+          const count = readU32(bytes, bStart + 4);
+          let off = bStart + 8;
+          if (flags & 0x01) off += 4;
+          if (flags & 0x04) off += 4;
+          const trackInfo = trackId !== null ? tracks[trackId] : null;
+          const durFallback = tfDefaultDur !== null ? tfDefaultDur : (trackInfo ? trackInfo.defaultDuration : 0);
+          const limit = count < 64 ? count : 64;
+          let cumDur = 0;
+          for (let i = 0; i < limit; i++) {
+            let d = durFallback;
+            let c = 0;
+            if (flags & 0x100) {
+              if (off + 4 > bEnd) break;
+              d = readU32(bytes, off);
+              off += 4;
+            }
+            if (flags & 0x200) {
+              if (off + 4 > bEnd) break;
+              off += 4;
+            }
+            if (flags & 0x400) {
+              if (off + 4 > bEnd) break;
+              off += 4;
+            }
+            if (flags & 0x800) {
+              if (off + 4 > bEnd) break;
+              c = ver === 0 ? readU32(bytes, off) : readI32(bytes, off);
+              off += 4;
+            }
+            const samplePts = cumDur + c;
+            if (minSamplePts === null || samplePts < minSamplePts) minSamplePts = samplePts;
+            cumDur += d;
+          }
+        }
+      });
+
+      if (trackId === null || !hasTfdt) return;
+      const track = tracks[trackId];
+      if (!track || !track.timescale) return;
+      const firstPts = baseDecode + (minSamplePts !== null ? minSamplePts : 0);
+      const sec = firstPts / track.timescale;
+      if (track.kind === 'vide' && videoStart === null) videoStart = sec;
+      if (track.kind === 'soun' && audioStart === null) audioStart = sec;
+    }
+
+    walkContainer(0, bytes.byteLength, (type, bStart, bEnd) => {
+      if (type === 'moov') {
+        parseMoov(bStart, bEnd);
+      } else if (type === 'moof') {
+        walkContainer(bStart, bEnd, (mType, mStart, mEnd) => {
+          if (mType === 'traf') parseTraf(mStart, mEnd);
+        });
+      }
+    });
+
+    let hasVideo = false;
+    let hasAudio = false;
+    const ids = Object.keys(tracks);
+    for (let i = 0; i < ids.length; i++) {
+      const k = tracks[ids[i]].kind;
+      if (k === 'vide') hasVideo = true;
+      else if (k === 'soun') hasAudio = true;
+    }
+    const complete = seenMoov &&
+      (!hasVideo || videoStart !== null) &&
+      (!hasAudio || audioStart !== null);
+
+    return {
+      seenMoov: seenMoov,
+      complete: complete,
+      videoStart: videoStart,
+      audioStart: audioStart
+    };
+  }
+
   function createTransport(deps) {
     const state = deps.state;
     const session = deps.session;
@@ -41,7 +246,8 @@
       bytes: 0, throughputBps: 0, streamTtfbMs: null,
       reconnects: 0, lastReconnectAt: 0,
       stallChecks: 0, lastStallCheckAt: 0,
-      lastFallback: '', sampleAt: 0, sampleBytes: 0
+      lastFallback: '', sampleAt: 0, sampleBytes: 0,
+      appliedOffset: null, videoStartPts: null, audioStartPts: null, avDeltaMs: null
     };
 
     function resetMetrics() {
@@ -55,6 +261,10 @@
       metrics.lastFallback = '';
       metrics.sampleAt = 0;
       metrics.sampleBytes = 0;
+      metrics.appliedOffset = null;
+      metrics.videoStartPts = null;
+      metrics.audioStartPts = null;
+      metrics.avDeltaMs = null;
     }
 
     function streamMayReconnect() {
@@ -90,6 +300,15 @@
         }
       }
       return null;
+    }
+
+    function allBufferedRanges() {
+      const ranges = video.buffered;
+      const list = [];
+      for (let i = 0; i < ranges.length; i++) {
+        list.push({ start: ranges.start(i), end: ranges.end(i) });
+      }
+      return list;
     }
 
     function bufferedAhead() {
@@ -177,50 +396,123 @@
       }
     }
 
-    function onStreamEnd(serial) {
-      const finish = () => {
-        if (serial !== mse.serial || !active()) return;
-        if (mse.queue.length || mse.buffer.updating) { setTimeout(finish, 100); return; }
-        const duration = deps.displayDuration();
-        const range = bufferedRangeAt(video.currentTime);
-        const end = range ? range.end : 0;
-        if (!duration || end >= duration - 2) {
+    function waitUntilResumable(serial) {
+      if (!video.paused || bufferedAhead() <= MSE_AHEAD_RESUME) return Promise.resolve(true);
+      return new Promise(done => {
+        let timer = null;
+        function cleanup() {
+          video.removeEventListener('play', check);
+          clearInterval(timer);
+        }
+        function check() {
+          if (serial !== mse.serial || !active()) {
+            cleanup();
+            done(false);
+            return;
+          }
+          if (!video.paused || bufferedAhead() <= MSE_AHEAD_RESUME) {
+            cleanup();
+            done(true);
+          }
+        }
+        video.addEventListener('play', check);
+        timer = setInterval(check, MSE_POLL_MS);
+      });
+    }
+
+    async function resolveVerifiedLanding(plan, target, forward, operation, serial) {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const point = await deps.resolveLanding(plan, target, forward,
+          operation ? operation.signal : undefined);
+        if (operation && !session.current(operation)) return null;
+        if (serial !== undefined && serial !== mse.serial) return null;
+        if (!active()) return null;
+        if (point.verified) return point;
+        await sleep(1500);
+        if (operation && !session.current(operation)) return null;
+        if (serial !== undefined && serial !== mse.serial) return null;
+        if (!active()) return null;
+      }
+      return null;
+    }
+
+    async function onStreamEnd(serial) {
+      while (serial === mse.serial && active() && (mse.queue.length || mse.buffer.updating)) {
+        await sleep(100);
+      }
+      if (serial !== mse.serial || !active()) return;
+      const duration = deps.displayDuration();
+      let range = bufferedRangeAt(video.currentTime);
+      let end = range ? range.end : 0;
+      if (!duration || (range && end >= duration - 2) ||
+          (!range && deps.displayTime() >= duration - 2)) {
+        try { mse.source.endOfStream(); } catch (err) { /* already ended */ }
+        return;
+      }
+      // Do not churn reconnects while paused with ample buffered ahead.
+      if (video.paused && bufferedAhead() > MSE_AHEAD_RESUME) {
+        const ready = await waitUntilResumable(serial);
+        if (!ready || serial !== mse.serial || !active()) return;
+        range = bufferedRangeAt(video.currentTime);
+        end = range ? range.end : 0;
+        if (!duration || (range && end >= duration - 2)) {
           try { mse.source.endOfStream(); } catch (err) { /* already ended */ }
           return;
         }
-        if (end > 0 && streamMayReconnect()) {
-          metrics.reconnects++;
-          metrics.lastReconnectAt = Date.now();
-          deps.resolveLanding(mse.plan, end, false).then(point => {
-            if (serial === mse.serial && active()) pump(point, end);
-          });
-        } else {
-          fallback('stream keeps ending early', deps.displayTime());
+      }
+      const resumeAt = range ? range.end : Math.max(0, deps.displayTime());
+      if ((resumeAt > 0 || !range) && streamMayReconnect()) {
+        metrics.reconnects++;
+        metrics.lastReconnectAt = Date.now();
+        const point = await resolveVerifiedLanding(mse.plan, resumeAt, false, null, serial);
+        if (serial !== mse.serial || !active()) return;
+        if (!point) {
+          watchStall();
+          return;
         }
-      };
-      finish();
+        pump(point, resumeAt);
+      } else {
+        fallback('stream keeps ending early', deps.displayTime());
+      }
+    }
+
+    async function stampAndFlushHeader(buffer, operation, serial, point, target, headChunks) {
+      if (serial !== mse.serial || !active()) return false;
+      const headBytes = headChunks.length === 1 ? headChunks[0] : concatBytes(headChunks);
+      const parsed = parseMp4Offsets(headBytes);
+      const videoStart = parsed.videoStart !== null ? parsed.videoStart : 0;
+      const anchor = Math.max(0, point.landing - videoStart);
+
+      await idle(buffer, operation);
+      if (serial !== mse.serial || !active()) return false;
+      try {
+        buffer.abort();
+        buffer.timestampOffset = anchor;
+      } catch (err) {
+        fallback('SourceBuffer reset failed: ' + err.name, target);
+        return false;
+      }
+      metrics.appliedOffset = anchor;
+      metrics.videoStartPts = parsed.videoStart;
+      metrics.audioStartPts = parsed.audioStart;
+      metrics.avDeltaMs = (parsed.videoStart !== null && parsed.audioStart !== null)
+        ? Math.round((parsed.videoStart - parsed.audioStart) * 1000)
+        : null;
+      mse.queue.push(headBytes);
+      flush();
+      return true;
     }
 
     async function pump(point, target) {
       const buffer = mse.buffer;
       const plan = mse.plan;
-      if (!buffer || !plan) return;
+      if (!buffer || !plan || !active()) return;
       const operation = session.next('stream');
       const serial = ++mse.serial;
       mse.lastData = Date.now();
       if (mse.reader) { try { mse.reader.cancel(); } catch (err) { /* already closed */ } }
       mse.reader = null;
       mse.queue = [];
-
-      await idle(buffer, operation);
-      if (serial !== mse.serial) return;
-      try {
-        buffer.abort();
-        buffer.timestampOffset = point.landing;
-      } catch (err) {
-        fallback('SourceBuffer reset failed: ' + err.name, target);
-        return;
-      }
 
       let response;
       const reqStart = Date.now();
@@ -229,7 +521,16 @@
         response = await fetch(streamUrl(plan, point.ss), { cache: 'no-store', signal: operation.signal });
         if (!response.ok || !response.body) throw new Error('HTTP ' + response.status);
       } catch (err) {
-        if (serial !== mse.serial) return;
+        if (serial !== mse.serial || !active()) return;
+        if (bufferedAhead() > 0.5 || streamMayReconnect()) {
+          await sleep(1500);
+          if (serial !== mse.serial || !active()) return;
+          const fresh = await resolveVerifiedLanding(plan, target, false, null, serial);
+          if (serial !== mse.serial || !active()) return;
+          if (fresh) pump(fresh, target);
+          else watchStall();
+          return;
+        }
         fallback('stream request failed: ' + err.message, target);
         return;
       }
@@ -239,6 +540,10 @@
       }
       const reader = response.body.getReader();
       mse.reader = reader;
+
+      let headerDone = false;
+      let headChunks = [];
+      let headLen = 0;
 
       for (;;) {
         if (bufferedAhead() > MSE_AHEAD_MAX) {
@@ -282,8 +587,26 @@
           }
         }
         mse.lastData = now;
-        mse.queue.push(result.value);
-        flush();
+
+        if (!headerDone) {
+          headChunks.push(result.value);
+          headLen += chunkBytes;
+          const probeBytes = headChunks.length === 1 ? headChunks[0] : concatBytes(headChunks);
+          const parsed = parseMp4Offsets(probeBytes);
+          if (parsed.complete || headLen >= 262144) {
+            headerDone = true;
+            const ok = await stampAndFlushHeader(buffer, operation, serial, point, target, [probeBytes]);
+            headChunks = [];
+            if (!ok) return;
+          }
+        } else {
+          mse.queue.push(result.value);
+          flush();
+        }
+      }
+      if (!headerDone && headChunks.length && serial === mse.serial && active()) {
+        const ok = await stampAndFlushHeader(buffer, operation, serial, point, target, headChunks);
+        if (!ok) return;
       }
       mse.reader = null;
       onStreamEnd(serial);
@@ -334,9 +657,12 @@
       metrics.lastStallCheckAt = Date.now();
       const target = deps.displayTime();
       const operation = session.next('source');
-      if (initial) resetMetrics();
-      deps.resolveLanding(plan, target, false, operation.signal).then(point => {
-        if (!session.current(operation) || !active()) return;
+      resolveVerifiedLanding(plan, target, false, operation).then(point => {
+        if (!session.current(operation) || !active() || video.paused) return;
+        if (!point) {
+          watchStall();
+          return;
+        }
         pump(point, target);
       }).catch(() => {});
     }
@@ -358,6 +684,10 @@
       const point = await deps.resolveLanding(plan, target, forward, operation.signal);
       if (!session.current(operation) || state.playback !== plan) return;
       state.offset = point.landing;
+      metrics.appliedOffset = point.landing;
+      metrics.videoStartPts = null;
+      metrics.audioStartPts = null;
+      metrics.avDeltaMs = null;
       video.src = streamUrl(plan, point.ss);
       deps.beginPlayback(video, operation);
       deps.attachSubtitleTracks();
@@ -395,7 +725,6 @@
       deps.showToast('Switched to classic streaming', 3000);
       if (!plan) return;
       const operation = session.next('source');
-      if (initial) resetMetrics();
       loadClassic(resumeAt, false, operation).then(() => syncBadgeTooltip(plan));
     }
 
@@ -408,6 +737,10 @@
 
       if (plan.native_seek) {
         state.offset = 0;
+        metrics.appliedOffset = 0;
+        metrics.videoStartPts = null;
+        metrics.audioStartPts = null;
+        metrics.avDeltaMs = null;
         if (!initial) {
           video.currentTime = target;
           return;
@@ -465,8 +798,13 @@
         queueDepth: mse.queue.length,
         bufferAhead: Math.max(0, bufferedAhead()),
         bufferedRange: bufferedRangeAt(video.currentTime),
+        bufferedRanges: allBufferedRanges(),
         lastDataAgeMs: mse.lastData ? Math.max(0, Date.now() - mse.lastData) : null,
-        lastFallback: metrics.lastFallback
+        lastFallback: metrics.lastFallback,
+        appliedOffset: metrics.appliedOffset,
+        videoStartPts: metrics.videoStartPts,
+        audioStartPts: metrics.audioStartPts,
+        avDeltaMs: metrics.avDeltaMs
       };
     }
 

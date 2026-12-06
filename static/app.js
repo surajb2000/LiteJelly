@@ -1056,18 +1056,21 @@
   async function resolveLanding(plan, target, forward, signal) {
     let landing = target;
     let ss = target.toFixed(2);
+    let verified = true;
     if (target > 0 && plan.exact_seek === false) {
+      verified = false;
       try {
         const point = await getJSON(API.seekpoint + '?id=' + encodeURIComponent(plan.id) +
           '&t=' + target.toFixed(2) + '&quality=' + encodeURIComponent(state.quality) +
           (forward ? '&dir=forward' : ''), signal);
         if (typeof point.start === 'number') {
           landing = point.start;
+          verified = true;
           if (forward && landing > target) ss = landing.toFixed(3);
         }
-      } catch (err) { /* fall back to the requested time */ }
+      } catch (err) { /* caller checks point.verified before stamping MSE */ }
     }
-    return { landing: landing, ss: ss };
+    return { landing: landing, ss: ss, verified: verified };
   }
 
   function streamUrl(plan, ss) {
