@@ -112,6 +112,14 @@ class AdminKeyTests(unittest.TestCase):
                 route.fulfill(status=502, json={"ok": False,
                                                 "error": "You cannot consume this service"})
                 return
+        elif parsed.path == "/api/admin/library/items":
+            data = getattr(self, "identify_listing", {"ok": True, "items": [], "folders": []})
+        elif parsed.path == "/api/admin/library/identify":
+            body = json.loads(route.request.post_data or "{}")
+            self.identify_posts = getattr(self, "identify_posts", [])
+            self.identify_posts.append(body)
+            data = {"ok": True, "nfo": "tvshow.nfo" if body.get("scope") == "folder" else "clip.nfo",
+                    "title": body.get("title", ""), "category": body.get("kind", "shows")}
         elif parsed.path == "/favicon.ico":
             route.fulfill(status=404, body="")
             return
@@ -226,6 +234,26 @@ class AdminKeyTests(unittest.TestCase):
         expect(self.page.locator("#profile-status")).to_have_text(
             "Deleted Children (3 watch entries)")
         self.assertEqual(self.settings_posts, 0, "Enter in a profile box saved the settings")
+
+    def test_identify_media_submits_folder_nfo_payload(self):
+        self.identify_listing = {
+            "ok": True,
+            "folders": [{"dir_index": 0, "folder": "random_drop", "count": 2,
+                         "category": "movies", "title": "Random Drop"}],
+            "items": [{"id": "v1", "title": "Xyz", "name": "Xyz", "filename": "xyz.mp4",
+                       "folder": "random_drop", "dir_index": 0, "category": "movies",
+                       "series_id": "", "season": None, "episode": None,
+                       "episode_title": "", "year": None}],
+        }
+        self.open_admin()
+        expect(self.page.locator("#id-target option")).to_have_count(1)
+        self.page.locator("#id-kind").select_option("anime")
+        self.page.locator("#id-title").fill("Dandadan")
+        self.page.locator("#id-save").click()
+        expect(self.page.locator("#id-status")).to_have_text("Saved tvshow.nfo and rescanned")
+        self.assertEqual(len(self.identify_posts), 1)
+        self.assertEqual(self.identify_posts[0]["kind"], "anime")
+        self.assertEqual(self.identify_posts[0]["title"], "Dandadan")
 
 
 if __name__ == "__main__":

@@ -409,6 +409,121 @@
     fillMetadata(data.metadata || {});
   }
 
+  var identify = {
+    folders: [],
+    items: []
+  };
+
+  function syncIdentifyFields() {
+    var scope = $('id-scope').value;
+    var kind = $('id-kind').value;
+    $('id-ep-fields').hidden = scope !== 'file' || kind === 'movies';
+  }
+
+  function fillIdentifyTargets() {
+    var scope = $('id-scope').value;
+    var select = $('id-target');
+    var list = scope === 'folder' ? identify.folders : identify.items;
+    clear(select);
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i];
+      var option = document.createElement('option');
+      if (scope === 'folder') {
+        option.value = entry.dir_index + '\n' + entry.folder;
+        option.appendChild(document.createTextNode(
+          entry.folder + ' (' + entry.count + ' files · ' + entry.category + ')'
+        ));
+      } else {
+        option.value = entry.id;
+        option.appendChild(document.createTextNode(
+          (entry.folder ? entry.folder + '/' : '') + entry.filename +
+          ' [' + entry.category + ']'
+        ));
+      }
+      select.appendChild(option);
+    }
+    $('id-save').disabled = !list.length;
+    applyIdentifyDefaults();
+  }
+
+  function applyIdentifyDefaults() {
+    var scope = $('id-scope').value;
+    var val = $('id-target').value;
+    var chosen = null;
+    if (scope === 'folder') {
+      for (var i = 0; i < identify.folders.length; i++) {
+        var f = identify.folders[i];
+        if ((f.dir_index + '\n' + f.folder) === val) { chosen = f; break; }
+      }
+      if (chosen) {
+        $('id-kind').value = chosen.category || 'shows';
+        $('id-title').value = chosen.title || '';
+      }
+    } else {
+      for (var j = 0; j < identify.items.length; j++) {
+        if (identify.items[j].id === val) { chosen = identify.items[j]; break; }
+      }
+      if (chosen) {
+        $('id-kind').value = chosen.category || 'movies';
+        $('id-title').value = chosen.title || '';
+        $('id-season').value = chosen.season != null ? String(chosen.season) : '';
+        $('id-episode').value = chosen.episode != null ? String(chosen.episode) : '';
+        $('id-ep-title').value = chosen.episode_title || '';
+      }
+    }
+    syncIdentifyFields();
+  }
+
+  function loadIdentifyItems() {
+    return request('GET', '/api/admin/library/items').then(function (result) {
+      if (!result.ok || !result.data) { return; }
+      identify.folders = result.data.folders || [];
+      identify.items = result.data.items || [];
+      if (!identify.folders.length && identify.items.length) {
+        $('id-scope').value = 'file';
+      }
+      fillIdentifyTargets();
+    });
+  }
+
+  function saveIdentify() {
+    var scope = $('id-scope').value;
+    var targetVal = $('id-target').value;
+    var title = $('id-title').value.trim();
+    if (!targetVal || !title) {
+      showStatus('id-status', 'Choose a target and enter a title.', 'error');
+      return;
+    }
+    var payload = {
+      scope: scope,
+      kind: $('id-kind').value,
+      title: title
+    };
+    if (scope === 'folder') {
+      var idx = targetVal.indexOf('\n');
+      payload.dir_index = Number(targetVal.slice(0, idx));
+      payload.folder = targetVal.slice(idx + 1);
+    } else {
+      payload.video_id = targetVal;
+      if (payload.kind !== 'movies') {
+        if ($('id-season').value !== '') { payload.season = Number($('id-season').value); }
+        if ($('id-episode').value !== '') { payload.episode = Number($('id-episode').value); }
+        if ($('id-ep-title').value.trim()) { payload.episode_title = $('id-ep-title').value.trim(); }
+      }
+    }
+    showStatus('id-status', 'Saving & scanning…');
+    withBusy('id-save', function () {
+      return request('POST', '/api/admin/library/identify', payload).then(function (result) {
+        if (!result.ok) {
+          showStatus('id-status', errorText(result, 'Save failed'), 'error');
+          return;
+        }
+        showStatus('id-status', 'Saved ' + result.data.nfo + ' and rescanned', 'ok');
+        load();
+      });
+    });
+  }
+
   // -- metadata cache ------------------------------------------------------
 
   function fillMetadata(meta) {
@@ -1008,6 +1123,7 @@
       // Kept in their own file, so they come from their own route.
       loadOpenSubtitles();
       loadProfiles();
+      loadIdentifyItems();
       showStatus('save-status', '');
     });
   }
@@ -1091,6 +1207,10 @@
       $(field.input).addEventListener('change', function () { checkKey(provider, false); });
       $(field.button).addEventListener('click', function () { checkKey(provider, true); });
     });
+    $('id-scope').addEventListener('change', fillIdentifyTargets);
+    $('id-target').addEventListener('change', applyIdentifyDefaults);
+    $('id-kind').addEventListener('change', syncIdentifyFields);
+    $('id-save').addEventListener('click', saveIdentify);
     $('meta-forget').addEventListener('click', forgetShow);
     $('encoder-test').addEventListener('click', testEncoder);
     $('meta-clear').addEventListener('click', clearMetadata);

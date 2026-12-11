@@ -449,7 +449,7 @@ class PlayerTests(unittest.TestCase):
         self.page.wait_for_function("window.fixtureMedia.source.includes('level=boost')")
         self.assertIn("ss=360.00", self.page.evaluate("window.fixtureMedia.source"))
 
-    def test_series_navigation_clears_series_url_and_exposes_back_home_controls(self):
+    def test_series_navigation_clears_series_url_and_exposes_back_control(self):
         self.library_videos = [
             VIDEO,
             {
@@ -465,28 +465,25 @@ class PlayerTests(unittest.TestCase):
         self.page.locator(".series-card[data-series-id='star-anime']").first.click()
         expect(self.page.locator("#series-hero")).to_be_visible()
         expect(self.page.locator("#series-back")).to_be_visible()
-        expect(self.page.locator("#series-home")).to_be_visible()
-        expect(self.page.locator("#topbar-back")).to_be_visible()
         self.assertIn("series=star-anime", self.page.evaluate("window.location.search"))
 
         # Clicking Films (or Home / Shows / Anime) must exit the series and drop ?series=.
         self.page.locator("#main-nav .nav-link[data-category='movies']").click()
         expect(self.page.locator("#series-hero")).to_be_hidden()
-        expect(self.page.locator("#topbar-back")).to_be_hidden()
         self.assertNotIn("series=", self.page.evaluate("window.location.search"))
         self.assertIn("category=movies", self.page.evaluate("window.location.search"))
 
-        # Enter series again and leave via #series-home, then via #topbar-back.
+        # Enter series again and leave via #series-back, then via #brand-home.
         self.page.locator("#main-nav .nav-link[data-category='all']").click()
         self.page.locator(".series-card[data-series-id='star-anime']").first.click()
-        expect(self.page.locator("#series-home")).to_be_visible()
-        self.page.locator("#series-home").click()
+        expect(self.page.locator("#series-back")).to_be_visible()
+        self.page.locator("#series-back").click()
         expect(self.page.locator("#series-hero")).to_be_hidden()
         self.assertNotIn("series=", self.page.evaluate("window.location.search"))
 
         self.page.locator(".series-card[data-series-id='star-anime']").first.click()
-        expect(self.page.locator("#topbar-back")).to_be_visible()
-        self.page.locator("#topbar-back").click()
+        expect(self.page.locator("#series-hero")).to_be_visible()
+        self.page.locator("#brand-home").click()
         expect(self.page.locator("#series-hero")).to_be_hidden()
         self.assertNotIn("series=", self.page.evaluate("window.location.search"))
 

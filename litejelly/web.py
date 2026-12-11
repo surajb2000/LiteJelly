@@ -210,6 +210,8 @@ class Application:
             ("POST", "/api/admin/metadata/clear"): AdminRoutes.admin_metadata_clear,
             ("POST", "/api/admin/metadata/forget"): AdminRoutes.admin_metadata_forget,
             ("POST", "/api/admin/metadata/test"): AdminRoutes.admin_metadata_test,
+            ("GET", "/api/admin/library/items"): AdminRoutes.admin_library_items,
+            ("POST", "/api/admin/library/identify"): AdminRoutes.admin_library_identify,
             ("POST", "/api/admin/encoder/test"): AdminRoutes.admin_encoder_test,
             ("GET", "/api/admin/session"): AdminRoutes.admin_session,
             ("POST", "/api/admin/setup"): AdminRoutes.admin_setup,

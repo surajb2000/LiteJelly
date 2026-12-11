@@ -21,6 +21,7 @@ from . import logs as log_setup
 from . import settings as user_settings
 from .config import load_config
 from .ffmpeg import HWACCEL_CHOICES
+from .metadata import VALID_CATEGORIES, write_nfo
 from .opensubtitles import Account as OpenSubtitlesAccount, OpenSubtitlesError
 from .providers import check_key
 from .store import ProfileError
@@ -558,6 +559,181 @@ class AdminRoutes:
             h.send_api_error(HTTPStatus.BAD_REQUEST, "That does not look like an API key")
             return
         h.send_json(check_key(provider, key))
+
+    @staticmethod
+    def admin_library_items(h, query):
+        """Return library files and folders so an admin can identify tricky items."""
+        if not h.require_admin(query):
+            return
+        videos = sorted(h.app.library.videos,
+                        key=lambda v: (v.folder.lower(), v.filename.lower()))
+        items = []
+        folders_map: dict[tuple[int, str], dict] = {}
+        for v in videos:
+            items.append({
+                "id": v.id,
+                "title": v.title,
+                "name": v.name,
+                "filename": v.filename,
+                "folder": v.folder,
+                "dir_index": v.dir_index,
+                "category": v.category,
+                "series_id": v.series_id,
+                "season": v.season,
+                "episode": v.episode,
+                "episode_title": v.episode_title,
+                "year": v.year,
+            })
+            if v.folder:
+                fkey = (v.dir_index, v.folder)
+                entry = folders_map.get(fkey)
+                if entry is None:
+                    folders_map[fkey] = {
+                        "dir_index": v.dir_index,
+                        "folder": v.folder,
+                        "count": 1,
+                        "category": v.category,
+                        "title": v.title,
+                    }
+                else:
+                    entry["count"] += 1
+        folders = sorted(folders_map.values(),
+                         key=lambda row: (row["folder"].lower(), row["dir_index"]))
+        h.send_json({"ok": True, "items": items, "folders": folders})
+
+    @staticmethod
+    def admin_library_identify(h, query):
+        """Write a folder or sidecar .nfo and rescan so manual matches persist."""
+        if not h.require_admin(query, write=True):
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+
+        app = h.app
+        scope = str(body.get("scope") or "").strip().lower()
+        kind = str(body.get("kind") or "").strip().lower()
+        title = str(body.get("title") or "").strip()[:300]
+        if scope not in ("folder", "file"):
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Scope must be 'folder' or 'file'")
+            return
+        if kind not in VALID_CATEGORIES:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Kind must be movies, shows, or anime")
+            return
+        if not title:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Title is required")
+            return
+
+        year = None
+        if body.get("year") not in (None, ""):
+            try:
+                year_val = int(body["year"])
+                if 1800 <= year_val <= 2200:
+                    year = year_val
+                else:
+                    raise ValueError
+            except (TypeError, ValueError):
+                h.send_api_error(HTTPStatus.BAD_REQUEST, "Year must be between 1800 and 2200")
+                return
+
+        old_targets: list[tuple[str, str]] = []
+        if scope == "folder":
+            try:
+                dir_index = int(body.get("dir_index"))
+            except (TypeError, ValueError):
+                h.send_api_error(HTTPStatus.BAD_REQUEST, "Valid directory index is required")
+                return
+            folder = str(body.get("folder") or "").strip().strip("/\\")
+            if not folder or dir_index < 0 or dir_index >= len(app.config.media_dirs):
+                h.send_api_error(HTTPStatus.BAD_REQUEST, "Valid subfolder is required")
+                return
+            root = Path(app.config.media_dirs[dir_index].path).resolve()
+            target_dir = (root / folder).resolve()
+            if not target_dir.is_relative_to(root) or target_dir == root or not target_dir.is_dir():
+                h.send_api_error(HTTPStatus.BAD_REQUEST, "Folder not found inside media directory")
+                return
+
+            for v in app.library.videos:
+                if v.dir_index == dir_index and v.folder == folder:
+                    old_targets.append((v.title, v.category))
+            try:
+                if kind in ("shows", "anime"):
+                    movie_nfo = target_dir / "movie.nfo"
+                    if movie_nfo.is_file():
+                        movie_nfo.unlink()
+                    nfo_path = write_nfo(
+                        target_dir / "tvshow.nfo",
+                        root_tag="tvshow",
+                        title=title,
+                        showtitle=title,
+                        category=kind,
+                        year=year,
+                    )
+                else:
+                    for old_name in ("tvshow.nfo", "series.nfo"):
+                        old_path = target_dir / old_name
+                        if old_path.is_file():
+                            old_path.unlink()
+                    nfo_path = write_nfo(
+                        target_dir / "movie.nfo",
+                        root_tag="movie",
+                        title=title,
+                        category="movies",
+                        year=year,
+                    )
+            except OSError as exc:
+                h.send_api_error(HTTPStatus.INTERNAL_SERVER_ERROR, f"Could not write .nfo: {exc}")
+                return
+        else:
+            video = app.library.get(str(body.get("video_id") or ""))
+            path = app.library.absolute_path(video) if video is not None else None
+            if video is None or path is None:
+                h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
+                return
+            old_targets.append((video.title, video.category))
+            try:
+                if kind == "movies":
+                    nfo_path = write_nfo(
+                        path.with_suffix(".nfo"),
+                        root_tag="movie",
+                        title=title,
+                        category="movies",
+                        year=year if year is not None else video.year,
+                    )
+                else:
+                    season = video.season
+                    if body.get("season") not in (None, ""):
+                        season = max(0, int(body["season"]))
+                    episode = video.episode
+                    if body.get("episode") not in (None, ""):
+                        episode = max(0, int(body["episode"]))
+                    ep_title = str(body.get("episode_title") or "").strip()[:300]
+                    nfo_path = write_nfo(
+                        path.with_suffix(".nfo"),
+                        root_tag="episodedetails",
+                        title=ep_title or video.episode_title or title,
+                        showtitle=title,
+                        category=kind,
+                        season=season if season is not None else 1,
+                        episode=episode if episode is not None else 1,
+                        year=year if year is not None else video.year,
+                    )
+            except (TypeError, ValueError):
+                h.send_api_error(HTTPStatus.BAD_REQUEST, "Season and episode must be whole numbers")
+                return
+            except OSError as exc:
+                h.send_api_error(HTTPStatus.INTERNAL_SERVER_ERROR, f"Could not write .nfo: {exc}")
+                return
+
+        if app.metadata is not None:
+            for prev_title, prev_cat in set(old_targets + [(title, kind)]):
+                if prev_cat in ("shows", "anime"):
+                    app.metadata.forget_series(prev_title, prev_cat == "anime")
+            app.metadata.prune_artwork()
+
+        app.library.scan(force=True)
+        log.info("Wrote %s (%s: %s) and rescanned", nfo_path.name, kind, title)
+        h.send_json({"ok": True, "nfo": nfo_path.name, "title": title, "category": kind})
 
     @staticmethod
     def admin_opensubtitles(h, query):

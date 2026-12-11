@@ -200,41 +200,6 @@ body.playing {
               0 0 0 calc(var(--focus-ring) + 5px) var(--accent-glow);
 }
 
-.topbar-back {
-  display: inline-flex;
-  align-items: center;
-  padding: 7px 14px 7px 11px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.14);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--fs-control);
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.topbar-back > * + * {
-  margin-left: 4px;
-}
-
-.topbar-back.hidden {
-  display: none;
-}
-
-.topbar-back:hover,
-.topbar-back:focus {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.topbar-back:focus {
-  outline: none;
-  box-shadow: 0 0 0 var(--focus-ring) var(--accent),
-              0 0 0 calc(var(--focus-ring) + 5px) var(--accent-glow);
-}
-
 .logo-icon {
   display: flex;
   align-items: center;
@@ -2386,11 +2351,6 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
   right: 10px;
 }
 
-[data-profile="phone"] .topbar-back {
-  padding: 6px 10px;
-}
-
-[data-profile="phone"] .topbar-back-label,
 [data-profile="phone"] .logo-text {
   display: none;
 }
@@ -2496,20 +2456,9 @@ body.no-hero #topbar {
   max-width: 70ch;
 }
 
-.series-nav-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  margin-bottom: 14px;
-}
-
-.series-nav-actions > * + * {
-  margin-left: 10px;
-}
-
-.series-back,
-.series-home {
+.series-back {
   display: inline-block;
+  margin-bottom: 14px;
   padding: 8px 18px 8px 14px;
   border: 1px solid rgba(255, 255, 255, 0.25);
   border-radius: 999px;
@@ -2521,15 +2470,9 @@ body.no-hero #topbar {
   cursor: pointer;
 }
 
-.series-home {
-  padding: 8px 18px;
-}
+.series-back:hover { border-color: var(--accent); color: var(--accent); }
 
-.series-back:hover,
-.series-home:hover { border-color: var(--accent); color: var(--accent); }
-
-.series-back:focus,
-.series-home:focus {
+.series-back:focus {
   outline: none;
   box-shadow: 0 0 0 var(--focus-ring) var(--accent),
               0 0 0 calc(var(--focus-ring) + 5px) var(--accent-glow);

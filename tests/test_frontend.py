@@ -551,7 +551,7 @@ class TransportSyncAndStatsTests(unittest.TestCase):
 
 
 class SeriesNavigationTests(unittest.TestCase):
-    """Series & anime views must stay escapable via topbar tabs, brand, Back, and Home."""
+    """Series & anime views must stay escapable via topbar tabs, brand, and Back."""
 
     def test_category_navigation_closes_active_series_and_strips_series_param(self):
         lib_view = read("library-view.js")
@@ -560,16 +560,15 @@ class SeriesNavigationTests(unittest.TestCase):
         self.assertIn("closeSeries(true)", fn.group(0))
         self.assertIn("!state.seriesId", lib_view)
 
-    def test_series_back_and_home_controls_exist_and_show_immediately(self):
+    def test_single_series_back_shows_immediately_without_duplicate_buttons(self):
         html = read("index.html")
         lib_view = read("library-view.js")
         app = read("app.js")
-        for control_id in ('id="topbar-back"', 'id="brand-home"', 'id="series-back"', 'id="series-home"'):
-            self.assertIn(control_id, html)
+        self.assertIn('id="brand-home"', html)
+        self.assertIn('id="series-back"', html)
+        self.assertNotIn('id="topbar-back"', html)
+        self.assertNotIn('id="series-home"', html)
         self.assertIn("el.seriesHero.classList.remove('hidden')", lib_view)
-        self.assertIn("el.topbarBack.classList.remove('hidden')", lib_view)
-        self.assertIn("el.seriesHome.addEventListener", app)
-        self.assertIn("el.topbarBack.addEventListener", app)
         self.assertIn("el.brandHome.addEventListener", app)
 
 

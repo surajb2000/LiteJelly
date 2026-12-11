@@ -2000,7 +2000,7 @@
       .concat($$('.episode-watch', el.library))
       .concat($$('.rail-more', el.library))
       .concat($$('.chip', el.seasonChips))
-      .concat([el.heroPlay, el.heroBrowse, el.seriesPlay, el.seriesBack, el.seriesHome, el.topbarBack]);
+      .concat([el.heroPlay, el.heroBrowse, el.seriesPlay, el.seriesBack]);
     return nodes.filter(node => node && !node.classList.contains('hidden')
       && node.offsetParent !== null);
   }
@@ -2110,13 +2110,11 @@
     el.libraryHeader = $('.library-header');
     el.mainNav = $('#main-nav');
     el.brandHome = $('#brand-home');
-    el.topbarBack = $('#topbar-back');
     el.grid = $('#video-grid');
     el.sectionTitle = $('#section-title');
     el.sectionSubtitle = $('#section-subtitle');
     el.seriesPlot = $('#series-plot');
     el.seriesBack = $('#series-back');
-    el.seriesHome = $('#series-home');
     el.categoryChips = $('#category-chips');
     el.watchChips = $('#watch-chips');
     el.genreControl = $('#genre-control');
@@ -2253,12 +2251,6 @@
       focusFirstCard();
     });
 
-    el.topbarBack.addEventListener('click', () => {
-      closeSeries();
-      focusFirstCard();
-    });
-
-    el.seriesHome.addEventListener('click', () => selectCategory('all'));
     el.brandHome.addEventListener('click', () => selectCategory('all'));
 
     el.searchInput.addEventListener('input', debounce(event => {

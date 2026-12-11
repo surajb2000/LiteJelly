@@ -16,7 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from litejelly.config import MediaDir
 from litejelly.library import Library
-from litejelly.metadata import ArtworkIndex, Metadata, parse_nfo, read_nfo
+from litejelly.metadata import (
+    ArtworkIndex, Metadata, parse_nfo, read_folder_nfo, read_nfo, write_nfo,
+)
 
 logging.getLogger("litejelly.metadata").setLevel(logging.CRITICAL)
 logging.getLogger("litejelly.library").setLevel(logging.CRITICAL)
@@ -276,6 +278,40 @@ class ScanIntegrationTests(unittest.TestCase):
         video.write_bytes(b"x" * 64)
         video.with_suffix(".nfo").write_text(MOVIE_NFO, encoding="utf-8")
         self.assertEqual(self._scan()[0].rating, 7.9)
+
+    def test_write_and_read_folder_nfo_groups_unreadable_filenames(self):
+        mixed = self.root / "mixed"
+        folder = mixed / "random_drop"
+        folder.mkdir(parents=True)
+        clip_a = folder / "xyz.mp4"
+        clip_b = folder / "somerandomgarbage.mkv"
+        clip_a.write_bytes(b"x" * 64)
+        clip_b.write_bytes(b"x" * 64)
+
+        write_nfo(
+            folder / "tvshow.nfo",
+            root_tag="tvshow",
+            title="Fullmetal Alchemist & Friends",
+            showtitle="Fullmetal Alchemist & Friends",
+            category="anime",
+        )
+        self.assertEqual(read_folder_nfo(clip_a, mixed).category, "anime")
+        scanned = Library([MediaDir(str(mixed), "mixed")]).scan()
+        self.assertEqual(len(scanned), 2)
+        self.assertEqual({v.title for v in scanned}, {"Fullmetal Alchemist & Friends"})
+        self.assertEqual({v.category for v in scanned}, {"anime"})
+        self.assertEqual(len({v.series_id for v in scanned}), 1)
+        self.assertNotIn("", {v.series_id for v in scanned})
+
+        # Explicit per-file <movie> override keeps that file as a movie.
+        write_nfo(clip_b.with_suffix(".nfo"), root_tag="movie", title="Stand Alone Film",
+                  category="movies", year=2024)
+        rescanned = Library([MediaDir(str(mixed), "mixed")]).scan()
+        by_name = {v.filename: v for v in rescanned}
+        self.assertEqual(by_name["somerandomgarbage.mkv"].category, "movies")
+        self.assertEqual(by_name["somerandomgarbage.mkv"].title, "Stand Alone Film")
+        self.assertEqual(by_name["somerandomgarbage.mkv"].series_id, "")
+        self.assertEqual(by_name["xyz.mp4"].category, "anime")
 
 
 if __name__ == "__main__":

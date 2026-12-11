@@ -25,6 +25,8 @@ ARTWORK_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")
 # Checked in order; the first that exists wins.
 POSTER_NAMES = ("poster", "folder", "cover", "show", "season-all-poster")
 BACKDROP_NAMES = ("fanart", "backdrop", "background")
+FOLDER_NFO_NAMES = ("tvshow.nfo", "series.nfo", "movie.nfo")
+VALID_CATEGORIES = ("movies", "shows", "anime")
 
 MAX_NFO_BYTES = 512 * 1024
 MAX_PLOT_CHARS = 2000
@@ -42,14 +44,19 @@ class Metadata:
     genres: list[str] = field(default_factory=list)
     studio: str = ""
     aired: str = ""
+    showtitle: str = ""
+    category: str = ""
+    root_tag: str = ""
 
     def is_empty(self) -> bool:
-        return not any([self.title, self.plot, self.year, self.rating,
-                        self.genres, self.studio, self.aired])
+        return not any([self.title, self.showtitle, self.category, self.plot,
+                        self.year, self.rating, self.genres, self.studio, self.aired])
 
     def to_dict(self) -> dict:
         return {
             "title": self.title,
+            "showtitle": self.showtitle,
+            "category": self.category,
             "plot": self.plot,
             "year": self.year,
             "season": self.season,
@@ -94,7 +101,14 @@ def parse_nfo(text: str) -> Metadata | None:
         return None
 
     meta = Metadata()
+    meta.root_tag = root.tag.lower()
     meta.title = _text(root, "title", "originaltitle", "showtitle")[:300]
+    meta.showtitle = _text(root, "showtitle")[:300]
+    if meta.root_tag == "tvshow" and not meta.showtitle:
+        meta.showtitle = meta.title
+    raw_cat = _text(root, "litejellycategory", "category").lower()
+    if raw_cat in VALID_CATEGORIES:
+        meta.category = raw_cat
     meta.plot = _text(root, "plot", "outline", "summary")[:MAX_PLOT_CHARS]
     meta.studio = _text(root, "studio")[:120]
     meta.aired = _text(root, "aired", "premiered", "releasedate")[:40]
@@ -138,6 +152,9 @@ def parse_nfo(text: str) -> Metadata | None:
 
     meta.genres = [g.text.strip() for g in root.findall("genre")
                    if g.text and g.text.strip()][:8]
+    if not meta.category and meta.root_tag in ("tvshow", "episodedetails"):
+        if any(g.lower() == "anime" for g in meta.genres):
+            meta.category = "anime"
 
     return None if meta.is_empty() else meta
 
@@ -145,6 +162,10 @@ def parse_nfo(text: str) -> Metadata | None:
 def read_nfo(path: Path) -> Metadata | None:
     """Load the .nfo beside a video file, if there is one."""
     candidate = path.with_suffix(".nfo")
+    return _read_nfo_file(candidate)
+
+
+def _read_nfo_file(candidate: Path) -> Metadata | None:
     if not candidate.is_file():
         return None
     try:
@@ -156,6 +177,72 @@ def read_nfo(path: Path) -> Metadata | None:
         log.debug("Could not read %s: %s", candidate.name, exc)
         return None
     return parse_nfo(text)
+
+
+def read_folder_nfo(video_path: Path, root_dir: Path | None = None) -> Metadata | None:
+    """Load folder-level tvshow.nfo / series.nfo / movie.nfo (never above ``root_dir``)."""
+    folder = video_path.parent
+    candidates = [folder]
+    parent = folder.parent
+    if parent != folder:
+        candidates.append(parent)
+    resolved_root = root_dir.resolve() if root_dir is not None else None
+    for directory in candidates:
+        if resolved_root is not None:
+            try:
+                if directory.resolve() == resolved_root:
+                    continue
+            except OSError:
+                continue
+        for name in FOLDER_NFO_NAMES:
+            meta = _read_nfo_file(directory / name)
+            if meta is not None:
+                return meta
+    return None
+
+
+def write_nfo(
+    target: Path,
+    *,
+    root_tag: str,
+    title: str,
+    showtitle: str = "",
+    category: str = "",
+    season: int | None = None,
+    episode: int | None = None,
+    year: int | None = None,
+) -> Path:
+    """Write a UTF-8 Kodi-compatible .nfo atomically for persistence across rescans."""
+    tag = root_tag if root_tag in ("movie", "tvshow", "episodedetails") else "movie"
+    root = ElementTree.Element(tag)
+    ElementTree.SubElement(root, "title").text = title.strip()[:300]
+    if showtitle.strip():
+        ElementTree.SubElement(root, "showtitle").text = showtitle.strip()[:300]
+    if category == "anime" and tag in ("tvshow", "episodedetails"):
+        ElementTree.SubElement(root, "genre").text = "Anime"
+    if season is not None:
+        ElementTree.SubElement(root, "season").text = str(int(season))
+    if episode is not None:
+        ElementTree.SubElement(root, "episode").text = str(int(episode))
+    if year is not None:
+        ElementTree.SubElement(root, "year").text = str(int(year))
+
+    if hasattr(ElementTree, "indent"):
+        ElementTree.indent(root, space="  ")
+    payload = '<?xml version="1.0" encoding="UTF-8"?>\n' + ElementTree.tostring(
+        root, encoding="unicode"
+    ) + "\n"
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(payload, encoding="utf-8")
+        os.replace(tmp, target)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+    return target
 
 
 class ArtworkIndex:

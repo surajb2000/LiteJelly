@@ -916,7 +916,6 @@
       el.seasonChips.classList.add('hidden');
 
       if (!group) {
-        if (el.topbarBack) el.topbarBack.classList.add('hidden');
         el.seriesHero.classList.add('hidden');
         el.episodeSection.classList.add('hidden');
         el.castSection.classList.add('hidden');
@@ -927,7 +926,6 @@
         return;
       }
 
-      if (el.topbarBack) el.topbarBack.classList.remove('hidden');
       syncNav();
 
       const sorted = group.episodes.slice().sort(compareByEpisode);

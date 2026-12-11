@@ -62,6 +62,8 @@ class CategoryTests(unittest.TestCase):
 
     def test_mixed_folder_is_judged_by_the_filename(self):
         self.assertEqual(resolve_category("mixed", True), "shows")
+        self.assertEqual(resolve_category("mixed", True, anime_hint=True), "anime")
+        self.assertEqual(resolve_category("mixed", False, anime_hint=True), "movies")
         self.assertEqual(resolve_category("mixed", False), "movies")
 
     def test_unknown_content_type_behaves_like_mixed(self):
@@ -177,6 +179,87 @@ class ScanGroupingTests(unittest.TestCase):
         payload = self._scan(MediaDir(str(self.shows), "shows"))[0].to_dict()
         for key in ("title", "category", "series_id", "episode_title", "season", "episode"):
             self.assertIn(key, payload)
+
+    def test_versioned_fansub_anime_in_mixed_folder_groups_as_one_anime(self):
+        folder = self.root / "mixed_media" / "[Judas] Tensei Shitara Slime Datta Ken (Season 04)"
+        folder.mkdir(parents=True)
+        for ep in (18, 19, 20, 24):
+            (folder / f"[Judas] Tensei Shitara Slime Datta Ken - S04E{ep}v2.mkv").write_bytes(b"x" * 64)
+        (self.root / "mixed_media" / "[2GB LITE] [1080p] [Classic Hindi DVDRip AAC].mp4").write_bytes(b"x" * 64)
+        (self.root / "mixed_media" / "The.Mentalist.S04E01.mkv").write_bytes(b"x" * 64)
+
+        videos = self._scan(MediaDir(str(self.root / "mixed_media"), "mixed"))
+        anime_videos = [v for v in videos if "Slime" in v.filename]
+        self.assertEqual(len(anime_videos), 4)
+        self.assertEqual({v.category for v in anime_videos}, {"anime"})
+        self.assertEqual(len({v.series_id for v in anime_videos}), 1)
+        self.assertNotIn("", {v.series_id for v in anime_videos})
+        self.assertEqual(sorted((v.season, v.episode) for v in anime_videos),
+                         [(4, 18), (4, 19), (4, 20), (4, 24)])
+        self.assertEqual({v.episode_title for v in anime_videos}, {""})
+
+        movie = next(v for v in videos if v.filename.endswith(".mp4"))
+        self.assertEqual(movie.category, "movies")
+        self.assertEqual(movie.series_id, "")
+
+        show = next(v for v in videos if "Mentalist" in v.filename)
+        self.assertEqual(show.category, "shows")
+
+    def test_anime_dash_and_alt_episode_formats_parse_cleanly(self):
+        sub = self.root / "mixed_dash"
+        sub.mkdir()
+        (sub / "[SubsPlease] Sousou no Frieren - 01v2 (1080p) [ABC123].mkv").write_bytes(b"x" * 64)
+        (sub / "[SubsPlease] Sousou no Frieren - 02 (1080p) [DEF456].mkv").write_bytes(b"x" * 64)
+        (sub / "Anime" / "Mob Psycho 100" / "Episode 05.mkv").parent.mkdir(parents=True)
+        (sub / "Anime" / "Mob Psycho 100" / "Mob Psycho 100 Episode 05.mkv").write_bytes(b"x" * 64)
+        (sub / "Spider-Man - 2012.mkv").write_bytes(b"x" * 64)
+
+        videos = self._scan(MediaDir(str(sub), "mixed"))
+        frieren = [v for v in videos if "Frieren" in v.filename]
+        self.assertEqual(len(frieren), 2)
+        self.assertEqual({v.category for v in frieren}, {"anime"})
+        self.assertEqual(len({v.series_id for v in frieren}), 1)
+        self.assertEqual(sorted(v.episode for v in frieren), [1, 2])
+
+        mob = next(v for v in videos if "Mob Psycho" in v.filename)
+        self.assertEqual(mob.category, "anime")
+        self.assertEqual(mob.episode, 5)
+
+        movie = next(v for v in videos if "Spider-Man" in v.filename)
+        self.assertEqual(movie.category, "movies")
+        self.assertEqual(movie.series_id, "")
+
+    def test_folder_fallback_groups_bare_numbers_and_garbage_names_in_series_folder(self):
+        dandadan = self.root / "mixed_folder_fallback" / "Dandadan"
+        dandadan.mkdir(parents=True)
+        for name in ("01.mkv", "02.mkv", "xyz.mp4"):
+            (dandadan / name).write_bytes(b"x" * 64)
+
+        season2 = self.root / "mixed_folder_fallback" / "My Show" / "Season 02"
+        season2.mkdir(parents=True)
+        (season2 / "01.mkv").write_bytes(b"x" * 64)
+        (season2 / "02.mkv").write_bytes(b"x" * 64)
+
+        movies_col = self.root / "mixed_folder_fallback" / "Movies Collection"
+        movies_col.mkdir(parents=True)
+        (movies_col / "Inception.2010.mkv").write_bytes(b"x" * 64)
+        (movies_col / "Arrival.2016.mkv").write_bytes(b"x" * 64)
+
+        videos = self._scan(MediaDir(str(self.root / "mixed_folder_fallback"), "mixed"))
+
+        dan = [v for v in videos if "Dandadan" in v.folder]
+        self.assertEqual(len(dan), 3)
+        self.assertEqual(len({v.series_id for v in dan}), 1)
+        self.assertEqual({v.title for v in dan}, {"Dandadan"})
+        self.assertNotIn("", {v.series_id for v in dan})
+
+        s2 = [v for v in videos if "My Show" in v.folder]
+        self.assertEqual({v.title for v in s2}, {"My Show"})
+        self.assertEqual({v.season for v in s2}, {2})
+
+        col = [v for v in videos if "Movies Collection" in v.folder]
+        self.assertEqual({v.category for v in col}, {"movies"})
+        self.assertEqual({v.series_id for v in col}, {""})
 
 
 if __name__ == "__main__":

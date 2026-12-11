@@ -199,6 +199,50 @@
       </section>
 
       <section class="card">
+        <h2>Identify media</h2>
+        <p class="hint">
+          Fix badly named files or assign a whole folder to a series, anime, or
+          movie. Saves a <code>.nfo</code> file inside the media folder so the
+          match survives rescans.
+        </p>
+        <div class="field">
+          <label for="id-scope">Apply to</label>
+          <select id="id-scope">
+            <option value="folder">Whole folder</option>
+            <option value="file">Single file</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="id-target">Folder or file</label>
+          <select id="id-target"></select>
+        </div>
+        <div class="field">
+          <label for="id-kind">Category</label>
+          <select id="id-kind">
+            <option value="anime">Anime</option>
+            <option value="shows">Show</option>
+            <option value="movies">Movie</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="id-title">Series or movie title</label>
+          <input type="text" id="id-title" placeholder="Exact series or movie name">
+        </div>
+        <div class="field" id="id-ep-fields" hidden>
+          <label for="id-season">Season / Episode / Episode title</label>
+          <div class="actions">
+            <input type="number" id="id-season" min="0" placeholder="Season" style="max-width:110px">
+            <input type="number" id="id-episode" min="0" placeholder="Episode" style="max-width:110px">
+            <input type="text" id="id-ep-title" placeholder="Episode title (optional)">
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn" id="id-save">Save .nfo &amp; rescan</button>
+          <span id="id-status" class="save-status" role="status"></span>
+        </div>
+      </section>
+
+      <section class="card">
         <h2>Metadata cache</h2>
         <p class="hint">
           Answers are kept on disk so a scan never waits on a third party.

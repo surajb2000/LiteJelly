@@ -824,6 +824,62 @@ class LiveServerTests(unittest.TestCase):
         titles = [show["title"] for show in meta["shows"]]
         self.assertIn("Some Show", titles)
 
+    def test_admin_identify_endpoints_require_auth_and_write_nfo(self):
+        conn = self.connect()
+        conn.request("GET", "/api/admin/library/items")
+        resp = conn.getresponse()
+        self.assertEqual(resp.status, 401)
+        resp.read()
+        conn.request("POST", "/api/admin/library/identify", body="{}", headers=WRITE_HEADERS)
+        resp = conn.getresponse()
+        self.assertEqual(resp.status, 401)
+        resp.read()
+        conn.close()
+
+        conn, cookie = self.authed()
+        self.addCleanup(conn.close)
+        headers = dict(WRITE_HEADERS, Cookie=cookie)
+
+        # Reject path traversal on folder identify.
+        conn.request("POST", "/api/admin/library/identify", headers=headers,
+                     body=json.dumps({"scope": "folder", "dir_index": 0,
+                                      "folder": "../outside", "kind": "anime", "title": "Nope"}))
+        resp = conn.getresponse()
+        self.assertEqual(resp.status, 400)
+        resp.read()
+
+        conn.request("GET", "/api/admin/library/items", headers={"Cookie": cookie})
+        listing = json.loads(conn.getresponse().read())
+        self.assertTrue(listing["ok"])
+        target_item = next(item for item in listing["items"] if item["title"] == "Some Show")
+        target_id = target_item["id"]
+        target_path = self.app.library.absolute_path(self.app.library.get(target_id))
+
+        def _restore_fixture():
+            nfo = target_path.with_suffix(".nfo")
+            if nfo.exists():
+                nfo.unlink()
+            self.app.library.scan(force=True)
+
+        self.addCleanup(_restore_fixture)
+
+        conn.request("POST", "/api/admin/library/identify", headers=headers,
+                     body=json.dumps({"scope": "file", "video_id": target_id,
+                                      "kind": "anime", "title": "Renamed Anime",
+                                      "season": 2, "episode": 5, "episode_title": "Fifth"}))
+        res = conn.getresponse()
+        self.assertEqual(res.status, 200)
+        body = json.loads(res.read())
+        self.assertEqual(body["category"], "anime")
+        self.assertTrue(body["nfo"].endswith(".nfo"))
+
+        updated = self.app.library.get(target_id)
+        self.assertEqual(updated.category, "anime")
+        self.assertEqual(updated.title, "Renamed Anime")
+        self.assertEqual(updated.season, 2)
+        self.assertEqual(updated.episode, 5)
+        self.assertEqual(updated.episode_title, "Fifth")
+
     def test_infinity_cannot_poison_the_library(self):
         """Measured: json.loads accepts a bare Infinity, max(0.0, inf) keeps it,
         SQLite stores it, and json.dumps writes it back out as Infinity, which

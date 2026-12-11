@@ -11,7 +11,7 @@ import threading
 from dataclasses import dataclass, asdict
 from pathlib import Path
 
-from .metadata import ArtworkIndex, read_nfo
+from .metadata import ArtworkIndex, read_folder_nfo, read_nfo
 
 log = logging.getLogger("litejelly.library")
 
@@ -31,8 +31,17 @@ _NOISE = re.compile(
     re.IGNORECASE,
 )
 _YEAR = re.compile(r"\b(19\d{2}|20\d{2})\b")
-_EPISODE = re.compile(r"\bS(\d{1,2})[ ._-]?E(\d{1,3})\b", re.IGNORECASE)
+_EPISODE = re.compile(r"\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:v\d+)?\b", re.IGNORECASE)
+_EPISODE_X = re.compile(r"\b([1-9]|[12]\d)x(\d{2,3})(?:v\d+)?\b", re.IGNORECASE)
+_EPISODE_WORD = re.compile(r"\b(?:Episode|Ep\.?)[ ._-]?(\d{1,3})(?:v\d+)?\b", re.IGNORECASE)
+_EPISODE_DASH = re.compile(r"\s+[-–—]\s+(\d{2,3})(?:v\d+)?\b(.*)$", re.IGNORECASE)
+_FANSUB_PREFIX = re.compile(r"^\s*\[([^\]]+)\]")
 _BRACKETS = re.compile(r"[\[\(\{][^\]\)\}]*[\]\)\}]")
+_SEASON_DIR = re.compile(r"^(?:season[ ._-]*(\d{1,2})|s(\d{1,2})|specials?|extras?|bonus|subs?)$",
+                         re.IGNORECASE)
+_BARE_EP = re.compile(r"^\s*(?:ep(?:isode)?\.?[ ._-]*|part[ ._-]*)?(\d{1,3})(?:v\d+)?\s*$",
+                      re.IGNORECASE)
+_CATEGORY_DIRS = {"anime", "animes", "shows", "tv", "series", "movies", "films"}
 _ACRONYMS = {"tv", "us", "uk", "hd", "3d", "ii", "iii", "iv", "vi", "vii", "viii", "ix"}
 
 
@@ -67,6 +76,9 @@ def _strip_release_group(stem: str) -> str:
     if not match:
         return stem
     before = stem[: match.start()]
+    tag = match.group(1)
+    if _EPISODE.fullmatch(tag):
+        return stem
     # Not a group tag when it is half of a hyphenated format name (WEB-DL,
     # BLU-RAY, DTS-HD, H-264).
     if re.search(r"(?:web|blu|dts|h|x|true)$", before, re.IGNORECASE):
@@ -74,22 +86,79 @@ def _strip_release_group(stem: str) -> str:
     return before
 
 
+def _match_episode(dashed: str, working: str, has_fansub: bool):
+    """Find (season, episode, cleaned_show_text, episode_title) or None."""
+    match = _EPISODE.search(working)
+    if match:
+        return (
+            {"season": int(match.group(1)), "episode": int(match.group(2))},
+            working[: match.start()].strip() or working,
+            _clean_fragment(working[match.end():]),
+        )
+
+    match = _EPISODE_X.search(working)
+    if match:
+        return (
+            {"season": int(match.group(1)), "episode": int(match.group(2))},
+            working[: match.start()].strip() or working,
+            _clean_fragment(working[match.end():]),
+        )
+
+    match = _EPISODE_WORD.search(working)
+    if match:
+        return (
+            {"season": 1, "episode": int(match.group(1))},
+            working[: match.start()].strip() or working,
+            _clean_fragment(working[match.end():]),
+        )
+
+    match = _EPISODE_DASH.search(dashed)
+    if match:
+        ep_num = int(match.group(1))
+        tail_raw = match.group(2).replace("_", " ").replace(".", " ").replace("-", " ")
+        tail_clean = _clean_fragment(tail_raw)
+        if 1 <= ep_num < 1900 and (not tail_clean or has_fansub):
+            head = dashed[: match.start()].replace("_", " ").replace(".", " ").replace("-", " ")
+            head = re.sub(r"\s+", " ", head).strip()
+            return ({"season": 1, "episode": ep_num}, head or working, tail_clean)
+
+    return None
+
+
+def _is_fansub_name(filename: str) -> bool:
+    match = _FANSUB_PREFIX.match(filename)
+    if not match:
+        return False
+    tag = match.group(1).strip()
+    if not tag or _NOISE.fullmatch(tag) or re.match(r"^\d+(?:\.\d+)?\s*[mg]b\b", tag, re.I):
+        return False
+    return True
+
+
+def is_anime_release(filename: str, rel: str = "") -> bool:
+    """True when folder hierarchy or fansub naming clearly marks an episode as anime."""
+    parts = [part.strip().lower() for part in Path(rel).parts[:-1]]
+    if any(part in ("anime", "animes") for part in parts):
+        return True
+    if _is_fansub_name(filename):
+        return True
+    if any(_is_fansub_name(part) for part in Path(rel).parts[:-1]):
+        return True
+    return False
+
+
 def parse_title(filename: str) -> dict:
     """Derive a display title (plus year/episode info) from a filename."""
     stem = os.path.splitext(filename)[0]
-    working = _BRACKETS.sub(" ", stem)
-    working = _strip_release_group(working.strip())
-    working = working.replace("_", " ").replace(".", " ").replace("-", " ")
+    dashed = _strip_release_group(_BRACKETS.sub(" ", stem).strip())
+    working = dashed.replace("_", " ").replace(".", " ").replace("-", " ")
     working = re.sub(r"\s+", " ", working).strip()
 
     episode = None
     episode_title = ""
-    match = _EPISODE.search(working)
-    if match:
-        episode = {"season": int(match.group(1)), "episode": int(match.group(2))}
-        # Whatever follows SxxExx is usually the episode name.
-        episode_title = _clean_fragment(working[match.end():])
-        working = working[: match.start()].strip() or working
+    found = _match_episode(dashed, working, _is_fansub_name(filename))
+    if found is not None:
+        episode, working, episode_title = found
 
     year = None
     year_match = _YEAR.search(working)
@@ -121,11 +190,13 @@ def _clean_fragment(text: str) -> str:
     return _smart_title(cleaned)
 
 
-def resolve_category(content_type: str, has_episode: bool) -> str:
+def resolve_category(content_type: str, has_episode: bool, anime_hint: bool = False) -> str:
     """A tagged folder wins; an untagged one is judged by the filename."""
     if content_type in ("movies", "shows", "anime"):
         return content_type
-    return "shows" if has_episode else "movies"
+    if not has_episode:
+        return "movies"
+    return "anime" if anime_hint else "shows"
 
 
 def series_key(category: str, title: str) -> str:
@@ -139,31 +210,105 @@ def series_key(category: str, title: str) -> str:
     return digest[:16]
 
 
-def _merge_nfo(parsed: dict, nfo) -> dict:
-    """Let a .nfo override what the filename guessed, field by field.
+def _merge_nfo(parsed: dict, nfo, folder_nfo=None) -> dict:
+    """Let .nfo metadata override what the filename guessed, field by field.
 
-    Only fields the file actually supplies are replaced: a .nfo with just a
-    plot should not wipe an episode number the filename got right.
+    ``folder_nfo`` (e.g. tvshow.nfo) provides series/folder defaults first, then
+    per-file ``nfo`` overrides episode-specific details.
     """
     merged = dict(parsed)
-    episode = dict(merged.get("episode") or {})
+    merged.setdefault("category_override", "")
+    merged.setdefault("kind_override", "")
 
-    if nfo.season is not None:
-        episode["season"] = nfo.season
-    if nfo.episode is not None:
-        episode["episode"] = nfo.episode
-    if episode.get("season") is not None and episode.get("episode") is not None:
-        merged["episode"] = episode
+    for layer in (folder_nfo, nfo):
+        if layer is None:
+            continue
+        episode = dict(merged.get("episode") or {})
+        if layer.season is not None:
+            episode["season"] = layer.season
+        if layer.episode is not None:
+            episode["episode"] = layer.episode
+        if episode.get("season") is not None and episode.get("episode") is not None:
+            merged["episode"] = episode
+        elif layer.season is not None and episode.get("episode") is not None:
+            merged["episode"] = episode
 
-    if nfo.title:
-        # For an episode the <title> is the episode name, not the series.
-        if merged.get("episode"):
-            merged["episode_title"] = nfo.title
-        else:
-            merged["title"] = nfo.title
-    if nfo.year is not None:
-        merged["year"] = nfo.year
+        if layer.category in ("movies", "shows", "anime"):
+            merged["category_override"] = layer.category
+
+        tag = getattr(layer, "root_tag", "")
+        if tag == "movie" and layer.season is None and layer.episode is None and not layer.showtitle:
+            merged["kind_override"] = "movie"
+            merged["category_override"] = layer.category or "movies"
+            merged["episode"] = None
+            merged["episode_title"] = ""
+        elif tag in ("tvshow", "episodedetails"):
+            merged["kind_override"] = "series"
+            if layer.category in ("shows", "anime"):
+                merged["category_override"] = layer.category
+            elif merged.get("category_override") == "movies":
+                merged["category_override"] = ""
+
+        if getattr(layer, "showtitle", ""):
+            merged["title"] = layer.showtitle
+        if layer.title:
+            if tag == "tvshow":
+                merged["title"] = layer.title
+            elif merged.get("episode") or tag == "episodedetails":
+                merged["episode_title"] = layer.title
+            else:
+                merged["title"] = layer.title
+        if layer.year is not None:
+            merged["year"] = layer.year
     return merged
+
+
+def _combine_nfo_meta(folder_nfo, file_nfo):
+    """Build combined Metadata for rating/plot/genres lookup from folder + file NFOs."""
+    if folder_nfo is None:
+        return file_nfo
+    if file_nfo is None:
+        return folder_nfo
+    data = folder_nfo.to_dict()
+    for key, value in file_nfo.to_dict().items():
+        if value not in (None, "", []):
+            data[key] = value
+    return type(file_nfo)(**data)
+
+
+def _series_folder_info(rel: str) -> tuple[str, int | None]:
+    """Derive (clean_series_title, season_hint) from the parent folders of ``rel``."""
+    parts = Path(rel).parts[:-1]
+    folder_season = None
+    for part in reversed(parts):
+        season_match = _SEASON_DIR.match(part.strip())
+        if season_match:
+            num = season_match.group(1) or season_match.group(2)
+            if num and folder_season is None:
+                folder_season = int(num)
+            continue
+        if part.strip().lower() in _CATEGORY_DIRS:
+            continue
+        cleaned = parse_title(part)["title"]
+        if cleaned:
+            return cleaned, folder_season
+    return "", folder_season
+
+
+def _has_anonymous_title(filename: str) -> bool:
+    """True when filename has no show name (e.g. '01.mkv', 'Episode 02.mkv', 'S01E01.mkv')."""
+    stem = os.path.splitext(filename)[0]
+    cleaned = _NOISE.sub(" ", _strip_release_group(_BRACKETS.sub(" ", stem).strip()))
+    cleaned = re.sub(r"[._-]+", " ", cleaned).strip()
+    if not cleaned:
+        return True
+    if _BARE_EP.fullmatch(cleaned):
+        return True
+    for pattern in (_EPISODE, _EPISODE_X, _EPISODE_WORD):
+        match = pattern.search(cleaned)
+        if match and not cleaned[: match.start()].strip():
+            return True
+    return False
 
 
 def display_name(parsed: dict) -> str:
@@ -603,8 +748,93 @@ class Library:
             with self._lock:
                 self._scanning = False
 
+    def _apply_folder_fallback(self, drafts: list[dict]) -> None:
+        """Keep files in a series/mixed subfolder grouped when names are missing or messy."""
+        by_folder: dict[tuple[int, str], list[dict]] = {}
+        for item in drafts:
+            if item["folder"] and item["content_type"] != "movies":
+                by_folder.setdefault((item["dir_index"], item["folder"]), []).append(item)
+
+        for group in by_folder.values():
+            folder_title = group[0]["folder_title"]
+            folder_season = group[0]["folder_season"]
+
+            # 1. Anonymous numbered filenames (01.mkv, Episode 02.mkv, S01E01.mkv) inherit folder name.
+            for item in group:
+                if item["kind_override"] == "movie":
+                    continue
+                if item["ep"] and item["anonymous_title"] and folder_title and not item["has_explicit_show"]:
+                    item["parsed"]["title"] = folder_title
+                    if item["ep"]["season"] == 1 and folder_season is not None:
+                        item["ep"]["season"] = folder_season
+
+            # 2. Identify whether siblings in this folder belong to one series.
+            named_series = [
+                item for item in group
+                if item["ep"] and item["kind_override"] != "movie" and not item["anonymous_title"]
+            ]
+            if not named_series:
+                named_series = [
+                    item for item in group
+                    if item["ep"] and item["kind_override"] != "movie" and item["parsed"]["title"]
+                ]
+            dominant_title = ""
+            dominant_category = ""
+            if named_series:
+                title_counts: dict[str, int] = {}
+                for item in named_series:
+                    t = item["parsed"]["title"]
+                    title_counts[t] = title_counts.get(t, 0) + 1
+                dominant_title = max(title_counts, key=title_counts.get)
+                dominant_category = next(
+                    item["category"] for item in named_series
+                    if item["parsed"]["title"] == dominant_title
+                )
+            elif any(item["kind_override"] == "series" for item in group):
+                series_item = next(item for item in group if item["kind_override"] == "series")
+                dominant_title = series_item["parsed"]["title"] or folder_title
+                dominant_category = series_item["category"]
+
+            unnumbered = [
+                item for item in group
+                if not item["ep"] and item["kind_override"] != "movie"
+                and (item["parsed"]["year"] is None or item["kind_override"] == "series")
+            ]
+            should_group = bool(
+                (dominant_title and unnumbered)
+                or (len(group) >= 2 and len(unnumbered) >= 2 and folder_title)
+                or any(item["kind_override"] == "series" and not item["ep"] for item in group)
+            )
+            if not should_group:
+                continue
+
+            series_title = dominant_title or folder_title
+            if not series_title:
+                continue
+            max_ep = max((item["ep"]["episode"] for item in group if item["ep"]), default=0)
+            next_ep = max_ep + 1
+            for item in sorted(unnumbered, key=lambda d: d["filename"].lower()):
+                orig_title = item["parsed"]["title"]
+                if (orig_title and orig_title.lower() != series_title.lower()
+                        and not _BARE_EP.fullmatch(orig_title)):
+                    item["parsed"]["episode_title"] = item["parsed"]["episode_title"] or orig_title
+                item["parsed"]["title"] = series_title
+                season_num = folder_season if folder_season is not None else 1
+                item["ep"] = {"season": season_num, "episode": next_ep}
+                item["parsed"]["episode"] = item["ep"]
+                next_ep += 1
+                if item["category_override"]:
+                    item["category"] = item["category_override"]
+                elif dominant_category:
+                    item["category"] = dominant_category
+                else:
+                    item["category"] = resolve_category(
+                        item["content_type"], True,
+                        anime_hint=is_anime_release(item["filename"], item["rel"]),
+                    )
+
     def _walk(self, dirs) -> list[Video]:
-        videos: list[Video] = []
+        drafts: list[dict] = []
         artwork = ArtworkIndex()
         for index, entry in enumerate(dirs):
             root_dir = entry.path
@@ -613,7 +843,7 @@ class Library:
             try:
                 for root, dirs, files in os.walk(root_dir):
                     if self._stop.is_set():
-                        return videos
+                        return []
                     dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
                     for filename in files:
                         if os.path.splitext(filename)[1].lower() not in VIDEO_EXTENSIONS:
@@ -627,48 +857,112 @@ class Library:
                         if stat.st_size == 0:
                             continue
                         rel = full.relative_to(base).as_posix()
+                        folder = str(Path(rel).parent.as_posix()) if "/" in rel else ""
+                        folder_title, folder_season = _series_folder_info(rel)
+
                         parsed = parse_title(filename)
-                        # A hand-written .nfo beats anything guessed from a filename.
+                        anonymous_title = _has_anonymous_title(filename)
+                        if parsed["episode"] is None and folder and entry.content_type != "movies":
+                            stem_clean = _NOISE.sub(" ", _BRACKETS.sub(" ", Path(filename).stem)).strip()
+                            bare_match = _BARE_EP.fullmatch(stem_clean)
+                            if bare_match:
+                                parsed["episode"] = {
+                                    "season": folder_season or 1,
+                                    "episode": int(bare_match.group(1)),
+                                }
+                                anonymous_title = True
+
+                        # Sidecar & folder .nfo metadata beats filename heuristics.
+                        folder_nfo = read_folder_nfo(full, base)
                         nfo = read_nfo(full)
-                        if nfo is not None:
-                            parsed = _merge_nfo(parsed, nfo)
-                        ep = parsed["episode"] or {}
-                        category = resolve_category(entry.content_type, bool(ep))
-                        poster = artwork.find(full, "poster")
-                        backdrop = artwork.find(full, "backdrop")
-                        modified = datetime.datetime.fromtimestamp(
-                            stat.st_mtime, tz=datetime.timezone.utc)
-                        video = Video(
-                            id=_make_id(root_key, rel),
-                            legacy_id=_make_id(index, rel),
-                            root_path=root_key,
-                            name=display_name(parsed),
-                            title=parsed["title"],
-                            filename=filename,
-                            path=rel,
-                            dir_index=index,
-                            folder=str(Path(rel).parent.as_posix()) if "/" in rel else "",
-                            content_type=entry.content_type,
-                            category=category,
-                            # Only episodes form a series; a movie stands alone.
-                            series_id=series_key(category, parsed["title"]) if ep else "",
-                            size=stat.st_size,
-                            size_human=human_size(stat.st_size),
-                            modified=modified.isoformat(),
-                            modified_ts=stat.st_mtime,
-                            extension=full.suffix.lstrip(".").lower(),
-                            episode_title=parsed["episode_title"],
-                            year=parsed["year"],
-                            rating=nfo.rating if nfo else None,
-                            has_poster=poster is not None,
-                            meta=nfo.to_dict() if nfo else None,
-                            poster_path=str(poster) if poster else "",
-                            backdrop_path=str(backdrop) if backdrop else "",
-                            season=ep.get("season"),
-                            episode=ep.get("episode"),
+                        combined_nfo = _combine_nfo_meta(folder_nfo, nfo)
+                        has_explicit_show = bool(
+                            (nfo and (nfo.showtitle or nfo.root_tag == "tvshow"))
+                            or (folder_nfo and (folder_nfo.showtitle or folder_nfo.root_tag == "tvshow"))
                         )
-                        self._apply_online(video)
-                        videos.append(video)
+                        if combined_nfo is not None:
+                            parsed = _merge_nfo(parsed, nfo, folder_nfo)
+
+                        ep = parsed.get("episode") or None
+                        cat_override = parsed.get("category_override") or ""
+                        kind_override = parsed.get("kind_override") or ""
+                        if cat_override:
+                            category = cat_override
+                        else:
+                            category = resolve_category(
+                                entry.content_type,
+                                bool(ep) or kind_override == "series",
+                                anime_hint=(bool(ep) or kind_override == "series") and is_anime_release(filename, rel),
+                            )
+
+                        drafts.append({
+                            "entry": entry,
+                            "root_key": root_key,
+                            "dir_index": index,
+                            "content_type": entry.content_type,
+                            "full": full,
+                            "rel": rel,
+                            "folder": folder,
+                            "filename": filename,
+                            "stat": stat,
+                            "parsed": parsed,
+                            "ep": ep,
+                            "category": category,
+                            "folder_title": folder_title,
+                            "folder_season": folder_season,
+                            "anonymous_title": anonymous_title,
+                            "has_explicit_show": has_explicit_show,
+                            "category_override": cat_override,
+                            "kind_override": kind_override,
+                            "nfo": combined_nfo,
+                        })
             except OSError as exc:
                 log.warning("Could not scan %s: %s", root_dir, exc)
+
+        self._apply_folder_fallback(drafts)
+
+        videos: list[Video] = []
+        for item in drafts:
+            full = item["full"]
+            parsed = item["parsed"]
+            ep = item["ep"] or {}
+            category = item["category"]
+            nfo = item["nfo"]
+            stat = item["stat"]
+            poster = artwork.find(full, "poster")
+            backdrop = artwork.find(full, "backdrop")
+            modified = datetime.datetime.fromtimestamp(
+                stat.st_mtime, tz=datetime.timezone.utc)
+            is_series = bool(ep) or item["kind_override"] == "series"
+            video = Video(
+                id=_make_id(item["root_key"], item["rel"]),
+                legacy_id=_make_id(item["dir_index"], item["rel"]),
+                root_path=item["root_key"],
+                name=display_name(parsed),
+                title=parsed["title"],
+                filename=item["filename"],
+                path=item["rel"],
+                dir_index=item["dir_index"],
+                folder=item["folder"],
+                content_type=item["content_type"],
+                category=category,
+                # Only episodes form a series; a movie stands alone.
+                series_id=series_key(category, parsed["title"]) if is_series else "",
+                size=stat.st_size,
+                size_human=human_size(stat.st_size),
+                modified=modified.isoformat(),
+                modified_ts=stat.st_mtime,
+                extension=full.suffix.lstrip(".").lower(),
+                episode_title=parsed["episode_title"],
+                year=parsed["year"],
+                rating=nfo.rating if nfo else None,
+                has_poster=poster is not None,
+                meta=nfo.to_dict() if nfo else None,
+                poster_path=str(poster) if poster else "",
+                backdrop_path=str(backdrop) if backdrop else "",
+                season=ep.get("season"),
+                episode=ep.get("episode"),
+            )
+            self._apply_online(video)
+            videos.append(video)
         return videos
