@@ -44,11 +44,6 @@ _BARE_EP = re.compile(r"^\s*(?:ep(?:isode)?\.?[ ._-]*|part[ ._-]*)?(\d{1,3})(?:v
                       re.IGNORECASE)
 _CATEGORY_DIRS = {"anime", "animes", "shows", "tv", "series", "movies", "films"}
 _MOVIE_DIRS = {"movies", "films"}
-_FILM_RELEASE_MARKERS = re.compile(
-    r"\b(?:bluray|blu[ ._-]?ray|bdrip|brrip|webrip|web[ ._-]?dl|hdrip|dvdrip|"
-    r"remux|imax|director'?s?[ ._-]?cut|theatrical|unrated)\b",
-    re.IGNORECASE,
-)
 _ACRONYMS = {"tv", "us", "uk", "hd", "3d", "ii", "iii", "iv", "vi", "vii", "viii", "ix"}
 
 
@@ -845,20 +840,28 @@ class Library:
                         anime_hint=is_anime_release(item["filename"], item["rel"]),
                     )
 
+    @staticmethod
+    def _has_real_unbracketed_title(filename: str) -> bool:
+        """True when a filename leaves at least one non-noise word outside brackets."""
+        stem = os.path.splitext(filename)[0]
+        stripped = _BRACKETS.sub(" ", stem).replace("_", " ").replace(".", " ").replace("-", " ")
+        cleaned = re.sub(r"\s+", " ", _NOISE.sub(" ", stripped)).strip(" -–—")
+        return bool(cleaned and not cleaned.isdigit())
+
     def _is_confident_movie(self, filename: str, rel: str, parsed: dict) -> bool:
-        """True when an untagged non-episodic file carries strong film evidence."""
+        """True when an untagged non-episodic file carries strong film evidence.
+
+        Release markers alone (like DVDRip/BluRay) and bracket-only tag filenames
+        are not enough without a release year or explicit Movies/Films folder.
+        """
         parts = [part.strip().lower() for part in Path(rel).parts[:-1]]
         if any(part in _MOVIE_DIRS for part in parts):
-            return True
-        if parsed.get("year") is not None:
-            return True
-        if _FILM_RELEASE_MARKERS.search(filename):
             return True
         if self.metadata is not None and self.metadata.cached_movie(
             parsed.get("title", ""), parsed.get("year")
         ) is not None:
             return True
-        return False
+        return parsed.get("year") is not None and self._has_real_unbracketed_title(filename)
 
     def _walk(self, dirs) -> list[Video]:
         drafts: list[dict] = []

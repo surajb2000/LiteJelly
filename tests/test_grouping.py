@@ -198,9 +198,9 @@ class ScanGroupingTests(unittest.TestCase):
                          [(4, 18), (4, 19), (4, 20), (4, 24)])
         self.assertEqual({v.episode_title for v in anime_videos}, {""})
 
-        movie = next(v for v in videos if v.filename.endswith(".mp4"))
-        self.assertEqual(movie.category, "movies")
-        self.assertEqual(movie.series_id, "")
+        other = next(v for v in videos if v.filename.endswith(".mp4"))
+        self.assertEqual(other.category, "unrecognized")
+        self.assertEqual(other.series_id, "")
 
         show = next(v for v in videos if "Mentalist" in v.filename)
         self.assertEqual(show.category, "shows")
@@ -268,19 +268,28 @@ class ScanGroupingTests(unittest.TestCase):
         (sub / "random_dir").mkdir()
         (sub / "random_dir" / "xyz.mp4").write_bytes(b"x" * 64)
         (sub / "somerandomgarbage.mkv").write_bytes(b"x" * 64)
-        (sub / "Inception (2010).mkv").write_bytes(b"x" * 64)
+        (sub / "classic-hindi-dvdrip-aac-x265-hevc").mkdir()
+        (sub / "classic-hindi-dvdrip-aac-x265-hevc" / "[2GB LITE] [1080p] [Classic Hindi DVDRip AAC] [x265 HEVC].mp4").write_bytes(b"x" * 64)
         (sub / "Blade.Runner.1080p.BluRay.mkv").write_bytes(b"x" * 64)
+        (sub / "Inception (2010).mkv").write_bytes(b"x" * 64)
+        (sub / "Blade.Runner.1982.1080p.BluRay.mkv").write_bytes(b"x" * 64)
         (sub / "Movies").mkdir()
         (sub / "Movies" / "Local Film.mkv").write_bytes(b"x" * 64)
 
         videos = self._scan(MediaDir(str(sub), "mixed"))
         by_name = {v.filename: v for v in videos}
 
-        for name in ("Spirited Away.mkv", "xyz.mp4", "somerandomgarbage.mkv"):
+        for name in (
+            "Spirited Away.mkv",
+            "xyz.mp4",
+            "somerandomgarbage.mkv",
+            "[2GB LITE] [1080p] [Classic Hindi DVDRip AAC] [x265 HEVC].mp4",
+            "Blade.Runner.1080p.BluRay.mkv",
+        ):
             self.assertEqual(by_name[name].category, "unrecognized", name)
             self.assertEqual(by_name[name].series_id, "", name)
 
-        for name in ("Inception (2010).mkv", "Blade.Runner.1080p.BluRay.mkv", "Local Film.mkv"):
+        for name in ("Inception (2010).mkv", "Blade.Runner.1982.1080p.BluRay.mkv", "Local Film.mkv"):
             self.assertEqual(by_name[name].category, "movies", name)
 
 

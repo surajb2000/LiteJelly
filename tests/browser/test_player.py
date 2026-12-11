@@ -542,6 +542,9 @@ class PlayerTests(unittest.TestCase):
         artifacts = ROOT / "test-results" / "browser"
         artifacts.mkdir(parents=True, exist_ok=True)
         self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.locator("#main-nav .nav-link[data-category='unrecognized']").click()
+        expect(self.page.locator(".card-identify-btn[data-id='unk1']").first).to_be_visible()
+        self.page.screenshot(path=str(artifacts / "unrecognized_tab.png"))
         self.page.locator(".card-identify-btn[data-id='unk1']").first.click()
         expect(self.page.locator("#identify-modal")).to_be_visible()
         expect(self.page.locator("#identify-query")).to_have_value("random_drop")
