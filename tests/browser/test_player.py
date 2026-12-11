@@ -195,7 +195,43 @@ class PlayerTests(unittest.TestCase):
         elif parsed.path == "/api/profiles":
             data = {"profiles": self.profiles, "default": self.profiles[0]["id"]}
         elif parsed.path == "/api/config":
-            data = {"server_name": "LiteJelly", "ffmpeg_available": True}
+            data = {"server_name": "LiteJelly", "ffmpeg_available": True,
+                    "allow_viewer_identify": True, "is_admin": False}
+        elif parsed.path == "/api/library/search":
+            data = {
+                "ok": True,
+                "results": getattr(self, "search_results", [{
+                    "source": "AniList",
+                    "title": "Spirited Away",
+                    "year": 2001,
+                    "overview": "A young girl wanders into a world ruled by spirits.",
+                    "poster_url": "https://s4.anilist.co/spirited.jpg",
+                    "backdrop_url": "",
+                    "preview_url": "/api/image?h=abc123",
+                }]),
+                "needs_key": False,
+                "message": "",
+            }
+        elif parsed.path == "/api/image":
+            # Valid 1x1 dark-sky PNG so <img> renders and decodes under CSP img-src 'self'.
+            import base64
+            png = base64.b64decode(
+                b"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk"
+                b"+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+            )
+            route.fulfill(status=200, body=png, content_type="image/png")
+            return
+        elif parsed.path == "/api/library/identify":
+            body = json.loads(route.request.post_data or "{}")
+            self.identify_posts = getattr(self, "identify_posts", [])
+            self.identify_posts.append(body)
+            for item in getattr(self, "library_videos", []):
+                if item["id"] == body.get("video_id"):
+                    item["category"] = body.get("kind", "anime")
+                    item["title"] = body.get("title", item["title"])
+                    item["name"] = body.get("title", item["name"])
+            data = {"ok": True, "nfo": "tvshow.nfo",
+                    "title": body.get("title", ""), "category": body.get("kind", "anime")}
         elif parsed.path == "/api/trickplay":
             data = {"status": "off"}
         elif parsed.path == "/api/details":
@@ -486,6 +522,58 @@ class PlayerTests(unittest.TestCase):
         self.page.locator("#brand-home").click()
         expect(self.page.locator("#series-hero")).to_be_hidden()
         self.assertNotIn("series=", self.page.evaluate("window.location.search"))
+
+    def test_unrecognized_identify_modal_and_search(self):
+        self.library_videos = [
+            VIDEO,
+            {
+                "id": "unk1", "title": "Xyz", "name": "Xyz",
+                "filename": "xyz.mp4", "folder": "random_drop",
+                "category": "unrecognized", "series_id": "",
+                "extension": "mp4", "size": 1024, "modified_ts": 2,
+                "modified": "2026-01-02T00:00:00Z", "genres": [],
+            },
+        ]
+        self.page.goto(ORIGIN)
+        expect(self.page.locator("#main-nav .nav-link[data-category='unrecognized']")).to_be_visible()
+        expect(self.page.locator(".card-identify-btn[data-id='unk1']").first).to_be_visible()
+        expect(self.page.locator(".card-identify-btn[data-id='sample']")).to_have_count(0)
+
+        artifacts = ROOT / "test-results" / "browser"
+        artifacts.mkdir(parents=True, exist_ok=True)
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.locator(".card-identify-btn[data-id='unk1']").first.click()
+        expect(self.page.locator("#identify-modal")).to_be_visible()
+        expect(self.page.locator("#identify-query")).to_have_value("random_drop")
+
+        self.page.locator("#identify-kind-group button[data-kind='anime']").click()
+        self.page.locator("#identify-search-btn").click()
+        result = self.page.locator("#identify-results .identify-result").first
+        expect(result).to_be_visible()
+        expect(result).to_contain_text("Spirited Away (2001)")
+        self.page.wait_for_function(
+            "() => { const img = document.querySelector('#identify-results img'); return img && img.complete && img.naturalWidth > 0; }"
+        )
+        result.click()
+        expect(self.page.locator("#identify-title")).to_have_value("Spirited Away")
+        expect(self.page.locator("#identify-year")).to_have_value("2001")
+
+        # Capture visual verification screenshots across desktop, phone, and TV viewports.
+        self.page.screenshot(path=str(artifacts / "identify_desktop.png"))
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.screenshot(path=str(artifacts / "identify_phone.png"))
+        self.page.set_viewport_size({"width": 1920, "height": 1080})
+        self.page.screenshot(path=str(artifacts / "identify_tv.png"))
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+
+        self.page.locator("#identify-save").click()
+        expect(self.page.locator("#identify-modal")).to_be_hidden()
+        self.assertEqual(len(self.identify_posts), 1)
+        self.assertEqual(self.identify_posts[0]["scope"], "folder")
+        self.assertEqual(self.identify_posts[0]["kind"], "anime")
+        self.assertEqual(self.identify_posts[0]["title"], "Spirited Away")
+        self.assertEqual(self.identify_posts[0]["year"], 2001)
+        expect(self.page.locator(".card-identify-btn[data-id='unk1']")).to_have_count(0)
 
 
 if __name__ == "__main__":

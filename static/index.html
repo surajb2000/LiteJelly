@@ -25,6 +25,7 @@
         <button type="button" class="nav-link" data-category="shows">Shows</button>
         <button type="button" class="nav-link" data-category="anime">Anime</button>
         <button type="button" class="nav-link" data-category="movies">Films</button>
+        <button type="button" class="nav-link hidden" data-category="unrecognized">Unrecognized</button>
       </nav>
     </div>
     <div class="topbar-right">
@@ -82,6 +83,7 @@
           <button class="chip" data-category="shows" aria-pressed="false">Shows</button>
           <button class="chip" data-category="anime" aria-pressed="false">Anime</button>
           <button class="chip" data-category="movies" aria-pressed="false">Movies</button>
+          <button class="chip hidden" data-category="unrecognized" aria-pressed="false">Unrecognized</button>
         </div>
         <div id="watch-chips" class="filter-chips" role="group" aria-label="Filter by what you have watched">
           <button class="chip active" data-watch="all" aria-pressed="true">All</button>
@@ -397,6 +399,66 @@
       <h2 id="viewer-picker-title">Who's watching?</h2>
       <div id="viewer-list" class="viewer-list"></div>
       <p class="viewer-hint">Profiles are added and renamed in Settings.</p>
+    </div>
+  </div>
+
+  <div id="identify-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="identify-modal-title">
+    <div class="identify-panel">
+      <div class="identify-head">
+        <div class="identify-head-text">
+          <h2 id="identify-modal-title">Identify media</h2>
+          <p id="identify-modal-sub" class="identify-sub"></p>
+        </div>
+        <button id="identify-close" class="icon-btn identify-close" type="button" aria-label="Close identify dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="identify-controls">
+        <div class="identify-field">
+          <span class="identify-label">Type</span>
+          <div id="identify-kind-group" class="identify-chip-group" role="radiogroup" aria-label="Media type">
+            <button type="button" class="chip active" data-kind="movies" aria-checked="true">Film</button>
+            <button type="button" class="chip" data-kind="shows" aria-checked="false">Show</button>
+            <button type="button" class="chip" data-kind="anime" aria-checked="false">Anime</button>
+          </div>
+        </div>
+
+        <div id="identify-scope-row" class="identify-field hidden">
+          <span class="identify-label">Apply to</span>
+          <div id="identify-scope-group" class="identify-chip-group" role="radiogroup" aria-label="Identify scope">
+            <button type="button" class="chip active" data-scope="folder" aria-checked="true">This folder</button>
+            <button type="button" class="chip" data-scope="file" aria-checked="false">Just this file</button>
+          </div>
+        </div>
+      </div>
+
+      <form id="identify-search-form" class="identify-search-form">
+        <label class="sr-only" for="identify-query">Search title</label>
+        <input id="identify-query" type="text" placeholder="Search title online..." autocomplete="off">
+        <button id="identify-search-btn" class="identify-btn identify-btn-secondary" type="submit">Search</button>
+      </form>
+
+      <p id="identify-search-status" class="identify-status" aria-live="polite"></p>
+      <div id="identify-results" class="identify-results" role="list"></div>
+
+      <div class="identify-manual">
+        <label class="identify-input-wrap identify-title-wrap">
+          <span>Title to save</span>
+          <input id="identify-title" type="text" placeholder="Enter title">
+        </label>
+        <label class="identify-input-wrap identify-year-wrap">
+          <span>Year</span>
+          <input id="identify-year" type="number" min="1800" max="2200" placeholder="Optional">
+        </label>
+      </div>
+
+      <div class="identify-actions">
+        <button id="identify-cancel" class="identify-btn identify-btn-secondary" type="button">Cancel</button>
+        <button id="identify-save" class="identify-btn identify-btn-primary" type="button">Save match</button>
+      </div>
     </div>
   </div>
 

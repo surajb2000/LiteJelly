@@ -22,9 +22,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from litejelly.providers import (
     MetadataCache, MetadataProviders, ProviderError, RateLimitedFetcher, SeriesInfo,
-    artwork_digest, check_key, episode_key,
+    artwork_digest, check_key, download_local_artwork, episode_key,
     parse_anilist, parse_aniskip, parse_introdb, parse_omdb, parse_tmdb,
     parse_tvmaze, redact, strip_html,
+)
+from litejelly.provider_parsers import (
+    parse_anilist_search,
+    parse_tmdb_search,
+    parse_tvmaze_search,
 )
 
 logging.getLogger("litejelly.providers").setLevel(logging.CRITICAL)
@@ -989,3 +994,124 @@ class ArtworkPruneTests(unittest.TestCase):
 
         self.assertEqual(self.providers.prune_artwork(), 0)
         self.assertTrue(kept.exists())
+
+
+class SearchAndLocalArtworkTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_search_parsers_normalize_tvmaze_anilist_and_tmdb(self):
+        tvmaze = parse_tvmaze_search([
+            {
+                "show": {
+                    "id": 42,
+                    "name": "Frieren",
+                    "premiered": "2023-09-29",
+                    "summary": "<p>Elven mage journey.</p>",
+                    "image": {"original": "https://static.tvmaze.com/frieren.jpg"},
+                }
+            }
+        ])
+        self.assertEqual(len(tvmaze), 1)
+        self.assertEqual(tvmaze[0]["year"], 2023)
+        self.assertEqual(tvmaze[0]["provider"], "TVmaze")
+        self.assertEqual(tvmaze[0]["overview"], "Elven mage journey.")
+
+        anilist = parse_anilist_search({
+            "data": {
+                "Page": {
+                    "media": [
+                        {
+                            "id": 154587,
+                            "title": {"english": "Dandadan", "romaji": "Dandadan"},
+                            "startDate": {"year": 2024},
+                            "description": "<i>Aliens</i> and ghosts.",
+                            "coverImage": {"large": "https://s4.anilist.co/dan.jpg"},
+                            "bannerImage": "https://s4.anilist.co/dan-bg.jpg",
+                        }
+                    ]
+                }
+            }
+        })
+        self.assertEqual(len(anilist), 1)
+        self.assertEqual(anilist[0]["title"], "Dandadan")
+        self.assertEqual(anilist[0]["year"], 2024)
+        self.assertEqual(anilist[0]["backdrop_url"], "https://s4.anilist.co/dan-bg.jpg")
+        self.assertEqual(anilist[0]["provider"], "AniList")
+
+        tmdb = parse_tmdb_search({
+            "results": [
+                {
+                    "id": 129,
+                    "title": "Spirited Away",
+                    "release_date": "2001-07-20",
+                    "overview": "Chihiro enters a spirit world.",
+                    "poster_path": "/spirited.jpg",
+                    "backdrop_path": "/spirited-bg.jpg",
+                }
+            ]
+        }, "movie")
+        self.assertEqual(len(tmdb), 1)
+        self.assertEqual(tmdb[0]["year"], 2001)
+        self.assertTrue(tmdb[0]["poster_url"].endswith("/spirited.jpg"))
+        self.assertTrue(tmdb[0]["backdrop_url"].endswith("/spirited-bg.jpg"))
+
+    def test_search_candidates_respects_category_and_tmdb_key(self):
+        fetcher = _FakeFetcher({
+            "graphql.anilist.co": {
+                "data": {"Page": {"media": [
+                    {"id": 1, "title": {"english": "Spirited Away"}, "startDate": {"year": 2001}}
+                ]}}
+            },
+            "search/movie": {
+                "results": [
+                    {"id": 129, "title": "Spirited Away", "release_date": "2001-07-20"}
+                ]
+            },
+            "search/tv": {
+                "results": [
+                    {"id": 99, "name": "Fallback Show", "first_air_date": "2020-01-01"}
+                ]
+            },
+        })
+        no_key = MetadataProviders(self.root, fetcher)
+        anime_res = no_key.search_candidates("Spirited Away", "anime")
+        self.assertEqual(anime_res["results"][0]["provider"], "AniList")
+        movie_needs_key = no_key.search_candidates("Spirited Away", "movies")
+        self.assertTrue(movie_needs_key["needs_key"])
+        self.assertEqual(movie_needs_key["results"], [])
+
+        with_key = MetadataProviders(self.root, fetcher, tmdb_key="k")
+        movie_res = with_key.search_candidates("Spirited Away", "movies")
+        self.assertFalse(movie_res["needs_key"])
+        self.assertEqual(movie_res["results"][0]["provider"], "TMDb")
+        tv_fallback = with_key.search_candidates("Fallback Show", "shows")
+        self.assertEqual(tv_fallback["results"][0]["title"], "Fallback Show")
+
+    def test_download_local_artwork_validates_host_and_magic_bytes(self):
+        dest = self.root / "media"
+        dest.mkdir()
+        self.assertIsNone(download_local_artwork("https://evil.example/poster.jpg", dest, "poster"))
+
+        class _FakeResp:
+            def __init__(self, payload):
+                self._payload = payload
+            def read(self, n=-1):
+                return self._payload[:n] if n >= 0 else self._payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        jpeg = b"\xff\xd8\xff\xe0" + b"0" * 32
+        with mock.patch("litejelly.providers.open_remote", return_value=_FakeResp(jpeg)):
+            saved = download_local_artwork("https://s4.anilist.co/poster.jpg", dest, "poster")
+        self.assertEqual(saved, dest / "poster.jpg")
+        self.assertEqual(saved.read_bytes(), jpeg)
+
+        with mock.patch("litejelly.providers.open_remote", return_value=_FakeResp(b"not an image")):
+            self.assertIsNone(download_local_artwork("https://s4.anilist.co/bad.jpg", dest, "fanart"))

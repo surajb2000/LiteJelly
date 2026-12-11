@@ -261,6 +261,28 @@ class ScanGroupingTests(unittest.TestCase):
         self.assertEqual({v.category for v in col}, {"movies"})
         self.assertEqual({v.series_id for v in col}, {""})
 
+    def test_undated_ambiguous_mixed_files_land_in_unrecognized_while_confident_films_stay_movies(self):
+        sub = self.root / "mixed_unrecognized"
+        sub.mkdir()
+        (sub / "Spirited Away.mkv").write_bytes(b"x" * 64)
+        (sub / "random_dir").mkdir()
+        (sub / "random_dir" / "xyz.mp4").write_bytes(b"x" * 64)
+        (sub / "somerandomgarbage.mkv").write_bytes(b"x" * 64)
+        (sub / "Inception (2010).mkv").write_bytes(b"x" * 64)
+        (sub / "Blade.Runner.1080p.BluRay.mkv").write_bytes(b"x" * 64)
+        (sub / "Movies").mkdir()
+        (sub / "Movies" / "Local Film.mkv").write_bytes(b"x" * 64)
+
+        videos = self._scan(MediaDir(str(sub), "mixed"))
+        by_name = {v.filename: v for v in videos}
+
+        for name in ("Spirited Away.mkv", "xyz.mp4", "somerandomgarbage.mkv"):
+            self.assertEqual(by_name[name].category, "unrecognized", name)
+            self.assertEqual(by_name[name].series_id, "", name)
+
+        for name in ("Inception (2010).mkv", "Blade.Runner.1080p.BluRay.mkv", "Local Film.mkv"):
+            self.assertEqual(by_name[name].category, "movies", name)
+
 
 if __name__ == "__main__":
     unittest.main()

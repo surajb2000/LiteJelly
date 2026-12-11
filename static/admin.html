@@ -138,37 +138,65 @@
         </div>
 
         <div id="providers">
-          <div class="provider">
-            <span class="provider-name">TVmaze</span>
-            <span class="provider-role">Episode names, plots, ratings, posters, cast</span>
-            <span class="pill ready">Ready</span>
+          <div class="provider-group" data-provider-category="tv">
+            <h3 class="provider-group-title">TV</h3>
+            <div class="provider">
+              <span class="provider-name">TVmaze</span>
+              <span class="provider-role">Episode names, plots, ratings, posters, cast</span>
+              <span class="pill ready">Ready</span>
+            </div>
+            <div class="provider">
+              <span class="provider-name">TheIntroDB</span>
+              <span class="provider-role">Intro, recap and credit times</span>
+              <span class="pill ready">Ready</span>
+            </div>
+            <div class="provider">
+              <span class="provider-name">TMDb</span>
+              <span class="provider-role">Shows TVmaze does not have</span>
+              <span class="pill needs-key" data-provider-pill="tmdb">Needs key</span>
+            </div>
+            <div class="provider">
+              <span class="provider-name">OMDb</span>
+              <span class="provider-role">IMDb ratings</span>
+              <span class="pill needs-key" data-provider-pill="omdb">Needs key</span>
+            </div>
           </div>
-          <div class="provider">
-            <span class="provider-name">AniList</span>
-            <span class="provider-role">Anime titles, scores, cover art</span>
-            <span class="pill ready">Ready</span>
+
+          <div class="provider-group" data-provider-category="movies">
+            <h3 class="provider-group-title">Film</h3>
+            <div class="provider">
+              <span class="provider-name">TMDb</span>
+              <span class="provider-role">Film posters, plots, cast and ratings</span>
+              <span class="pill needs-key" id="tmdb-status" data-provider-pill="tmdb">Needs key</span>
+            </div>
+            <div class="provider">
+              <span class="provider-name">OMDb</span>
+              <span class="provider-role">IMDb ratings</span>
+              <span class="pill needs-key" id="omdb-status" data-provider-pill="omdb">Needs key</span>
+            </div>
+            <div class="provider">
+              <span class="provider-name">TheIntroDB</span>
+              <span class="provider-role">Credit skip times</span>
+              <span class="pill ready">Ready</span>
+            </div>
           </div>
-          <div class="provider">
-            <span class="provider-name">AniSkip</span>
-            <span class="provider-role">Anime opening and ending times</span>
-            <span class="pill ready">Ready</span>
-          </div>
-          <div class="provider">
-            <span class="provider-name">TheIntroDB</span>
-            <span class="provider-role">Intro, recap and credit times</span>
-            <span class="pill ready">Ready</span>
-          </div>
-          <div class="provider">
-            <span class="provider-name">TMDb</span>
-            <span class="provider-role">Films, and shows TVmaze does not have</span>
-            <span class="pill needs-key" id="tmdb-status">Needs key</span>
-          </div>
-          <div class="provider">
-            <span class="provider-name">OMDb</span>
-            <span class="provider-role">IMDb ratings</span>
-            <span class="pill needs-key" id="omdb-status">Needs key</span>
+
+          <div class="provider-group" data-provider-category="anime">
+            <h3 class="provider-group-title">Anime</h3>
+            <div class="provider">
+              <span class="provider-name">AniList</span>
+              <span class="provider-role">Anime titles, scores, cover art</span>
+              <span class="pill ready">Ready</span>
+            </div>
+            <div class="provider">
+              <span class="provider-name">AniSkip</span>
+              <span class="provider-role">Anime opening and ending times</span>
+              <span class="pill ready">Ready</span>
+            </div>
           </div>
         </div>
+
+        <h3 class="provider-group-title">API keys</h3>
 
         <div class="field">
           <label for="tmdb_api_key">TMDb API key (optional)</label>
@@ -200,6 +228,16 @@
 
       <section class="card">
         <h2>Identify media</h2>
+        <div class="field check">
+          <label>
+            <input type="checkbox" id="allow_viewer_identify" name="allow_viewer_identify">
+            Allow viewers to identify unrecognized files from the library
+          </label>
+          <p class="hint">
+            Lets anyone on the network match items in the Unrecognized bucket;
+            already recognized films, shows and anime stay locked to admins.
+          </p>
+        </div>
         <p class="hint">
           Fix badly named files or assign a whole folder to a series, anime, or
           movie. Saves a <code>.nfo</code> file inside the media folder so the

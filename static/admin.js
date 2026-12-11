@@ -168,9 +168,19 @@
     var known = check && check.key === value;
     var current = !value ? 'empty' : (known ? check.state : 'unchecked');
     var look = KEY_LOOKS[current];
-    var pill = $(field.pill);
-    pill.className = 'pill ' + look[1];
-    text(pill, look[0]);
+    var pills = document.querySelectorAll('[data-provider-pill="' + provider + '"]');
+    if (pills && pills.length) {
+      for (var i = 0; i < pills.length; i++) {
+        pills[i].className = 'pill ' + look[1];
+        text(pills[i], look[0]);
+      }
+    } else {
+      var pill = $(field.pill);
+      if (pill) {
+        pill.className = 'pill ' + look[1];
+        text(pill, look[0]);
+      }
+    }
     var kind = current === 'valid' ? 'ok'
       : (current === 'rejected' || current === 'failed') ? 'error' : '';
     showStatus(field.note, current === 'valid' ? 'Accepted by the provider.'
@@ -289,6 +299,7 @@
     ['allow_hevc_direct', false],
     ['trickplay', true],
     ['online_metadata', false],
+    ['allow_viewer_identify', true],
     ['log_to_file', true],
     ['log_to_console', false]
   ];

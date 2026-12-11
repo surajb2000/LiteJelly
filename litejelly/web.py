@@ -25,13 +25,14 @@ from . import auth as admin_accounts
 from . import logs as log_setup
 from . import playback
 from . import streaming
-from .admin_routes import AdminRoutes, get_local_ip
+from .admin_routes import AdminRoutes, apply_library_identify, get_local_ip
 from .enrich import Enricher
 from .ffmpeg import FFmpegTools
 from .library import (
     Library, build_continue_watching, episode_order, next_episode,
     previous_episode,
 )
+from .metadata import VALID_CATEGORIES
 from .paths import is_within
 from .providers import MetadataProviders, artwork_digest
 from .store import ProgressStore, UnknownProfile
@@ -129,6 +130,15 @@ def _build_metadata(config):
     return providers, Enricher(providers)
 
 
+def _build_search_providers(config) -> MetadataProviders:
+    """Providers instance used for explicit viewer/admin online searches."""
+    return MetadataProviders(
+        config.cache_dir,
+        tmdb_key=getattr(config, "tmdb_api_key", ""),
+        omdb_key=getattr(config, "omdb_api_key", ""),
+    )
+
+
 class Application:
     """Holds every service and maps request paths to handlers."""
     def __init__(self, config):
@@ -136,6 +146,7 @@ class Application:
         self._config_lock = threading.RLock()
         self.progress = ProgressStore(config.db_path, config.legacy_db_path)
         self.metadata, self.enricher = _build_metadata(config)
+        self.search_providers = self.metadata or _build_search_providers(config)
         self.library = Library(config.media_dirs, config.scan_interval,
                        metadata=self.metadata, enricher=self.enricher,
                        identify=self.progress.identify_media)
@@ -178,6 +189,8 @@ class Application:
             ("GET", "/admin/"): AdminRoutes.admin_page,
             ("GET", "/api/config"): Routes.config,
             ("GET", "/api/library"): Routes.library,
+            ("GET", "/api/library/search"): Routes.library_search,
+            ("POST", "/api/library/identify"): Routes.library_identify,
             ("POST", "/api/rescan"): Routes.rescan,
             ("GET", "/api/playback"): Routes.playback,
             ("GET", "/api/seekpoint"): Routes.seekpoint,
@@ -248,6 +261,7 @@ class Application:
                 )
                 built.append(tools.close)
                 metadata, enricher = _build_metadata(new_config)
+                search_providers = metadata or _build_search_providers(new_config)
                 if enricher is not None:
                     built.append(enricher.stop)
                     enricher.on_updated = lambda: self.library.request_scan(force=True)
@@ -274,6 +288,7 @@ class Application:
             self.config = new_config
             self.tools = tools
             self.metadata = metadata
+            self.search_providers = search_providers
             self.enricher = enricher
             self.subtitles = subtitles
             self.thumbnails = thumbnails
@@ -372,6 +387,8 @@ class Routes:
             "ffmpeg_available": h.app.tools.available,
             "ffprobe_available": h.app.tools.can_probe,
             "media_dir_count": len(h.app.config.media_dirs),
+            "allow_viewer_identify": bool(getattr(h.app.config, "allow_viewer_identify", True)),
+            "is_admin": h.is_admin(),
         })
         h.send_json(payload)
 
@@ -717,13 +734,88 @@ class Routes:
         }
 
     @staticmethod
-    def image(h, query):
-        """Serve a downloaded image by digest, for cast portraits."""
+    def library_search(h, query):
+        """Search TMDb/TVmaze/AniList candidates for Identify without exposing API keys."""
         app = h.app
-        if app.metadata is None:
+        is_admin = h.is_admin()
+        if not getattr(app.config, "allow_viewer_identify", True) and not is_admin:
+            h.send_api_error(HTTPStatus.FORBIDDEN, "Viewer identification is disabled")
+            return
+        video_id = (query.get("video_id", [""])[0] or "").strip()
+        if video_id and not is_admin:
+            video = app.library.get(video_id)
+            if video is None:
+                h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
+                return
+            if video.category != "unrecognized":
+                h.send_api_error(
+                    HTTPStatus.FORBIDDEN,
+                    "Only unrecognized items can be searched by viewers",
+                )
+                return
+        q = (query.get("q", [""])[0] or "").strip()[:300]
+        if not q:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Search query is required")
+            return
+        kind = (query.get("kind", ["movies"])[0] or "movies").strip().lower()
+        if kind not in VALID_CATEGORIES:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Kind must be movies, shows, or anime")
+            return
+
+        providers = app.search_providers or app.metadata
+        if providers is None:
+            h.send_json({"ok": True, "results": [], "needs_key": False, "message": ""})
+            return
+        outcome = providers.search_candidates(q, kind)
+        results = []
+        previewed = 0
+        for row in outcome.get("results") or []:
+            item = dict(row)
+            poster_url = str(item.get("poster_url") or "")
+            preview_url = ""
+            if poster_url and previewed < 6:
+                previewed += 1
+                cached = providers.artwork(poster_url)
+                if cached is not None:
+                    preview_url = f"/api/image?h={artwork_digest(poster_url)}"
+            item["preview_url"] = preview_url
+            results.append(item)
+        h.send_json({
+            "ok": True,
+            "results": results,
+            "needs_key": bool(outcome.get("needs_key")),
+            "message": str(outcome.get("message") or ""),
+        })
+
+    @staticmethod
+    def library_identify(h, query):
+        """Allow viewers to identify unrecognized items (or admins to identify any)."""
+        if h.cross_site_write():
+            return
+        app = h.app
+        is_admin = h.is_admin()
+        if not getattr(app.config, "allow_viewer_identify", True) and not is_admin:
+            h.send_api_error(HTTPStatus.FORBIDDEN, "Viewer identification is disabled")
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        status, err, result = apply_library_identify(
+            app, body, require_unrecognized=not is_admin)
+        if result is None:
+            h.send_api_error(status, err)
+            return
+        h.send_json(result)
+
+    @staticmethod
+    def image(h, query):
+        """Serve a downloaded image by digest, for cast portraits and search previews."""
+        app = h.app
+        providers = app.metadata or app.search_providers
+        if providers is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "No artwork")
             return
-        target = app.metadata.cached_image(query.get("h", [""])[0])
+        target = providers.cached_image(query.get("h", [""])[0])
         if target is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "No artwork")
             return

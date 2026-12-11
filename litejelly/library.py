@@ -31,6 +31,7 @@ _NOISE = re.compile(
     re.IGNORECASE,
 )
 _YEAR = re.compile(r"\b(19\d{2}|20\d{2})\b")
+_BRACKETED_YEAR = re.compile(r"[\(\[]\s*(19\d{2}|20\d{2})\s*[\)\]]")
 _EPISODE = re.compile(r"\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:v\d+)?\b", re.IGNORECASE)
 _EPISODE_X = re.compile(r"\b([1-9]|[12]\d)x(\d{2,3})(?:v\d+)?\b", re.IGNORECASE)
 _EPISODE_WORD = re.compile(r"\b(?:Episode|Ep\.?)[ ._-]?(\d{1,3})(?:v\d+)?\b", re.IGNORECASE)
@@ -42,6 +43,12 @@ _SEASON_DIR = re.compile(r"^(?:season[ ._-]*(\d{1,2})|s(\d{1,2})|specials?|extra
 _BARE_EP = re.compile(r"^\s*(?:ep(?:isode)?\.?[ ._-]*|part[ ._-]*)?(\d{1,3})(?:v\d+)?\s*$",
                       re.IGNORECASE)
 _CATEGORY_DIRS = {"anime", "animes", "shows", "tv", "series", "movies", "films"}
+_MOVIE_DIRS = {"movies", "films"}
+_FILM_RELEASE_MARKERS = re.compile(
+    r"\b(?:bluray|blu[ ._-]?ray|bdrip|brrip|webrip|web[ ._-]?dl|hdrip|dvdrip|"
+    r"remux|imax|director'?s?[ ._-]?cut|theatrical|unrated)\b",
+    re.IGNORECASE,
+)
 _ACRONYMS = {"tv", "us", "uk", "hd", "3d", "ii", "iii", "iv", "vi", "vii", "viii", "ix"}
 
 
@@ -166,6 +173,10 @@ def parse_title(filename: str) -> dict:
         year = int(year_match.group(1))
         if year_match.start() > 2:
             working = working[: year_match.start()].strip()
+    else:
+        bracketed_year = _BRACKETED_YEAR.search(stem)
+        if bracketed_year:
+            year = int(bracketed_year.group(1))
 
     working = _NOISE.sub(" ", working)
     working = re.sub(r"\s+", " ", working).strip(" -–—")
@@ -605,7 +616,8 @@ class Library:
         if self.metadata is None:
             return
         if not video.series_id:
-            self._apply_online_movie(video)
+            if video.category == "movies":
+                self._apply_online_movie(video)
             return
 
         anime = video.category == "anime"
@@ -833,6 +845,21 @@ class Library:
                         anime_hint=is_anime_release(item["filename"], item["rel"]),
                     )
 
+    def _is_confident_movie(self, filename: str, rel: str, parsed: dict) -> bool:
+        """True when an untagged non-episodic file carries strong film evidence."""
+        parts = [part.strip().lower() for part in Path(rel).parts[:-1]]
+        if any(part in _MOVIE_DIRS for part in parts):
+            return True
+        if parsed.get("year") is not None:
+            return True
+        if _FILM_RELEASE_MARKERS.search(filename):
+            return True
+        if self.metadata is not None and self.metadata.cached_movie(
+            parsed.get("title", ""), parsed.get("year")
+        ) is not None:
+            return True
+        return False
+
     def _walk(self, dirs) -> list[Video]:
         drafts: list[dict] = []
         artwork = ArtworkIndex()
@@ -888,6 +915,8 @@ class Library:
                         kind_override = parsed.get("kind_override") or ""
                         if cat_override:
                             category = cat_override
+                        elif entry.content_type in ("mixed", "") and not ep and kind_override not in ("series", "movie"):
+                            category = "movies" if self._is_confident_movie(filename, rel, parsed) else "unrecognized"
                         else:
                             category = resolve_category(
                                 entry.content_type,

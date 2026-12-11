@@ -299,3 +299,103 @@ def _collect_urls(node, found: set[str]) -> None:
             _collect_urls(value, found)
     elif isinstance(node, str) and node[:8].lower().startswith(("http://", "https:/")):
         found.add(artwork_digest(node))
+
+
+def image_magic_suffix(payload: bytes) -> str:
+    """Sniff JPEG, PNG, or WebP magic bytes; empty string when not an image."""
+    if len(payload) >= 3 and payload[:3] == b"\xff\xd8\xff":
+        return ".jpg"
+    if len(payload) >= 8 and payload[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if len(payload) >= 12 and payload[:4] == b"RIFF" and payload[8:12] == b"WEBP":
+        return ".webp"
+    return ""
+
+
+def parse_tvmaze_search(payload: list) -> list[dict]:
+    """Parse TVmaze `/search/shows` results into Identify candidates."""
+    out: list[dict] = []
+    if not isinstance(payload, list):
+        return out
+    for row in payload[:8]:
+        if not isinstance(row, dict):
+            continue
+        show = row.get("show") or {}
+        if not isinstance(show, dict):
+            continue
+        title = str(show.get("name") or "").strip()
+        if not title:
+            continue
+        premiered = str(show.get("premiered") or "")
+        year = int(premiered[:4]) if premiered[:4].isdigit() else None
+        image = show.get("image") or {}
+        poster_url = str(image.get("original") or image.get("medium") or "")
+        out.append({
+            "title": title,
+            "year": year,
+            "poster_url": poster_url,
+            "backdrop_url": "",
+            "overview": strip_html(show.get("summary") or "")[:240],
+            "external_id": str(show.get("id") or ""),
+            "provider": "TVmaze",
+        })
+    return out
+
+
+def parse_anilist_search(payload: dict) -> list[dict]:
+    """Parse AniList `Page.media` anime search results into Identify candidates."""
+    media_list = (((payload or {}).get("data") or {}).get("Page") or {}).get("media") or []
+    out: list[dict] = []
+    if not isinstance(media_list, list):
+        return out
+    for item in media_list[:8]:
+        if not isinstance(item, dict):
+            continue
+        titles = item.get("title") or {}
+        title = str(titles.get("english") or titles.get("romaji") or "").strip()
+        if not title:
+            continue
+        year_val = (item.get("startDate") or {}).get("year")
+        year = int(year_val) if isinstance(year_val, int) else None
+        poster_url = str((item.get("coverImage") or {}).get("large") or "")
+        backdrop_url = str(item.get("bannerImage") or "")
+        ext_id = item.get("idMal") or item.get("id") or ""
+        out.append({
+            "title": title,
+            "year": year,
+            "poster_url": poster_url,
+            "backdrop_url": backdrop_url,
+            "overview": strip_html(item.get("description") or "")[:240],
+            "external_id": str(ext_id),
+            "provider": "AniList",
+        })
+    return out
+
+
+def parse_tmdb_search(payload: dict, kind: str = "movie") -> list[dict]:
+    """Parse TMDb `/search/movie` or `/search/tv` results into Identify candidates."""
+    results = (payload or {}).get("results") or []
+    out: list[dict] = []
+    if not isinstance(results, list):
+        return out
+    backdrop_base = "https://image.tmdb.org/t/p/w1280"
+    for item in results[:8]:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or item.get("name") or "").strip()
+        if not title:
+            continue
+        released = str(item.get("release_date") or item.get("first_air_date") or "")
+        year = int(released[:4]) if released[:4].isdigit() else None
+        poster = item.get("poster_path")
+        backdrop = item.get("backdrop_path")
+        out.append({
+            "title": title,
+            "year": year,
+            "poster_url": f"{TMDB_IMAGE}{poster}" if isinstance(poster, str) and poster.startswith("/") else "",
+            "backdrop_url": f"{backdrop_base}{backdrop}" if isinstance(backdrop, str) and backdrop.startswith("/") else "",
+            "overview": str(item.get("overview") or "").strip()[:240],
+            "external_id": str(item.get("id") or ""),
+            "provider": "TMDb",
+        })
+    return out

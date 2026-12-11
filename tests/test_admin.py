@@ -574,6 +574,18 @@ class LibraryReconfigureTests(unittest.TestCase):
             thread.join()
         self.assertEqual(errors, [])
 
+    def test_allow_viewer_identify_defaults_true_and_persists_in_settings(self):
+        cfg, _ = load_config(self.root)
+        self.assertTrue(cfg.allow_viewer_identify)
+        self.assertTrue(cfg.to_admin_dict()["allow_viewer_identify"])
+
+        merged = dict(cfg.to_admin_dict(), allow_viewer_identify=False)
+        clean, errors = settings.validate(merged)
+        self.assertEqual(errors, [])
+        settings.save_overrides(self.root, clean)
+        reloaded, _ = load_config(self.root)
+        self.assertFalse(reloaded.allow_viewer_identify)
+
 
 if __name__ == "__main__":
     unittest.main()

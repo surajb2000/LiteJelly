@@ -33,8 +33,10 @@ from .net import open_remote
 from .provider_parsers import (
     ARTWORK_SUFFIXES, END_TOLERANCE, MIN_SKIP_SECONDS, SKIP_LABELS,
     TMDB_IMAGE, SeriesInfo, _collect_urls, _introdb_key, _introdb_seconds,
-    artwork_digest, episode_key, parse_anilist, parse_aniskip, parse_introdb,
-    parse_omdb, parse_tmdb, parse_tvmaze, strip_html,
+    artwork_digest, episode_key, image_magic_suffix, parse_anilist,
+    parse_anilist_search, parse_aniskip, parse_introdb, parse_omdb,
+    parse_tmdb, parse_tmdb_search, parse_tvmaze, parse_tvmaze_search,
+    strip_html,
 )
 
 log = logging.getLogger("litejelly.providers")
@@ -47,6 +49,7 @@ ANISKIP_ROOT = "https://api.aniskip.com"
 INTRODB_ROOT = "https://api.theintrodb.org/v3"
 TMDB_ROOT = "https://api.themoviedb.org/3"
 OMDB_ROOT = "https://www.omdbapi.com/"
+ARTWORK_ALLOWED_HOSTS = ("image.tmdb.org", "static.tvmaze.com", "anilist.co", "anili.st")
 
 _SECRET = re.compile(r"(api_?key=)[^&]+", re.IGNORECASE)
 
@@ -77,6 +80,23 @@ query ($search: String) {
     averageScore
     description(asHtml: false)
     coverImage { large }
+  }
+}
+"""
+
+ANILIST_SEARCH_QUERY = """
+query ($search: String) {
+  Page(perPage: 8) {
+    media(search: $search, type: ANIME) {
+      id
+      idMal
+      title { romaji english }
+      startDate { year }
+      averageScore
+      description(asHtml: false)
+      coverImage { large }
+      bannerImage
+    }
   }
 }
 """
@@ -688,3 +708,89 @@ class MetadataProviders:
             log.debug("Could not save artwork: %s", exc)
             return None
         return target
+
+    def search_candidates(self, query: str, kind: str) -> dict:
+        """Explicit user-initiated search across AniList, TVmaze, or TMDb."""
+        cleaned = (query or "").strip()
+        if not cleaned:
+            return {"results": [], "needs_key": False, "message": ""}
+
+        if kind == "anime":
+            body = json.dumps({"query": ANILIST_SEARCH_QUERY,
+                               "variables": {"search": cleaned}}).encode("utf-8")
+            payload = self.fetcher.fetch_json(ANILIST_URL, body, "application/json")
+            results = parse_anilist_search(payload) if payload else []
+            return {"results": results, "needs_key": False,
+                    "message": "" if results else "No anime matches found on AniList."}
+
+        if kind == "movies":
+            if not self.tmdb_key:
+                return {"results": [], "needs_key": True,
+                        "message": "Films require a free TMDb API key in Settings to search online."}
+            url = (f"{TMDB_ROOT}/search/movie"
+                   f"?api_key={urllib.parse.quote(self.tmdb_key)}"
+                   f"&query={urllib.parse.quote(cleaned)}&include_adult=false")
+            try:
+                payload = self._keyed_json("tmdb", url)
+            except ProviderError as exc:
+                return {"results": [], "needs_key": False, "message": str(exc)}
+            results = parse_tmdb_search(payload, "movie") if payload else []
+            return {"results": results, "needs_key": False,
+                    "message": "" if results else "No film matches found on TMDb."}
+
+        # Default: shows (TVmaze first, falling back to TMDb if configured).
+        url = f"{TVMAZE_ROOT}/search/shows?q={urllib.parse.quote(cleaned)}"
+        raw_list = getattr(self.fetcher, "fetch_json_list", None)
+        payload = raw_list(url) if raw_list else []
+        results = parse_tvmaze_search(payload) if payload else []
+        if not results and self.tmdb_key:
+            tmdb_url = (f"{TMDB_ROOT}/search/tv"
+                        f"?api_key={urllib.parse.quote(self.tmdb_key)}"
+                        f"&query={urllib.parse.quote(cleaned)}&include_adult=false")
+            try:
+                tmdb_payload = self._keyed_json("tmdb", tmdb_url)
+                if tmdb_payload:
+                    results = parse_tmdb_search(tmdb_payload, "tv")
+            except ProviderError:
+                pass
+        return {"results": results, "needs_key": False,
+                "message": "" if results else "No series matches found on TVmaze."}
+
+
+def download_local_artwork(url: str, dest_dir: Path, stem: str) -> Path | None:
+    """Fetch poster/fanart from allowlisted provider CDNs and save beside media."""
+    text = str(url or "").strip()
+    if not text.startswith("https://"):
+        return None
+    parsed = urllib.parse.urlparse(text)
+    hostname = (parsed.hostname or "").lower().rstrip(".")
+    if not any(hostname == host or hostname.endswith("." + host)
+               for host in ARTWORK_ALLOWED_HOSTS):
+        return None
+    try:
+        request = urllib.request.Request(text, headers={"User-Agent": USER_AGENT})
+        with open_remote(request, timeout=REQUEST_TIMEOUT,
+                         allowed_hosts=ARTWORK_ALLOWED_HOSTS) as response:
+            raw = response.read(MAX_ARTWORK_BYTES + 1)
+    except (OSError, ValueError, urllib.error.URLError) as exc:
+        log.debug("Artwork download failed for %s: %s", text, exc)
+        return None
+    if not raw or len(raw) > MAX_ARTWORK_BYTES:
+        return None
+    suffix = image_magic_suffix(raw)
+    if not suffix:
+        return None
+    target = dest_dir / f"{stem}{suffix}"
+    tmp = dest_dir / f".{stem}.{os.getpid()}.tmp"
+    try:
+        tmp.write_bytes(raw)
+        os.replace(tmp, target)
+    except OSError as exc:
+        log.debug("Could not write artwork %s: %s", target, exc)
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        return None
+    return target

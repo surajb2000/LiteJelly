@@ -384,6 +384,19 @@ h2 { font-size: 16px; font-weight: 600; letter-spacing: 0; margin-bottom: 16px; 
 .gate-card { max-width: 460px; }
 
 /* Provider list on the Library tab. */
+.provider-group {
+  margin-top: 14px;
+}
+
+.provider-group-title {
+  margin: 16px 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 .provider {
   display: flex;
   align-items: center;

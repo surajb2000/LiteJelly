@@ -133,7 +133,7 @@ _INT_BOUNDS: dict[str, tuple[int, int]] = {
     "log_backups": (0, 20),
 }
 _BOOL_FIELDS = (
-    "allow_hevc_direct", "trickplay", "online_metadata",
+    "allow_hevc_direct", "trickplay", "online_metadata", "allow_viewer_identify",
     "log_to_file", "log_to_console",
 )
 _TRANSCODE_NONEMPTY = ("video_codec", "audio_codec", "max_video_bitrate", "audio_bitrate")

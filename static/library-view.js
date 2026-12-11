@@ -13,7 +13,8 @@
   const RAILS = [
     { category: 'shows', label: 'Shows' },
     { category: 'anime', label: 'Anime' },
-    { category: 'movies', label: 'Films' }
+    { category: 'movies', label: 'Films' },
+    { category: 'unrecognized', label: 'Unrecognized' }
   ];
   const RAIL_LIMIT = 20;
 
@@ -228,7 +229,7 @@
     }
 
     function categoryCounts() {
-      const counts = { shows: 0, anime: 0, movies: 0 };
+      const counts = { shows: 0, anime: 0, movies: 0, unrecognized: 0 };
       state.videos.forEach(video => {
         if (counts[video.category] != null) counts[video.category] += 1;
       });
@@ -416,7 +417,9 @@
       });
 
       // Anything left is part-watched and already sitting in the rail below.
-      const pool = fresh.length ? fresh : again;
+      const basePool = fresh.length ? fresh : again;
+      const recognized = basePool.filter(video => video.category !== 'unrecognized');
+      const pool = recognized.length ? recognized : basePool;
       return {
         ranked: pool.slice().sort((a, b) => score(b) - score(a)),
         rewatch: !fresh.length
@@ -451,7 +454,8 @@
       // Not "Suggested": the pick is ranked by artwork and rotated by the day,
       // and there is no signal about taste anywhere in it.
       el.heroEyebrow.textContent = subject.rewatch ? 'Watch it again'
-        : (video.series_id ? 'Show you have not started' : 'Film you have not started');
+        : (video.series_id ? 'Show you have not started'
+          : (video.category === 'unrecognized' ? 'Unrecognized file' : 'Film you have not started'));
       el.heroTitle.textContent = video.title || video.name;
 
       const bits = [];
@@ -600,7 +604,7 @@
         else link.removeAttribute('aria-current');
       });
       const label = { all: 'Media Library', shows: 'Shows', anime: 'Anime',
-                      movies: 'Films' }[state.category] || 'Media Library';
+                      movies: 'Films', unrecognized: 'Unrecognized' }[state.category] || 'Media Library';
       if (!state.seriesId) el.sectionTitle.textContent = label;
     }
 
@@ -1055,6 +1059,23 @@
       img.dataset.src = artworkUrl(video, shape);
       observeThumbnail(card, img);
 
+      if (video && video.category === 'unrecognized' &&
+          (state.allowViewerIdentify || state.isAdmin)) {
+        card.removeAttribute('role');
+        const slot = document.createElement('div');
+        slot.className = 'card-slot shape-' + shape;
+        slot.setAttribute('role', 'listitem');
+        const identifyBtn = document.createElement('button');
+        identifyBtn.type = 'button';
+        identifyBtn.className = 'card-identify-btn';
+        identifyBtn.dataset.id = video.id;
+        identifyBtn.textContent = 'Identify';
+        identifyBtn.setAttribute('aria-label', 'Identify ' + (video.name || video.filename || 'file'));
+        slot.appendChild(card);
+        slot.appendChild(identifyBtn);
+        return slot;
+      }
+
       return card;
     }
 
@@ -1204,8 +1225,11 @@
         const card = buildCard(item.video, false);
         card.classList.add('rail-card');
         // Always a landscape frame here: these are episodes in progress.
+        const inner = $('.card', card) || card;
         card.classList.remove('shape-poster');
         card.classList.add('shape-still');
+        inner.classList.remove('shape-poster');
+        inner.classList.add('shape-still');
         const img = $('.thumb-img', card);
         img.dataset.src = artworkUrl(item.video, 'still');
         const meta = $('.card-meta', card);

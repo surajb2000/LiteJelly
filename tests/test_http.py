@@ -1002,6 +1002,144 @@ class LiveServerTests(unittest.TestCase):
         self.app.forget_stream(encoder)
         self.assertNotIn(encoder, self.app._streams)
 
+    def test_viewer_search_and_identify_only_allowed_for_unrecognized_items(self):
+        import shutil
+        media_root = Path(self.app.config.media_dirs[0].path)
+        mystery_dir = media_root / "random_drop"
+        mystery_dir.mkdir(exist_ok=True)
+        mystery_file = mystery_dir / "xyz.mp4"
+        mystery_file.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+        orig_allow = self.app.config.allow_viewer_identify
+
+        def _restore():
+            self.app.config.allow_viewer_identify = orig_allow
+            shutil.rmtree(mystery_dir, ignore_errors=True)
+            self.app.library.scan(force=True)
+
+        self.addCleanup(_restore)
+        self.app.library.scan(force=True)
+
+        conn = self.connect()
+        self.addCleanup(conn.close)
+        conn.request("GET", "/api/library")
+        videos = json.loads(conn.getresponse().read())["videos"]
+        recognized = next(v for v in videos if v["filename"] != "xyz.mp4")
+        unrecognized = next(v for v in videos if v["filename"] == "xyz.mp4")
+        self.assertEqual(unrecognized["category"], "unrecognized")
+
+        # Search caches preview artwork into /api/image even with online_metadata OFF.
+        preview_file = Path(self.app.config.cache_dir) / "preview.jpg"
+        preview_file.parent.mkdir(parents=True, exist_ok=True)
+        preview_file.write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 16)
+        fake_match = {
+            "source": "AniList",
+            "title": "Dandadan",
+            "year": 2024,
+            "overview": "Occult anime",
+            "poster_url": "https://s4.anilist.co/dan.jpg",
+            "backdrop_url": "",
+        }
+        with mock.patch.object(
+            self.app.search_providers,
+            "search_candidates",
+            return_value={"results": [fake_match], "needs_key": False, "message": ""},
+        ), mock.patch.object(
+            self.app.search_providers,
+            "artwork",
+            return_value=preview_file,
+        ), mock.patch.object(
+            self.app.search_providers,
+            "cached_image",
+            return_value=preview_file,
+        ):
+            conn.request(
+                "GET",
+                f"/api/library/search?q=Dandadan&kind=anime&video_id={unrecognized['id']}",
+            )
+            search_res = conn.getresponse()
+            self.assertEqual(search_res.status, 200)
+            search_body = json.loads(search_res.read())
+            self.assertEqual(len(search_body["results"]), 1)
+            preview_url = search_body["results"][0]["preview_url"]
+            self.assertTrue(preview_url.startswith("/api/image?h="))
+
+            conn.request("GET", preview_url)
+            img_res = conn.getresponse()
+            self.assertEqual(img_res.status, 200)
+            self.assertTrue(img_res.read().startswith(b"\xff\xd8"))
+
+        # Viewer search & identify are refused on already-recognized items.
+        conn.request("GET", f"/api/library/search?q=Show&kind=shows&video_id={recognized['id']}")
+        refused_search = conn.getresponse()
+        self.assertEqual(refused_search.status, 403)
+        refused_search.read()
+
+        conn.request(
+            "POST",
+            "/api/library/identify",
+            headers=WRITE_HEADERS,
+            body=json.dumps({
+                "scope": "file",
+                "video_id": recognized["id"],
+                "kind": "movies",
+                "title": "Hijacked",
+            }),
+        )
+        refused_id = conn.getresponse()
+        self.assertEqual(refused_id.status, 403)
+        refused_id.read()
+
+        # Disabled viewer identify blocks non-admin on unrecognized items too.
+        self.app.config.allow_viewer_identify = False
+        conn.request(
+            "POST",
+            "/api/library/identify",
+            headers=WRITE_HEADERS,
+            body=json.dumps({
+                "scope": "folder",
+                "video_id": unrecognized["id"],
+                "kind": "anime",
+                "title": "Dandadan",
+            }),
+        )
+        disabled_res = conn.getresponse()
+        self.assertEqual(disabled_res.status, 403)
+        disabled_res.read()
+
+        # Enabled viewer identify saves folder tvshow.nfo and local poster artwork.
+        self.app.config.allow_viewer_identify = True
+        poster_out = mystery_dir / "poster.jpg"
+
+        def _fake_download(url, dest_dir, stem):
+            poster_out.write_bytes(b"\xff\xd8\xff\xe0img")
+            return poster_out
+
+        with mock.patch("litejelly.admin_routes.download_local_artwork", side_effect=_fake_download):
+            conn.request(
+                "POST",
+                "/api/library/identify",
+                headers=WRITE_HEADERS,
+                body=json.dumps({
+                    "scope": "folder",
+                    "video_id": unrecognized["id"],
+                    "kind": "anime",
+                    "title": "Dandadan",
+                    "year": 2024,
+                    "poster_url": "https://s4.anilist.co/dan.jpg",
+                }),
+            )
+            ok_res = conn.getresponse()
+            self.assertEqual(ok_res.status, 200)
+            ok_body = json.loads(ok_res.read())
+            self.assertEqual(ok_body["nfo"], "tvshow.nfo")
+            self.assertEqual(ok_body["category"], "anime")
+
+        self.assertTrue((mystery_dir / "tvshow.nfo").is_file())
+        self.assertTrue(poster_out.is_file())
+        updated = self.app.library.get(unrecognized["id"])
+        self.assertEqual(updated.category, "anime")
+        self.assertEqual(updated.title, "Dandadan")
+
 
 class ShutdownTests(unittest.TestCase):
     """Stopping the server does not reap ffmpeg on Windows, so an encoder could

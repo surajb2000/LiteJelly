@@ -21,9 +21,15 @@ from . import logs as log_setup
 from . import settings as user_settings
 from .config import load_config
 from .ffmpeg import HWACCEL_CHOICES
-from .metadata import VALID_CATEGORIES, write_nfo
+from .metadata import (
+    BACKDROP_NAMES,
+    POSTER_NAMES,
+    VALID_CATEGORIES,
+    ArtworkIndex,
+    write_nfo,
+)
 from .opensubtitles import Account as OpenSubtitlesAccount, OpenSubtitlesError
-from .providers import check_key
+from .providers import check_key, download_local_artwork
 from .store import ProfileError
 
 log = logging.getLogger("litejelly.admin")
@@ -76,6 +82,174 @@ def _save_and_apply(app, app_dir: Path, previous: dict, updated: dict) -> list[s
         user_settings.save_overrides(app_dir, previous)
         raise
     return warnings
+
+
+def apply_library_identify(
+    app,
+    body: dict,
+    *,
+    require_unrecognized: bool = False,
+) -> tuple[int, str, dict | None]:
+    """Write a standard Kodi .nfo (+ optional artwork) and force-rescan.
+
+    When ``require_unrecognized`` is True, refuses to modify anything whose
+    library category is already recognized (enforcing viewer boundaries).
+    """
+    scope = str(body.get("scope") or "").strip().lower()
+    kind = str(body.get("kind") or "").strip().lower()
+    title = str(body.get("title") or "").strip()[:300]
+    if scope not in ("folder", "file"):
+        return (HTTPStatus.BAD_REQUEST, "Scope must be 'folder' or 'file'", None)
+    if kind not in VALID_CATEGORIES:
+        return (HTTPStatus.BAD_REQUEST, "Kind must be movies, shows, or anime", None)
+    if not title:
+        return (HTTPStatus.BAD_REQUEST, "Title is required", None)
+
+    year = None
+    if body.get("year") not in (None, ""):
+        try:
+            year_val = int(body["year"])
+            if 1800 <= year_val <= 2200:
+                year = year_val
+            else:
+                raise ValueError
+        except (TypeError, ValueError):
+            return (HTTPStatus.BAD_REQUEST, "Year must be between 1800 and 2200", None)
+
+    poster_url = str(body.get("poster_url") or "").strip()
+    backdrop_url = str(body.get("backdrop_url") or "").strip()
+    art = ArtworkIndex()
+    old_targets: list[tuple[str, str]] = []
+
+    if scope == "folder":
+        if body.get("dir_index") in (None, "") and body.get("video_id"):
+            anchor = app.library.get(str(body.get("video_id") or ""))
+            if anchor is None or not anchor.folder:
+                return (HTTPStatus.BAD_REQUEST, "Video folder not found", None)
+            dir_index = anchor.dir_index
+            folder = anchor.folder
+        else:
+            try:
+                dir_index = int(body.get("dir_index"))
+            except (TypeError, ValueError):
+                return (HTTPStatus.BAD_REQUEST, "Valid directory index is required", None)
+            folder = str(body.get("folder") or "").strip().strip("/\\")
+        if not folder or dir_index < 0 or dir_index >= len(app.config.media_dirs):
+            return (HTTPStatus.BAD_REQUEST, "Valid subfolder is required", None)
+        root = Path(app.config.media_dirs[dir_index].path).resolve()
+        target_dir = (root / folder).resolve()
+        if not target_dir.is_relative_to(root) or target_dir == root or not target_dir.is_dir():
+            return (HTTPStatus.BAD_REQUEST, "Folder not found inside media directory", None)
+
+        matching = [
+            v for v in app.library.videos
+            if v.dir_index == dir_index and v.folder == folder
+        ]
+        if require_unrecognized and (
+            not matching or any(v.category != "unrecognized" for v in matching)
+        ):
+            return (
+                HTTPStatus.FORBIDDEN,
+                "Only unrecognized items can be identified by viewers",
+                None,
+            )
+        for v in matching:
+            old_targets.append((v.title, v.category))
+        try:
+            if kind in ("shows", "anime"):
+                movie_nfo = target_dir / "movie.nfo"
+                if movie_nfo.is_file():
+                    movie_nfo.unlink()
+                nfo_path = write_nfo(
+                    target_dir / "tvshow.nfo",
+                    root_tag="tvshow",
+                    title=title,
+                    showtitle=title,
+                    category=kind,
+                    year=year,
+                )
+            else:
+                for old_name in ("tvshow.nfo", "series.nfo"):
+                    old_path = target_dir / old_name
+                    if old_path.is_file():
+                        old_path.unlink()
+                nfo_path = write_nfo(
+                    target_dir / "movie.nfo",
+                    root_tag="movie",
+                    title=title,
+                    category="movies",
+                    year=year,
+                )
+        except OSError as exc:
+            return (HTTPStatus.INTERNAL_SERVER_ERROR, f"Could not write .nfo: {exc}", None)
+
+        if poster_url and art._match(target_dir, POSTER_NAMES) is None:
+            download_local_artwork(poster_url, target_dir, "poster")
+        if backdrop_url and art._match(target_dir, BACKDROP_NAMES) is None:
+            download_local_artwork(backdrop_url, target_dir, "fanart")
+    else:
+        video = app.library.get(str(body.get("video_id") or ""))
+        path = app.library.absolute_path(video) if video is not None else None
+        if video is None or path is None:
+            return (HTTPStatus.NOT_FOUND, "Video not found", None)
+        if require_unrecognized and video.category != "unrecognized":
+            return (
+                HTTPStatus.FORBIDDEN,
+                "Only unrecognized items can be identified by viewers",
+                None,
+            )
+        old_targets.append((video.title, video.category))
+        try:
+            if kind == "movies":
+                nfo_path = write_nfo(
+                    path.with_suffix(".nfo"),
+                    root_tag="movie",
+                    title=title,
+                    category="movies",
+                    year=year if year is not None else video.year,
+                )
+            else:
+                season = video.season
+                if body.get("season") not in (None, ""):
+                    season = max(0, int(body["season"]))
+                episode = video.episode
+                if body.get("episode") not in (None, ""):
+                    episode = max(0, int(body["episode"]))
+                ep_title = str(body.get("episode_title") or "").strip()[:300]
+                nfo_path = write_nfo(
+                    path.with_suffix(".nfo"),
+                    root_tag="episodedetails",
+                    title=ep_title or video.episode_title or title,
+                    showtitle=title,
+                    category=kind,
+                    season=season if season is not None else 1,
+                    episode=episode if episode is not None else 1,
+                    year=year if year is not None else video.year,
+                )
+        except (TypeError, ValueError):
+            return (HTTPStatus.BAD_REQUEST, "Season and episode must be whole numbers", None)
+        except OSError as exc:
+            return (HTTPStatus.INTERNAL_SERVER_ERROR, f"Could not write .nfo: {exc}", None)
+
+        stem = path.stem
+        if poster_url and art._match(path.parent, (f"{stem}-thumb", stem)) is None:
+            download_local_artwork(poster_url, path.parent, f"{stem}-thumb")
+        if backdrop_url and art._match(path.parent, (f"{stem}-fanart",)) is None:
+            download_local_artwork(backdrop_url, path.parent, f"{stem}-fanart")
+
+    if app.metadata is not None:
+        for prev_title, prev_cat in set(old_targets + [(title, kind)]):
+            if prev_cat in ("shows", "anime"):
+                app.metadata.forget_series(prev_title, prev_cat == "anime")
+        app.metadata.prune_artwork()
+
+    app.library.scan(force=True)
+    log.info("Wrote %s (%s: %s) and rescanned", nfo_path.name, kind, title)
+    return (
+        HTTPStatus.OK,
+        "",
+        {"ok": True, "nfo": nfo_path.name, "title": title, "category": kind},
+    )
 
 
 class AdminRoutes:
@@ -609,131 +783,12 @@ class AdminRoutes:
         body = h.read_json_body()
         if body is None:
             return
-
-        app = h.app
-        scope = str(body.get("scope") or "").strip().lower()
-        kind = str(body.get("kind") or "").strip().lower()
-        title = str(body.get("title") or "").strip()[:300]
-        if scope not in ("folder", "file"):
-            h.send_api_error(HTTPStatus.BAD_REQUEST, "Scope must be 'folder' or 'file'")
+        status, err, result = apply_library_identify(
+            h.app, body, require_unrecognized=False)
+        if result is None:
+            h.send_api_error(status, err)
             return
-        if kind not in VALID_CATEGORIES:
-            h.send_api_error(HTTPStatus.BAD_REQUEST, "Kind must be movies, shows, or anime")
-            return
-        if not title:
-            h.send_api_error(HTTPStatus.BAD_REQUEST, "Title is required")
-            return
-
-        year = None
-        if body.get("year") not in (None, ""):
-            try:
-                year_val = int(body["year"])
-                if 1800 <= year_val <= 2200:
-                    year = year_val
-                else:
-                    raise ValueError
-            except (TypeError, ValueError):
-                h.send_api_error(HTTPStatus.BAD_REQUEST, "Year must be between 1800 and 2200")
-                return
-
-        old_targets: list[tuple[str, str]] = []
-        if scope == "folder":
-            try:
-                dir_index = int(body.get("dir_index"))
-            except (TypeError, ValueError):
-                h.send_api_error(HTTPStatus.BAD_REQUEST, "Valid directory index is required")
-                return
-            folder = str(body.get("folder") or "").strip().strip("/\\")
-            if not folder or dir_index < 0 or dir_index >= len(app.config.media_dirs):
-                h.send_api_error(HTTPStatus.BAD_REQUEST, "Valid subfolder is required")
-                return
-            root = Path(app.config.media_dirs[dir_index].path).resolve()
-            target_dir = (root / folder).resolve()
-            if not target_dir.is_relative_to(root) or target_dir == root or not target_dir.is_dir():
-                h.send_api_error(HTTPStatus.BAD_REQUEST, "Folder not found inside media directory")
-                return
-
-            for v in app.library.videos:
-                if v.dir_index == dir_index and v.folder == folder:
-                    old_targets.append((v.title, v.category))
-            try:
-                if kind in ("shows", "anime"):
-                    movie_nfo = target_dir / "movie.nfo"
-                    if movie_nfo.is_file():
-                        movie_nfo.unlink()
-                    nfo_path = write_nfo(
-                        target_dir / "tvshow.nfo",
-                        root_tag="tvshow",
-                        title=title,
-                        showtitle=title,
-                        category=kind,
-                        year=year,
-                    )
-                else:
-                    for old_name in ("tvshow.nfo", "series.nfo"):
-                        old_path = target_dir / old_name
-                        if old_path.is_file():
-                            old_path.unlink()
-                    nfo_path = write_nfo(
-                        target_dir / "movie.nfo",
-                        root_tag="movie",
-                        title=title,
-                        category="movies",
-                        year=year,
-                    )
-            except OSError as exc:
-                h.send_api_error(HTTPStatus.INTERNAL_SERVER_ERROR, f"Could not write .nfo: {exc}")
-                return
-        else:
-            video = app.library.get(str(body.get("video_id") or ""))
-            path = app.library.absolute_path(video) if video is not None else None
-            if video is None or path is None:
-                h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
-                return
-            old_targets.append((video.title, video.category))
-            try:
-                if kind == "movies":
-                    nfo_path = write_nfo(
-                        path.with_suffix(".nfo"),
-                        root_tag="movie",
-                        title=title,
-                        category="movies",
-                        year=year if year is not None else video.year,
-                    )
-                else:
-                    season = video.season
-                    if body.get("season") not in (None, ""):
-                        season = max(0, int(body["season"]))
-                    episode = video.episode
-                    if body.get("episode") not in (None, ""):
-                        episode = max(0, int(body["episode"]))
-                    ep_title = str(body.get("episode_title") or "").strip()[:300]
-                    nfo_path = write_nfo(
-                        path.with_suffix(".nfo"),
-                        root_tag="episodedetails",
-                        title=ep_title or video.episode_title or title,
-                        showtitle=title,
-                        category=kind,
-                        season=season if season is not None else 1,
-                        episode=episode if episode is not None else 1,
-                        year=year if year is not None else video.year,
-                    )
-            except (TypeError, ValueError):
-                h.send_api_error(HTTPStatus.BAD_REQUEST, "Season and episode must be whole numbers")
-                return
-            except OSError as exc:
-                h.send_api_error(HTTPStatus.INTERNAL_SERVER_ERROR, f"Could not write .nfo: {exc}")
-                return
-
-        if app.metadata is not None:
-            for prev_title, prev_cat in set(old_targets + [(title, kind)]):
-                if prev_cat in ("shows", "anime"):
-                    app.metadata.forget_series(prev_title, prev_cat == "anime")
-            app.metadata.prune_artwork()
-
-        app.library.scan(force=True)
-        log.info("Wrote %s (%s: %s) and rescanned", nfo_path.name, kind, title)
-        h.send_json({"ok": True, "nfo": nfo_path.name, "title": title, "category": kind})
+        h.send_json(result)
 
     @staticmethod
     def admin_opensubtitles(h, query):

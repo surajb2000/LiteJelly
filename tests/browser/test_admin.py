@@ -93,6 +93,8 @@ class AdminKeyTests(unittest.TestCase):
         elif parsed.path == "/api/admin/settings":
             if route.request.method == "POST":
                 self.settings_posts += 1
+                self.settings_payloads = getattr(self, "settings_payloads", [])
+                self.settings_payloads.append(json.loads(route.request.post_data or "{}"))
             data = {"settings": SETTINGS, "content_types": ["mixed"], "presets": ["veryfast"],
                     "hwaccels": ["none"], "restart_required_fields": ["port", "host"],
                     "library": {"count": 0}, "metadata": {"enabled": True, "records": 0,
@@ -254,6 +256,33 @@ class AdminKeyTests(unittest.TestCase):
         self.assertEqual(len(self.identify_posts), 1)
         self.assertEqual(self.identify_posts[0]["kind"], "anime")
         self.assertEqual(self.identify_posts[0]["title"], "Dandadan")
+
+    def test_metadata_providers_split_into_tv_film_anime_and_sync_keys(self):
+        self.open_admin()
+        tv_group = self.page.locator('#providers .provider-group[data-provider-category="tv"]')
+        film_group = self.page.locator('#providers .provider-group[data-provider-category="movies"]')
+        anime_group = self.page.locator('#providers .provider-group[data-provider-category="anime"]')
+        expect(tv_group).to_contain_text("TVmaze")
+        expect(tv_group).not_to_contain_text("AniList")
+        expect(film_group).to_contain_text("TMDb")
+        expect(film_group).not_to_contain_text("TVmaze")
+        expect(anime_group).to_contain_text("AniList")
+        expect(anime_group).to_contain_text("AniSkip")
+        expect(anime_group).not_to_contain_text("TVmaze")
+
+        self.page.locator("#tmdb_api_key").fill("good")
+        self.page.locator("#tmdb-test").click()
+        tmdb_pills = self.page.locator('[data-provider-pill="tmdb"]')
+        expect(tmdb_pills).to_have_count(2)
+        expect(tmdb_pills.nth(0)).to_have_text("Ready")
+        expect(tmdb_pills.nth(1)).to_have_text("Ready")
+
+        allow_box = self.page.locator("#allow_viewer_identify")
+        expect(allow_box).to_be_checked()
+        allow_box.uncheck()
+        self.page.locator("#save").click()
+        expect(self.page.locator("#save-status")).to_contain_text("Saved")
+        self.assertFalse(self.settings_payloads[-1]["allow_viewer_identify"])
 
 
 if __name__ == "__main__":
