@@ -16,10 +16,13 @@
   <!-- Top Glass Bar -->
   <header id="topbar">
     <div class="topbar-left">
-      <div class="brand">
+      <button type="button" id="topbar-back" class="topbar-back hidden" aria-label="Back from series">
+        <span aria-hidden="true">‹</span><span class="topbar-back-label"> Back</span>
+      </button>
+      <button type="button" id="brand-home" class="brand" aria-label="LiteJelly Home">
         <span class="logo-icon" aria-hidden="true">▶</span>
         <span id="server-name" class="logo-text">LiteJelly</span>
-      </div>
+      </button>
       <nav id="main-nav" class="main-nav" aria-label="Library sections">
         <button type="button" class="nav-link active" data-category="all" aria-current="page">Home</button>
         <button type="button" class="nav-link" data-category="shows">Shows</button>
@@ -114,9 +117,14 @@
           <img id="series-poster-img" class="series-poster-img" alt="" decoding="async">
         </div>
         <div class="series-info">
-          <button id="series-back" class="series-back" type="button">
-            <span aria-hidden="true">‹</span> Back
-          </button>
+          <div class="series-nav-actions">
+            <button id="series-back" class="series-back" type="button">
+              <span aria-hidden="true">‹</span> Back
+            </button>
+            <button id="series-home" class="series-home" type="button">
+              Home
+            </button>
+          </div>
           <h1 id="series-title" class="series-title"></h1>
           <p id="series-meta" class="series-meta"></p>
           <p id="series-summary" class="series-summary"></p>

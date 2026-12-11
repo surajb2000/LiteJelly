@@ -260,7 +260,9 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
     if args is not None:
         if getattr(args, "port", None):
             cfg.port = args.port
-        if getattr(args, "host", None):
+        if getattr(args, "local", False):
+            cfg.host = "127.0.0.1"
+        elif getattr(args, "host", None):
             cfg.host = args.host
         if getattr(args, "dir", None):
             if raw_dirs:

@@ -580,11 +580,13 @@
     }
 
     function selectCategory(key) {
+      const hadSeries = !!state.seriesId;
       state.category = key;
       state.query = '';
       el.searchInput.value = '';
+      if (hadSeries) closeSeries(true);
       syncNav();
-      applyFilters();
+      if (!hadSeries) applyFilters();
       if (syncUrl) syncUrl('replace');
       window.scrollTo(0, 0);
       focusFirstCard();
@@ -592,7 +594,7 @@
 
     function syncNav() {
       $$('.nav-link', el.mainNav).forEach(link => {
-        const on = link.dataset.category === state.category;
+        const on = !state.seriesId && link.dataset.category === state.category;
         link.classList.toggle('active', on);
         if (on) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
@@ -914,13 +916,39 @@
       el.seasonChips.classList.add('hidden');
 
       if (!group) {
+        if (el.topbarBack) el.topbarBack.classList.add('hidden');
         el.seriesHero.classList.add('hidden');
         el.episodeSection.classList.add('hidden');
         el.castSection.classList.add('hidden');
         el.episodeList.replaceChildren();
         el.castRow.replaceChildren();
         renderCategoryChips();
+        syncNav();
         return;
+      }
+
+      if (el.topbarBack) el.topbarBack.classList.remove('hidden');
+      syncNav();
+
+      const sorted = group.episodes.slice().sort(compareByEpisode);
+      const count = sorted.length;
+      el.seriesHero.classList.remove('hidden');
+      el.seriesTitle.textContent = group.title || '';
+      el.seriesMeta.textContent = count + (count === 1 ? ' episode' : ' episodes');
+      el.seriesSummary.textContent = '';
+      syncSeriesPlay(sorted);
+      const lead = sorted[0] || group.newest;
+      if (lead && lead.has_poster) {
+        setImage(el.seriesPosterImg, api.artwork + '?id=' + encodeURIComponent(lead.id));
+        el.seriesPoster.classList.remove('hidden');
+      } else {
+        el.seriesPoster.classList.add('hidden');
+      }
+      if (lead) {
+        setImage(el.seriesBackdrop,
+          lead.has_backdrop
+            ? api.artwork + '?id=' + encodeURIComponent(lead.id) + '&kind=backdrop'
+            : api.thumbnail + '?id=' + encodeURIComponent(lead.id));
       }
 
       const seasons = Object.keys(group.seasons).map(Number).sort((a, b) => a - b);

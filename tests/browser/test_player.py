@@ -173,7 +173,25 @@ class PlayerTests(unittest.TestCase):
                                  if str(p["id"]) not in self.gone_profiles]
                 route.fulfill(status=404, json={"error": "Unknown profile"})
                 return
-            data = {"videos": [VIDEO], "progress": {}, "continue_watching": [], "status": {}}
+            data = {"videos": getattr(self, "library_videos", [VIDEO]),
+                    "progress": {}, "continue_watching": [], "status": {}}
+        elif parsed.path == "/api/series":
+            series_id = query.get("id", [""])[0]
+            videos = [v for v in getattr(self, "library_videos", [VIDEO]) if v.get("series_id") == series_id]
+            data = {
+                "id": series_id,
+                "title": videos[0].get("series_title") if videos else series_id,
+                "plot": "Series plot",
+                "episodes": [
+                    {
+                        "id": v["id"], "season": v.get("season", 1), "episode": v.get("episode", i + 1),
+                        "title": v.get("episode_title") or v["name"], "plot": "", "aired": "",
+                        "runtime": 1440, "position": 0, "duration": 1440, "finished": False,
+                    }
+                    for i, v in enumerate(videos)
+                ],
+                "cast": [],
+            }
         elif parsed.path == "/api/profiles":
             data = {"profiles": self.profiles, "default": self.profiles[0]["id"]}
         elif parsed.path == "/api/config":
@@ -430,6 +448,47 @@ class PlayerTests(unittest.TestCase):
         self.release(self.pending_plans)
         self.page.wait_for_function("window.fixtureMedia.source.includes('level=boost')")
         self.assertIn("ss=360.00", self.page.evaluate("window.fixtureMedia.source"))
+
+    def test_series_navigation_clears_series_url_and_exposes_back_home_controls(self):
+        self.library_videos = [
+            VIDEO,
+            {
+                "id": "ep1", "title": "Star Anime", "name": "Star Anime - 01",
+                "filename": "Star Anime S01E01.mkv", "category": "anime",
+                "series_id": "star-anime", "series_title": "Star Anime",
+                "season": 1, "episode": 1, "episode_title": "Pilot",
+                "extension": "mkv", "size": 1024, "modified_ts": 2,
+                "modified": "2026-01-02T00:00:00Z", "genres": [],
+            },
+        ]
+        self.page.goto(ORIGIN)
+        self.page.locator(".series-card[data-series-id='star-anime']").first.click()
+        expect(self.page.locator("#series-hero")).to_be_visible()
+        expect(self.page.locator("#series-back")).to_be_visible()
+        expect(self.page.locator("#series-home")).to_be_visible()
+        expect(self.page.locator("#topbar-back")).to_be_visible()
+        self.assertIn("series=star-anime", self.page.evaluate("window.location.search"))
+
+        # Clicking Films (or Home / Shows / Anime) must exit the series and drop ?series=.
+        self.page.locator("#main-nav .nav-link[data-category='movies']").click()
+        expect(self.page.locator("#series-hero")).to_be_hidden()
+        expect(self.page.locator("#topbar-back")).to_be_hidden()
+        self.assertNotIn("series=", self.page.evaluate("window.location.search"))
+        self.assertIn("category=movies", self.page.evaluate("window.location.search"))
+
+        # Enter series again and leave via #series-home, then via #topbar-back.
+        self.page.locator("#main-nav .nav-link[data-category='all']").click()
+        self.page.locator(".series-card[data-series-id='star-anime']").first.click()
+        expect(self.page.locator("#series-home")).to_be_visible()
+        self.page.locator("#series-home").click()
+        expect(self.page.locator("#series-hero")).to_be_hidden()
+        self.assertNotIn("series=", self.page.evaluate("window.location.search"))
+
+        self.page.locator(".series-card[data-series-id='star-anime']").first.click()
+        expect(self.page.locator("#topbar-back")).to_be_visible()
+        self.page.locator("#topbar-back").click()
+        expect(self.page.locator("#series-hero")).to_be_hidden()
+        self.assertNotIn("series=", self.page.evaluate("window.location.search"))
 
 
 if __name__ == "__main__":

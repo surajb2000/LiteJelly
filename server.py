@@ -15,6 +15,7 @@ if sys.version_info < (3, 10):
 
 import argparse
 import atexit
+import ipaddress
 import logging
 import os
 import time
@@ -61,7 +62,10 @@ def parse_args(argv=None):
                "is configured at http://127.0.0.1:<port>/admin.",
     )
     parser.add_argument("--port", type=int, help="Port to listen on")
-    parser.add_argument("--host", help="Address to bind (default 0.0.0.0)")
+    host_group = parser.add_mutually_exclusive_group()
+    host_group.add_argument("--host", help="Address to bind (default 0.0.0.0)")
+    host_group.add_argument("--local", action="store_true",
+                            help="Bind to 127.0.0.1 only (disable LAN access for this run)")
     parser.add_argument("--dir", action="append",
                         help="Media directory for this run, replacing the saved "
                              "folders without saving it (repeatable)")
@@ -129,13 +133,29 @@ def configure_logging(app_dir: Path, config=None, verbose: bool = False) -> list
     )
 
 
+def is_loopback_host(host: str) -> bool:
+    """Return True when ``host`` only binds loopback traffic on this machine."""
+    normalized = (host or "").strip().lower()
+    if normalized in {"127.0.0.1", "localhost", "::1", "[::1]"}:
+        return True
+    try:
+        return ipaddress.ip_address(normalized).is_loopback
+    except ValueError:
+        return False
+
+
 def print_banner(config, app: Application, video_count: int) -> None:
     tools = app.tools
-    admin_url = f"http://127.0.0.1:{config.port}/admin"
+    local_host = "::1" if ":" in (config.host or "") else "127.0.0.1"
+    local_url = f"http://[{local_host}]:{config.port}" if ":" in local_host else f"http://{local_host}:{config.port}"
+    admin_url = f"{local_url}/admin"
+    network_line = ("Network: disabled (localhost only)"
+                    if is_loopback_host(config.host)
+                    else f"Network: http://{get_local_ip()}:{config.port}")
     lines = [
         f"{config.server_name} {__version__}",
-        f"Local:   http://127.0.0.1:{config.port}",
-        f"Network: http://{get_local_ip()}:{config.port}",
+        f"Local:   {local_url}",
+        network_line,
         f"Admin:   {admin_url}",
         f"ffmpeg:  {tools.describe('ffmpeg')}",
         f"ffprobe: {tools.describe('ffprobe')}",

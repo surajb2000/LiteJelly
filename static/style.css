@@ -186,6 +186,53 @@ body.playing {
   align-items: center;
   gap: 10px;
   cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.brand:focus {
+  outline: none;
+  border-radius: 10px;
+  box-shadow: 0 0 0 var(--focus-ring) var(--accent),
+              0 0 0 calc(var(--focus-ring) + 5px) var(--accent-glow);
+}
+
+.topbar-back {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 14px 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-control);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.topbar-back > * + * {
+  margin-left: 4px;
+}
+
+.topbar-back.hidden {
+  display: none;
+}
+
+.topbar-back:hover,
+.topbar-back:focus {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.topbar-back:focus {
+  outline: none;
+  box-shadow: 0 0 0 var(--focus-ring) var(--accent),
+              0 0 0 calc(var(--focus-ring) + 5px) var(--accent-glow);
 }
 
 .logo-icon {
@@ -2339,6 +2386,15 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
   right: 10px;
 }
 
+[data-profile="phone"] .topbar-back {
+  padding: 6px 10px;
+}
+
+[data-profile="phone"] .topbar-back-label,
+[data-profile="phone"] .logo-text {
+  display: none;
+}
+
 [data-profile="phone"] .search-box input {
   width: 44px;
   padding-right: 8px;
@@ -2405,7 +2461,7 @@ body.no-hero #topbar {
   z-index: 1;
   display: flex;
   align-items: flex-end;
-  padding: 48px var(--safe-x) 40px;
+  padding: calc(var(--topbar-height) + 28px) var(--safe-x) 40px;
   width: 100%;
 }
 
@@ -2440,9 +2496,20 @@ body.no-hero #topbar {
   max-width: 70ch;
 }
 
-.series-back {
-  display: inline-block;
+.series-nav-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   margin-bottom: 14px;
+}
+
+.series-nav-actions > * + * {
+  margin-left: 10px;
+}
+
+.series-back,
+.series-home {
+  display: inline-block;
   padding: 8px 18px 8px 14px;
   border: 1px solid rgba(255, 255, 255, 0.25);
   border-radius: 999px;
@@ -2454,9 +2521,15 @@ body.no-hero #topbar {
   cursor: pointer;
 }
 
-.series-back:hover { border-color: var(--accent); color: var(--accent); }
+.series-home {
+  padding: 8px 18px;
+}
 
-.series-back:focus {
+.series-back:hover,
+.series-home:hover { border-color: var(--accent); color: var(--accent); }
+
+.series-back:focus,
+.series-home:focus {
   outline: none;
   box-shadow: 0 0 0 var(--focus-ring) var(--accent),
               0 0 0 calc(var(--focus-ring) + 5px) var(--accent-glow);

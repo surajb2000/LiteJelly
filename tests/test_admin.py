@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from litejelly import admin, settings
 from litejelly.config import MediaDir, load_config
 from litejelly.library import Library
+import server
 
 # Several tests deliberately feed in bad input; their warnings are not failures.
 logging.getLogger("litejelly").setLevel(logging.CRITICAL)
@@ -362,6 +363,43 @@ class ConfigLayeringTests(unittest.TestCase):
         self.assertEqual(config.media_paths, [str(self.shows.resolve())])
         self.assertTrue(any("--dir replaces" in warning for warning in warnings))
         self.assertEqual(settings.load_overrides(self.root)["media_dirs"], [str(self.movies)])
+
+    def test_local_flag_forces_loopback_without_overwriting_saved_settings(self):
+        self._write_config({"media_dirs": [str(self.movies)]})
+        settings.save_overrides(self.root, {"host": "0.0.0.0"})
+        args = server.parse_args(["--local"])
+        config, _ = load_config(self.root, args)
+        self.assertEqual(config.host, "127.0.0.1")
+        self.assertEqual(settings.load_overrides(self.root)["host"], "0.0.0.0")
+
+    def test_local_and_host_are_mutually_exclusive(self):
+        import contextlib
+        import io
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                server.parse_args(["--local", "--host", "0.0.0.0"])
+
+    def test_banner_hides_network_address_in_local_mode(self):
+        import contextlib
+        import io
+        from types import SimpleNamespace
+
+        self._write_config({"host": "127.0.0.1", "port": 8123, "media_dirs": [str(self.movies)]})
+        config, _ = load_config(self.root)
+        fake_app = SimpleNamespace(
+            tools=SimpleNamespace(available=True, describe=lambda _name: "ffmpeg"),
+            credentials=object(),
+        )
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            server.print_banner(config, fake_app, 1)
+        output = buf.getvalue()
+        self.assertTrue(server.is_loopback_host(config.host))
+        self.assertFalse(server.is_loopback_host("0.0.0.0"))
+        self.assertIn("Local:   http://127.0.0.1:8123", output)
+        self.assertIn("Network: disabled (localhost only)", output)
+        self.assertNotIn("Network: http://", output)
 
     def test_dir_argument_on_a_first_run_is_quiet(self):
         class Args:

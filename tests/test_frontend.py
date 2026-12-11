@@ -550,5 +550,28 @@ class TransportSyncAndStatsTests(unittest.TestCase):
         self.assertNotIn("' · seek ' + formatPreciseClock(nowSec", stats)
 
 
+class SeriesNavigationTests(unittest.TestCase):
+    """Series & anime views must stay escapable via topbar tabs, brand, Back, and Home."""
+
+    def test_category_navigation_closes_active_series_and_strips_series_param(self):
+        lib_view = read("library-view.js")
+        fn = re.search(r"function selectCategory\(key\)\s*\{[^}]+\}", lib_view)
+        self.assertIsNotNone(fn)
+        self.assertIn("closeSeries(true)", fn.group(0))
+        self.assertIn("!state.seriesId", lib_view)
+
+    def test_series_back_and_home_controls_exist_and_show_immediately(self):
+        html = read("index.html")
+        lib_view = read("library-view.js")
+        app = read("app.js")
+        for control_id in ('id="topbar-back"', 'id="brand-home"', 'id="series-back"', 'id="series-home"'):
+            self.assertIn(control_id, html)
+        self.assertIn("el.seriesHero.classList.remove('hidden')", lib_view)
+        self.assertIn("el.topbarBack.classList.remove('hidden')", lib_view)
+        self.assertIn("el.seriesHome.addEventListener", app)
+        self.assertIn("el.topbarBack.addEventListener", app)
+        self.assertIn("el.brandHome.addEventListener", app)
+
+
 if __name__ == "__main__":
     unittest.main()
