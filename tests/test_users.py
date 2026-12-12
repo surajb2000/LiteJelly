@@ -250,6 +250,15 @@ class UserAuthHttpTests(unittest.TestCase):
         self.assertIsNone(self.app.progress.get(self.anime_video.id, 1))
         self.assertIsNotNone(self.app.progress.get(self.anime_video.id, created_a["user"]["profile_id"]))
 
+        # Save user theme preference and confirm it survives restart.
+        st, pref_res, _ = self._req(
+            "POST", "/api/auth/preferences",
+            {"theme": {"surface": "oled", "seed": "amber", "custom": ""}},
+            cookie=alice_cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(pref_res["preferences"]["theme"]["seed"], "amber")
+
         # 5. Persistent session survives a full server restart.
         creds = self.app.credentials
         self._stop_server()
@@ -261,6 +270,7 @@ class UserAuthHttpTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertTrue(sess_after["authenticated"])
         self.assertEqual(sess_after["user"]["username"], "alice")
+        self.assertEqual(sess_after["preferences"]["theme"]["surface"], "oled")
 
         # 6. TV Quick-Connect flow with QR SVG.
         st, qc, _ = self._req("POST", "/api/auth/quick-connect", {})
@@ -272,11 +282,25 @@ class UserAuthHttpTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(pend["status"], "pending")
 
-        _, _, set_b = self._req(
+        _, login_b, set_b = self._req(
             "POST", "/api/auth/login",
             {"username": "bob", "password": "bob-password-1"},
         )
+        self.assertEqual(login_b["preferences"], {})
         bob_cookie = set_b.split(";")[0]
+        # Bob saves his own theme; Alice cannot read/overwrite it via ?profile=
+        st, _, _ = self._req(
+            "POST", "/api/auth/preferences",
+            {"theme": {"surface": "daylight", "seed": "rose", "custom": ""}},
+            cookie=bob_cookie,
+        )
+        self.assertEqual(st, 200)
+        st, spoof_pref, _ = self._req(
+            "GET", f"/api/auth/preferences?profile={created_a['user']['profile_id']}",
+            cookie=bob_cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(spoof_pref["preferences"]["theme"]["surface"], "daylight")
         st, _, _ = self._req(
             "POST", "/api/auth/quick-connect/approve",
             {"code": qc["code"]}, cookie=bob_cookie,
@@ -289,6 +313,8 @@ class UserAuthHttpTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(claimed["status"], "approved")
         self.assertEqual(claimed["user"]["username"], "bob")
+        self.assertEqual(claimed["preferences"]["theme"]["surface"], "daylight")
+        self.assertEqual(claimed["preferences"]["theme"]["seed"], "rose")
         tv_cookie = set_tv.split(";")[0]
         st, lib_tv, _ = self._req("GET", "/api/library", cookie=tv_cookie)
         self.assertEqual(st, 200)

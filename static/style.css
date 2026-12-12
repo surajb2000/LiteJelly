@@ -44,12 +44,17 @@
   --card-hover: rgba(35, 43, 56, 0.9);
 
   --accent: #38bdf8;
+  --accent-ink: #04121f;
   --accent-glow: rgba(56, 189, 248, 0.35);
   --accent-secondary: #818cf8;
 
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
   --text-muted: #64748b;
+
+  --scrim-edge: rgba(7, 9, 14, 0.97);
+  --scrim-mid: rgba(7, 9, 14, 0.62);
+  --watched-color: #fbbf24;
 
   --topbar-height: 72px;
   --border-radius-sm: 8px;
@@ -106,6 +111,147 @@
   --safe-x: 14px;
 }
 
+/* Material You surface presets and dynamic seed colors */
+[data-theme="oled"] {
+  --bg: #000000;
+  --card-bg: rgba(12, 15, 22, 0.88);
+  --card-hover: rgba(24, 29, 40, 0.95);
+  --glass-bg: rgba(0, 0, 0, 0.84);
+  --scrim-edge: rgba(0, 0, 0, 0.98);
+  --scrim-mid: rgba(0, 0, 0, 0.68);
+}
+
+[data-theme="slate"] {
+  --bg: #0e1624;
+  --card-bg: rgba(26, 36, 54, 0.82);
+  --card-border: rgba(255, 255, 255, 0.11);
+  --card-hover: rgba(40, 54, 79, 0.94);
+  --glass-bg: rgba(17, 25, 40, 0.82);
+  --scrim-edge: rgba(14, 22, 36, 0.97);
+  --scrim-mid: rgba(14, 22, 36, 0.6);
+}
+
+[data-theme="daylight"] {
+  --bg: #f1f5f9;
+  --card-bg: rgba(255, 255, 255, 0.94);
+  --card-border: rgba(15, 23, 42, 0.14);
+  --card-hover: #ffffff;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --glass-bg: rgba(248, 250, 252, 0.88);
+  --glass-border: rgba(15, 23, 42, 0.12);
+  --scrim-edge: rgba(241, 245, 249, 0.98);
+  --scrim-mid: rgba(241, 245, 249, 0.88);
+}
+
+[data-theme="daylight"] .hero-title,
+[data-theme="daylight"] .series-title,
+[data-theme="daylight"] .episode-heading,
+[data-theme="daylight"] .section-title,
+[data-theme="daylight"] .rail-title,
+[data-theme="daylight"] .rail-more:hover,
+[data-theme="daylight"] .hero-browse {
+  color: var(--text-primary);
+}
+
+[data-theme="daylight"] .hero-art::after {
+  background:
+    linear-gradient(to right, rgba(241, 245, 249, 0.99) 0%, rgba(241, 245, 249, 0.94) 56%, rgba(241, 245, 249, 0.62) 78%, rgba(241, 245, 249, 0.18) 100%),
+    linear-gradient(to top, rgba(241, 245, 249, 0.98) 0%, rgba(241, 245, 249, 0) 60%);
+}
+
+[data-theme="daylight"] .hero-eyebrow {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="daylight"] .hero-browse,
+[data-theme="daylight"] .series-back {
+  border-color: rgba(15, 23, 42, 0.22);
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--text-primary);
+}
+
+[data-theme="daylight"] .chip {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.18);
+  color: var(--text-primary);
+}
+
+[data-theme="daylight"] .chip:hover {
+  background: rgba(15, 23, 42, 0.1);
+  color: var(--text-primary);
+}
+
+[data-theme="daylight"] .chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+[data-theme="daylight"] .identify-btn-secondary,
+[data-theme="daylight"] .card-identify-btn {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.18);
+  color: var(--text-primary);
+}
+
+[data-theme="daylight"] .identify-close {
+  color: var(--text-primary);
+}
+
+[data-theme="daylight"] .episode-watch {
+  color: rgba(15, 23, 42, 0.55);
+  border-color: rgba(15, 23, 42, 0.22);
+}
+
+[data-theme="daylight"] .episode-watch.is-watched {
+  color: #d97706;
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+[data-theme="daylight"] .identify-panel,
+[data-theme="daylight"] .auth-panel {
+  background: rgba(255, 255, 255, 0.98);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+[data-seed="amber"] {
+  --accent: #f59e0b;
+  --accent-secondary: #fbbf24;
+  --accent-glow: rgba(245, 158, 11, 0.34);
+  --accent-ink: #1f1302;
+}
+
+[data-seed="rose"] {
+  --accent: #fb7185;
+  --accent-secondary: #f472b6;
+  --accent-glow: rgba(251, 113, 133, 0.34);
+  --accent-ink: #24050c;
+}
+
+[data-seed="emerald"] {
+  --accent: #34d399;
+  --accent-secondary: #2dd4bf;
+  --accent-glow: rgba(52, 211, 153, 0.34);
+  --accent-ink: #031c13;
+}
+
+[data-seed="violet"] {
+  --accent: #a78bfa;
+  --accent-secondary: #c084fc;
+  --accent-glow: rgba(167, 139, 250, 0.34);
+  --accent-ink: #160c2b;
+}
+
+[data-seed="cobalt"] {
+  --accent: #60a5fa;
+  --accent-secondary: #38bdf8;
+  --accent-glow: rgba(96, 165, 250, 0.34);
+  --accent-ink: #06142a;
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
@@ -134,7 +280,8 @@ body.playing {
   transform: translateX(-50%);
   width: 700px;
   height: 400px;
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.12) 0%, rgba(129, 140, 248, 0.04) 50%, transparent 80%);
+  background: radial-gradient(circle, var(--accent-glow) 0%, transparent 72%);
+  opacity: 0.45;
   pointer-events: none;
   z-index: 0;
 }
@@ -178,7 +325,12 @@ body.playing {
 .topbar-left {
   display: flex;
   align-items: center;
-  gap: 24px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.topbar-left > * + * {
+  margin-left: 18px;
 }
 
 .brand {
@@ -207,7 +359,7 @@ body.playing {
   width: 34px;
   height: 34px;
   background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
-  color: #000;
+  color: var(--accent-ink);
   font-size: 14px;
   font-weight: 900;
   border-radius: 10px;
@@ -218,10 +370,7 @@ body.playing {
   font-size: 1.25rem;
   font-weight: 800;
   letter-spacing: -0.02em;
-  background: linear-gradient(to right, #ffffff, #94a3b8);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--text-primary);
 }
 
 /* Search Box */
@@ -239,21 +388,21 @@ body.playing {
 }
 
 .search-box input {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
   border-radius: 99px;
   padding: 9px 16px 9px 38px;
-  color: #fff;
+  color: var(--text-primary);
   font-size: 0.88rem;
   font-family: inherit;
-  width: 220px;
+  width: 210px;
   transition: all 0.2s ease;
   outline: none;
 }
 
 .search-box input:focus {
-  width: 280px;
-  background: rgba(255, 255, 255, 0.08);
+  width: 260px;
+  background: var(--card-hover);
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-glow);
 }
@@ -261,16 +410,16 @@ body.playing {
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 14px;
+  flex: 0 0 auto;
 }
 
 .icon-btn {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
   color: var(--text-primary);
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: 999px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -279,7 +428,8 @@ body.playing {
 }
 
 .icon-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--card-hover);
+  border-color: var(--accent);
   transform: translateY(-1px);
 }
 
@@ -341,7 +491,7 @@ body.playing {
   font-size: var(--fs-title);
   font-weight: 800;
   letter-spacing: -0.03em;
-  color: #fff;
+  color: var(--text-primary);
 }
 
 .section-subtitle {
@@ -380,7 +530,7 @@ body.playing {
 .chip.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #000;
+  color: var(--accent-ink);
   box-shadow: 0 0 14px var(--accent-glow);
 }
 
@@ -1353,7 +1503,7 @@ select:focus:not(:focus-visible) {
   font-weight: 700;
   letter-spacing: -0.02em;
   margin-bottom: 14px;
-  color: #fff;
+  color: var(--text-primary);
 }
 
 .rail {
@@ -2064,8 +2214,12 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
    ========================================================================== */
 .hero {
   position: relative;
-  margin: calc(var(--topbar-height) * -1 - 28px) calc(var(--safe-x) * -1) 40px;
-  min-height: 62vh;
+  margin: 0 0 32px;
+  min-height: 360px;
+  max-height: 490px;
+  border-radius: var(--border-radius-lg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
   display: flex;
   align-items: flex-end;
   overflow: hidden;
@@ -2090,8 +2244,8 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
 
 .hero-image.loaded { opacity: 1; }
 
-/* Two scrims: one so the text has contrast, one so the art melts into the
-   rails below instead of ending on a hard edge. */
+/* Two scrims: one so the text has contrast, one so the art melts cleanly
+   into the rounded showcase frame. */
 .hero-art::after {
   content: '';
   position: absolute;
@@ -2100,24 +2254,28 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
   bottom: 0;
   left: 0;
   background:
-    linear-gradient(to right, rgba(7, 9, 14, 0.97) 4%, rgba(7, 9, 14, 0.62) 44%, rgba(7, 9, 14, 0) 82%),
-    linear-gradient(to top, var(--bg) 1%, rgba(7, 9, 14, 0) 55%);
+    linear-gradient(to right, var(--scrim-edge) 6%, var(--scrim-mid) 48%, rgba(7, 9, 14, 0.12) 88%),
+    linear-gradient(to top, var(--scrim-edge) 2%, rgba(7, 9, 14, 0) 62%);
 }
 
 .hero-body {
   position: relative;
   z-index: 1;
-  padding: 48px var(--safe-x) 56px;
-  max-width: 720px;
+  padding: 36px 40px;
+  max-width: 960px;
 }
 
 .hero-eyebrow {
-  font-size: var(--fs-card-sub);
+  display: inline-block;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--accent-glow);
+  font-size: var(--fs-meta);
   font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   color: var(--accent);
-  margin-bottom: 10px;
+  margin-bottom: 14px;
 }
 
 .hero-title {
@@ -2125,7 +2283,7 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.05;
-  color: #fff;
+  color: var(--text-primary);
   margin-bottom: 12px;
 }
 
@@ -2172,7 +2330,7 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
 .hero-play {
   background: var(--accent);
   border: 2px solid var(--accent);
-  color: #04121f;
+  color: var(--accent-ink);
 }
 
 .hero-browse {
@@ -2189,11 +2347,18 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
 }
 
 [data-profile="tv"] .hero {
-  min-height: 68vh;
+  min-height: 460px;
+  max-height: 580px;
 }
 
 [data-profile="phone"] .hero {
-  min-height: 52vh;
+  min-height: 280px;
+  max-height: none;
+  margin-bottom: 24px;
+}
+
+[data-profile="phone"] .hero-body {
+  padding: 22px 20px;
 }
 
 [data-profile="phone"] .hero-plot {
@@ -2307,73 +2472,83 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
 /* ==========================================================================
    Top navigation
    --------------------------------------------------------------------------
-   Sections live in the bar as text links rather than as a row of pills below
-   the hero, so the page starts with artwork instead of with controls.
+   Capsule pill switcher in the glass header bar.
    ========================================================================== */
 .main-nav {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
 }
 
-.main-nav > * + * { margin-left: 6px; }
+.main-nav > * + * { margin-left: 4px; }
 
 .nav-link {
   position: relative;
   background: none;
-  border: 0;
+  border: 1px solid transparent;
   color: var(--text-secondary);
   font: inherit;
   font-size: var(--fs-control);
   font-weight: 600;
-  padding: 10px 16px;
-  border-radius: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
   cursor: pointer;
+  transition: all 0.16s ease;
 }
 
-.nav-link:hover { color: #fff; }
+.nav-link:hover { color: var(--text-primary); }
 
 .nav-link.active {
-  color: #fff;
-}
-
-/* An underline rather than a filled pill: it reads as navigation, and a
-   filled chip would compete with the focus ring. */
-.nav-link.active::after {
-  content: '';
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 2px;
-  height: 3px;
-  border-radius: 99px;
-  background: var(--accent);
+  background: var(--card-hover);
+  color: var(--text-primary);
+  border-color: var(--card-border);
 }
 
 .nav-link:focus {
   outline: none;
-  color: #fff;
+  color: var(--text-primary);
   box-shadow: 0 0 0 var(--focus-ring) var(--accent),
               0 0 0 calc(var(--focus-ring) + 5px) var(--accent-glow);
 }
 
 [data-profile="tv"] .nav-link {
-  padding: 14px 22px;
+  padding: 12px 22px;
 }
 
-[data-profile="tv"] .nav-link.active::after {
-  left: 22px;
-  right: 22px;
-  height: 4px;
+.account-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 4px 12px 4px 5px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+}
+
+.account-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 8px;
 }
 
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex: 0 0 auto;
 }
 
-.topbar-right > * + * { margin-left: 12px; }
+.topbar-right > * + * { margin-left: 8px; }
 
 /* The hero is the page heading on home, so the old title block and the
    format filters only appear once you are actually browsing a list. */
@@ -2383,6 +2558,66 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
   display: none !important;
 }
 
+@media (max-width: 960px) {
+  #topbar {
+    padding: 0 14px;
+  }
+  .topbar-left > * + * {
+    margin-left: 10px;
+  }
+  .logo-text {
+    display: none;
+  }
+  .search-box input {
+    width: 38px;
+    padding: 8px 8px 8px 34px;
+    cursor: pointer;
+  }
+  .search-box input:focus {
+    width: 150px;
+    padding: 8px 12px 8px 34px;
+    cursor: text;
+  }
+}
+
+@media (max-width: 720px) {
+  .main-nav {
+    padding: 3px;
+  }
+  .nav-link {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .account-chip {
+    padding: 3px 8px 3px 4px;
+    max-width: 112px;
+  }
+  .account-avatar {
+    width: 24px;
+    height: 24px;
+    margin-right: 6px;
+  }
+  #fullscreen-btn {
+    display: none;
+  }
+}
+
+@media (max-width: 540px) {
+  .account-chip span + span {
+    display: none;
+  }
+  .account-avatar {
+    margin-right: 0;
+  }
+  .account-chip {
+    padding: 3px;
+  }
+}
+
 [data-profile="phone"] .main-nav {
   gap: 0;
 }
@@ -2390,13 +2625,8 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
 [data-profile="phone"] .main-nav > * + * { margin-left: 0; }
 
 [data-profile="phone"] .nav-link {
-  padding: 8px 10px;
-  font-size: 0.82rem;
-}
-
-[data-profile="phone"] .nav-link.active::after {
-  left: 10px;
-  right: 10px;
+  padding: 6px 10px;
+  font-size: 0.8rem;
 }
 
 [data-profile="phone"] .logo-text {
@@ -2404,8 +2634,8 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
 }
 
 [data-profile="phone"] .search-box input {
-  width: 44px;
-  padding-right: 8px;
+  width: 38px;
+  padding: 8px 8px 8px 34px;
 }
 
 [data-profile="phone"] .search-box input:focus {
@@ -2413,20 +2643,11 @@ html.no-flex-gap .subtitle-layer > * + * { margin-top: 2px; }
 }
 
 
-/* Over a hero the bar should not be a slab; it earns its background only
-   once content scrolls beneath it. */
+/* Keep the glass topbar consistently legible above the framed hero showcase. */
 #topbar {
   transition: background-color 0.25s ease, border-color 0.25s ease;
 }
 
-body.at-top #topbar {
-  background: transparent;
-  border-bottom-color: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-/* Without a hero there is no artwork to sit on, so keep the slab. */
 body.no-hero #topbar {
   background: var(--glass-bg);
   border-bottom-color: var(--glass-border);
@@ -2457,8 +2678,11 @@ body.no-hero #topbar {
    ========================================================================== */
 .series-hero {
   position: relative;
-  margin: calc(var(--topbar-height) * -1 - 28px) calc(var(--safe-x) * -1) 32px;
-  min-height: 56vh;
+  margin: 0 0 32px;
+  min-height: 340px;
+  border-radius: var(--border-radius-lg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
   display: flex;
   align-items: flex-end;
   overflow: hidden;
@@ -2469,8 +2693,12 @@ body.no-hero #topbar {
   z-index: 1;
   display: flex;
   align-items: flex-end;
-  padding: calc(var(--topbar-height) + 28px) var(--safe-x) 40px;
+  padding: 36px 40px;
   width: 100%;
+}
+
+[data-profile="phone"] .series-hero-body {
+  padding: 20px;
 }
 
 .series-hero-body > * + * { margin-left: 36px; }
@@ -2531,7 +2759,7 @@ body.no-hero #topbar {
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.05;
-  color: #fff;
+  color: var(--text-primary);
   margin-bottom: 10px;
 }
 
@@ -2670,7 +2898,7 @@ body.no-hero #topbar {
 .episode-heading {
   font-size: var(--fs-rail);
   font-weight: 700;
-  color: #fff;
+  color: var(--text-primary);
   margin-bottom: 8px;
 }
 
@@ -3006,26 +3234,36 @@ body.no-hero #topbar {
   flex: 0 0 auto;
   align-self: center;
   margin-left: 14px;
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.22);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 1.1rem;
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.78);
   line-height: 1;
   cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.episode-watch svg {
+  width: 20px;
+  height: 20px;
+  display: block;
 }
 
 .episode-watch:hover {
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.5);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.09);
 }
 
 .episode-watch.is-watched {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--watched-color);
+  border-color: var(--watched-color);
+  background: rgba(251, 191, 36, 0.14);
 }
 
 .episode-watch:focus {
@@ -3034,7 +3272,8 @@ body.no-hero #topbar {
               0 0 0 calc(var(--focus-ring) + 5px) var(--accent-glow);
 }
 
-[data-profile="tv"] .episode-watch { width: 64px; height: 64px; font-size: 1.4rem; }
+[data-profile="tv"] .episode-watch { width: 60px; height: 60px; }
+[data-profile="tv"] .episode-watch svg { width: 26px; height: 26px; }
 
 
 /* ==========================================================================
@@ -3769,4 +4008,45 @@ body.no-hero #topbar {
 
 .account-panel {
   max-width: 480px;
+}
+
+.theme-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.theme-swatches > * {
+  margin-right: 10px;
+  margin-bottom: 8px;
+}
+
+.theme-swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.theme-swatch.active {
+  border-color: var(--text-primary);
+  transform: scale(1.14);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+.theme-custom-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.theme-custom-wrap input[type="color"] {
+  width: 34px;
+  height: 34px;
+  padding: 2px;
+  border-radius: 50%;
+  border: 1.5px solid var(--card-border);
+  background: var(--card-bg);
+  cursor: pointer;
 }

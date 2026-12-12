@@ -974,12 +974,6 @@
       body.appendChild(sub);
       main.appendChild(body);
 
-      const go = document.createElement('span');
-      go.className = 'episode-go';
-      go.setAttribute('aria-hidden', 'true');
-      go.textContent = '\u25b6';
-      main.appendChild(go);
-
       main.addEventListener('click', () => openVideo(row.id));
       node.appendChild(main);
       node.appendChild(watchedToggle(row));
@@ -999,7 +993,18 @@
 
     function paintWatched(button, finished) {
       button.classList.toggle('is-watched', !!finished);
-      button.textContent = finished ? '\u2713' : '\u25cb';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2.8');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+      const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      poly.setAttribute('points', '20 6 9 17 4 12');
+      svg.appendChild(poly);
+      button.replaceChildren(svg);
       button.title = finished ? 'Mark as unwatched' : 'Mark as watched';
       button.setAttribute('aria-label', button.title);
       button.setAttribute('aria-pressed', finished ? 'true' : 'false');

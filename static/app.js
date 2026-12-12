@@ -478,13 +478,159 @@
     return payload;
   }
 
+  const DEFAULT_THEME = { surface: 'obsidian', seed: 'sky', custom: '' };
+  const SEED_HEX = {
+    sky: '#38bdf8',
+    amber: '#f59e0b',
+    rose: '#fb7185',
+    emerald: '#34d399',
+    violet: '#a78bfa',
+    cobalt: '#60a5fa'
+  };
+
+  function parseHexRgb(hex) {
+    const clean = String(hex || '').replace(/^#/, '');
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+    return {
+      r: parseInt(clean.slice(0, 2), 16),
+      g: parseInt(clean.slice(2, 4), 16),
+      b: parseInt(clean.slice(4, 6), 16)
+    };
+  }
+
+  function themeStorageKey() {
+    if (state.authUser && state.authUser.profile_id != null) {
+      return 'litejelly.theme.p.' + state.authUser.profile_id;
+    }
+    if (state.viewer && state.viewer.id != null) {
+      return 'litejelly.theme.p.' + state.viewer.id;
+    }
+    return 'litejelly.theme.anon';
+  }
+
+  async function saveThemePreference(themeObj) {
+    if (!state.authUser && !state.viewer) return;
+    const payload = { theme: themeObj };
+    if (!state.authUser && state.viewer && state.viewer.id != null) {
+      payload.profile = state.viewer.id;
+    }
+    try {
+      const resp = await postJSON(API.authPreferences, payload);
+      if (!resp.ok) showToast('Could not save theme preference');
+    } catch (err) {
+      showToast('Could not save theme preference');
+    }
+  }
+
+  async function loadProfilePreferences(profileId) {
+    if (!profileId || state.authUser) return;
+    try {
+      const data = await getJSON(API.authPreferences + '?profile=' + encodeURIComponent(profileId));
+      if (data && data.preferences) applyPreferences(data.preferences);
+    } catch (err) { /* ignore on older servers */ }
+  }
+
+  function applyTheme(theme, persist) {
+    const raw = (theme && typeof theme === 'object')
+      ? theme
+      : { surface: typeof theme === 'string' ? theme : 'obsidian', seed: 'sky', custom: '' };
+    const surfaces = { obsidian: 1, oled: 1, slate: 1, daylight: 1 };
+    const surface = surfaces[raw.surface] ? raw.surface : DEFAULT_THEME.surface;
+    const seed = (raw.seed === 'custom' && parseHexRgb(raw.custom))
+      ? 'custom'
+      : (SEED_HEX[raw.seed] ? raw.seed : DEFAULT_THEME.seed);
+    const custom = seed === 'custom' ? String(raw.custom) : '';
+    const next = { surface: surface, seed: seed, custom: custom };
+    state.theme = next;
+
+    const root = document.documentElement;
+    root.setAttribute('data-theme', surface);
+    if (seed === 'custom') {
+      root.removeAttribute('data-seed');
+      const rgb = parseHexRgb(custom);
+      root.style.setProperty('--accent', custom);
+      root.style.setProperty('--accent-secondary', custom);
+      if (rgb) {
+        root.style.setProperty('--accent-glow', 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',0.35)');
+        const luma = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
+        root.style.setProperty('--accent-ink', luma > 0.55 ? '#04121f' : '#ffffff');
+      }
+    } else {
+      root.style.removeProperty('--accent');
+      root.style.removeProperty('--accent-secondary');
+      root.style.removeProperty('--accent-glow');
+      root.style.removeProperty('--accent-ink');
+      if (seed === 'sky') root.removeAttribute('data-seed');
+      else root.setAttribute('data-seed', seed);
+    }
+
+    syncThemeControls(next);
+    if (!persist) return;
+    try {
+      window.localStorage.setItem(themeStorageKey(), JSON.stringify(next));
+    } catch (err) { /* private mode */ }
+    if (persist !== 'local') {
+      state.preferences = state.preferences || {};
+      state.preferences.theme = next;
+      saveThemePreference(next);
+    }
+  }
+
+  function loadStoredTheme() {
+    try {
+      const saved = window.localStorage.getItem(themeStorageKey());
+      if (saved) return JSON.parse(saved);
+    } catch (err) { /* ignore malformed JSON */ }
+    return DEFAULT_THEME;
+  }
+
+  function syncThemeControls(theme) {
+    if (el.themeSurfaceGroup) {
+      const btns = el.themeSurfaceGroup.querySelectorAll('button[data-surface]');
+      btns.forEach(btn => {
+        const active = btn.dataset.surface === theme.surface;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    }
+    if (el.themeSeedGroup) {
+      const swatches = el.themeSeedGroup.querySelectorAll('button[data-seed]');
+      swatches.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.seed === theme.seed);
+      });
+    }
+    if (el.themeCustomColor) {
+      el.themeCustomColor.value = theme.seed === 'custom' && theme.custom
+        ? theme.custom
+        : (SEED_HEX[theme.seed] || '#38bdf8');
+    }
+  }
+
+  function themeModalOpen() {
+    return !!el.themeModal && !el.themeModal.classList.contains('hidden');
+  }
+
+  function openThemeModal() {
+    if (!el.themeModal) return;
+    syncThemeControls(state.theme || DEFAULT_THEME);
+    el.themeModal.classList.remove('hidden');
+    if (el.themeClose) el.themeClose.focus();
+  }
+
+  function closeThemeModal() {
+    if (!themeModalOpen()) return;
+    el.themeModal.classList.add('hidden');
+    if (el.themeBtn && !el.themeBtn.classList.contains('hidden')) el.themeBtn.focus();
+  }
+
   function applyPreferences(prefs) {
     state.preferences = prefs || {};
     if (state.preferences.theme) {
-      document.documentElement.setAttribute('data-theme', String(state.preferences.theme));
-    }
-    if (state.preferences.accent) {
-      document.documentElement.style.setProperty('--accent', String(state.preferences.accent));
+      applyTheme(state.preferences.theme, 'local');
+    } else if (state.preferences.accent) {
+      applyTheme({ surface: 'obsidian', seed: 'custom', custom: String(state.preferences.accent) }, 'local');
+    } else {
+      applyTheme(DEFAULT_THEME, false);
     }
   }
 
@@ -539,7 +685,7 @@
           '&secret=' + encodeURIComponent(current.secret);
         const data = await getJSON(url);
         if (data && data.status === 'approved' && data.user) {
-          completeSignedIn(data.user, {});
+          completeSignedIn(data.user, data.preferences || {});
           return;
         }
         pollQuickConnect();
@@ -585,7 +731,13 @@
     applyPreferences(prefs);
     renderViewerButton();
     if (el.accountBtn) {
-      el.accountBtn.textContent = label;
+      const av = document.createElement('span');
+      av.className = 'account-avatar';
+      av.setAttribute('aria-hidden', 'true');
+      av.textContent = label.slice(0, 1).toUpperCase();
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = label;
+      el.accountBtn.replaceChildren(av, nameSpan);
       el.accountBtn.classList.remove('hidden');
     }
     loadConfig();
@@ -691,6 +843,8 @@
     state.viewer = null;
     state.viewers = [];
     state.videos = [];
+    state.preferences = {};
+    applyTheme(DEFAULT_THEME, false);
     if (el.accountBtn) el.accountBtn.classList.add('hidden');
     closeAccountModal();
     startViewer();
@@ -728,6 +882,7 @@
       // Not remembered, so adding a second profile brings the picker up here.
       state.viewer = state.viewers[0] || null;
       renderViewerButton();
+      if (state.viewer) loadProfilePreferences(state.viewer.id);
       loadLibrary();
     }
     connectEvents();
@@ -742,6 +897,7 @@
     }
     renderViewerButton();
     closeViewerPicker();
+    if (viewer && viewer.id) loadProfilePreferences(viewer.id);
     if (closeSeries(true)) syncUrl('replace');
     loadLibrary();
   }
@@ -2273,6 +2429,15 @@
       }
       return;
     }
+    if (themeModalOpen()) {
+      const isBack = event.key === 'Escape' || event.key === 'BrowserBack' ||
+                     event.keyCode === 10009 || event.keyCode === 461;
+      if (isBack) {
+        event.preventDefault();
+        closeThemeModal();
+      }
+      return;
+    }
     if (viewerPickerOpen()) {
       handleViewerPickerKeys(event);
       return;
@@ -2464,6 +2629,13 @@
     el.mediaCount = $('#media-count');
     el.viewerBtn = $('#viewer-btn');
     el.accountBtn = $('#account-btn');
+    el.themeBtn = $('#theme-btn');
+    el.themeModal = $('#theme-modal');
+    el.themeClose = $('#theme-close');
+    el.themeReset = $('#theme-reset');
+    el.themeSurfaceGroup = $('#theme-surface-group');
+    el.themeSeedGroup = $('#theme-seed-group');
+    el.themeCustomColor = $('#theme-custom-color');
     el.authGate = $('#auth-gate');
     el.authLoginForm = $('#auth-login-form');
     el.authUsername = $('#auth-username');
@@ -2988,6 +3160,53 @@
     $('#fullscreen-btn').addEventListener('click', toggleFullscreen);
     el.viewerBtn.addEventListener('click', openViewerPicker);
     if (el.accountBtn) el.accountBtn.addEventListener('click', () => openAccountModal(''));
+    if (el.themeBtn) el.themeBtn.addEventListener('click', openThemeModal);
+    if (el.themeClose) el.themeClose.addEventListener('click', closeThemeModal);
+    if (el.themeModal) {
+      el.themeModal.addEventListener('click', event => {
+        if (event.target === el.themeModal) closeThemeModal();
+      });
+    }
+    if (el.themeSurfaceGroup) {
+      el.themeSurfaceGroup.addEventListener('click', event => {
+        const btn = event.target.closest('button[data-surface]');
+        if (!btn) return;
+        const cur = state.theme || DEFAULT_THEME;
+        applyTheme({ surface: btn.dataset.surface, seed: cur.seed, custom: cur.custom }, true);
+      });
+    }
+    if (el.themeSeedGroup) {
+      el.themeSeedGroup.addEventListener('click', event => {
+        const btn = event.target.closest('button[data-seed]');
+        if (!btn) return;
+        const cur = state.theme || DEFAULT_THEME;
+        applyTheme({ surface: cur.surface, seed: btn.dataset.seed, custom: '' }, true);
+      });
+    }
+    if (el.themeCustomColor) {
+      let colorTimer = null;
+      el.themeCustomColor.addEventListener('input', () => {
+        const cur = state.theme || DEFAULT_THEME;
+        const next = { surface: cur.surface, seed: 'custom', custom: el.themeCustomColor.value };
+        applyTheme(next, 'local');
+        if (colorTimer) clearTimeout(colorTimer);
+        colorTimer = setTimeout(() => {
+          colorTimer = null;
+          applyTheme(next, true);
+        }, 300);
+      });
+      el.themeCustomColor.addEventListener('change', () => {
+        if (colorTimer) {
+          clearTimeout(colorTimer);
+          colorTimer = null;
+        }
+        const cur = state.theme || DEFAULT_THEME;
+        applyTheme({ surface: cur.surface, seed: 'custom', custom: el.themeCustomColor.value }, true);
+      });
+    }
+    if (el.themeReset) {
+      el.themeReset.addEventListener('click', () => applyTheme(DEFAULT_THEME, true));
+    }
     if (el.authLoginForm) el.authLoginForm.addEventListener('submit', submitAuthLogin);
     if (el.authQcRefresh) el.authQcRefresh.addEventListener('click', refreshQuickConnect);
     if (el.accountClose) el.accountClose.addEventListener('click', closeAccountModal);
@@ -3361,6 +3580,7 @@
     pendingRoute = parseRoute();
     state.pendingPairCode = parseQueryParams(window.location.search).pair || '';
     applyProfile(storedProfile() || detectProfile(), false);
+    applyTheme(loadStoredTheme(), false);
     watchInputModality();
     cacheElements();
     initModules();

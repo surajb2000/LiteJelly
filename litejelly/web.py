@@ -744,8 +744,14 @@ class Routes:
                 "allowed_categories": list(ALL_USER_CATEGORIES),
             }
         )
+        prefs = app.progress.get_preferences(int(approval["profile_id"]))
         h.send_json(
-            {"status": "approved", "authenticated": True, "user": _public_user(user_obj)},
+            {
+                "status": "approved",
+                "authenticated": True,
+                "user": _public_user(user_obj),
+                "preferences": prefs,
+            },
             extra_headers={"Set-Cookie": cookie},
         )
 
