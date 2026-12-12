@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import logging
 import mimetypes
+import socket
 import subprocess
 import threading
 from email.utils import formatdate
@@ -16,8 +17,18 @@ from .ffmpeg import popen_quiet
 
 log = logging.getLogger("litejelly.streaming")
 CHUNK_SIZE = 256 * 1024
+DIRECT_CHUNK_SIZE = 1024 * 1024
 # The player stops reading for about a minute once it has buffered ahead.
 STREAM_WRITE_TIMEOUT = 120.0
+
+
+def _set_tcp_nodelay(conn) -> None:
+    if conn is None:
+        return
+    try:
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except (OSError, AttributeError):
+        pass
 
 
 class StreamApp(Protocol):
@@ -173,11 +184,12 @@ def serve_file_range(handler: ResponseSink, path: Path) -> None:
     handler.begin_response(status, headers)
     if getattr(handler, "_head_only", False):
         return
+    _set_tcp_nodelay(getattr(handler, "connection", None))
     try:
         with path.open("rb") as handle:
             handle.seek(start)
             while remaining > 0:
-                chunk = handle.read(min(CHUNK_SIZE, remaining))
+                chunk = handle.read(min(DIRECT_CHUNK_SIZE, remaining))
                 if not chunk:
                     break
                 if not handler.write_body(chunk):
@@ -220,6 +232,7 @@ def pump_process(handler: ResponseSink, cmd: list[str], label: str) -> None:
         if getattr(handler, "_head_only", False):
             return
         # The 15 s request timeout also bounds sends, so it would drop a paused player.
+        _set_tcp_nodelay(getattr(handler, "connection", None))
         handler.connection.settimeout(STREAM_WRITE_TIMEOUT)
         reader = ReadAhead(process.stdout, handler.app.config.stream_buffer_bytes)
         try:

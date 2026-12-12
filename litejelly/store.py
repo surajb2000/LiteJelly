@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import logging
 import math
 import os
@@ -30,6 +32,12 @@ class ProfileError(ValueError):
 
 class UnknownProfile(LookupError):
     pass
+
+
+def asdict_for_cache(video) -> dict:
+    if dataclasses.is_dataclass(video):
+        return dataclasses.asdict(video)
+    return dict(vars(video))
 
 
 def clean_profile_name(value) -> str:
@@ -86,6 +94,7 @@ class ProgressStore:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         migrate_database(db_path, legacy_path)
         self._lock = threading.Lock()
+        self._progress_version = 1
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
@@ -100,6 +109,13 @@ class ProgressStore:
                 relative_path TEXT NOT NULL,
                 video_id TEXT NOT NULL UNIQUE,
                 PRIMARY KEY (root, relative_path)
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS library_cache (
+                video_id TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at REAL NOT NULL
             )
         """)
         self._conn.commit()
@@ -212,6 +228,7 @@ class ProgressStore:
             removed = self._conn.execute("DELETE FROM progress WHERE profile_id = ?",
                                          (profile_id,)).rowcount
             self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
+            self._progress_version += 1
         return removed
 
     def _profile_or_default(self, profile: int | None) -> int:
@@ -272,6 +289,7 @@ class ProgressStore:
                 (profile, video_id, position, duration, int(finished), time.time()),
             )
             self._conn.commit()
+            self._progress_version += 1
         return {"position": position, "duration": duration, "finished": bool(finished)}
 
     def get(self, video_id: str, profile: int | None = None) -> dict | None:
@@ -293,6 +311,45 @@ class ProgressStore:
             self._conn.execute("DELETE FROM progress WHERE profile_id = ? AND video_id = ?",
                                (self._profile_or_default(profile), video_id))
             self._conn.commit()
+            self._progress_version += 1
+
+    @property
+    def progress_version(self) -> int:
+        with self._lock:
+            return self._progress_version
+
+    def load_catalog(self) -> list[dict]:
+        """Return persisted video rows for instant server startup before background rescan."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT payload_json FROM library_cache"
+            ).fetchall()
+        out: list[dict] = []
+        for row in rows:
+            try:
+                item = json.loads(row["payload_json"])
+                if isinstance(item, dict) and item.get("id"):
+                    out.append(item)
+            except (TypeError, ValueError):
+                continue
+        return out
+
+    def save_catalog(self, videos) -> None:
+        """Atomically persist scanned Video snapshots in SQLite."""
+        now = time.time()
+        rows = []
+        for video in videos:
+            try:
+                rows.append((video.id, json.dumps(asdict_for_cache(video), ensure_ascii=False), now))
+            except (TypeError, ValueError):
+                continue
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM library_cache")
+            if rows:
+                self._conn.executemany(
+                    "INSERT INTO library_cache (video_id, payload_json, updated_at) VALUES (?, ?, ?)",
+                    rows,
+                )
 
     def close(self) -> None:
         with self._lock:

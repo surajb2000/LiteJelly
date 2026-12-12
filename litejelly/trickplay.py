@@ -22,6 +22,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 
 from .ffmpeg import run_quiet
+from .paths import prune_cache_bytes
 
 log = logging.getLogger("litejelly.trickplay")
 
@@ -51,12 +52,14 @@ class TrickplayService:
     """Builds sheets on a background worker and serves them from disk."""
 
     def __init__(self, tools, cache_dir: Path, enabled: bool = True,
-                 interval: float = 10.0, tile_width: int = 160):
+                 interval: float = 10.0, tile_width: int = 160,
+                 max_cache_bytes: int = 0):
         self.tools = tools
         self.cache_dir = cache_dir / "trickplay"
         self.enabled = bool(enabled)
         self.interval = max(1.0, float(interval))
         self.tile_width = max(80, int(tile_width))
+        self.max_cache_bytes = max(0, int(max_cache_bytes))
         self._queue: queue.Queue = queue.Queue(maxsize=QUEUE_LIMIT)
         self._pending: set[str] = set()
         self._failed: dict[str, int] = {}
@@ -248,6 +251,8 @@ class TrickplayService:
             partial.replace(target)
             (self.cache_dir / f"{key}.json").write_text(
                 json.dumps(sheet.to_dict()), encoding="utf-8")
+            if self.max_cache_bytes > 0:
+                prune_cache_bytes(self.cache_dir, self.max_cache_bytes, (".jpg", ".json"))
         except OSError as exc:
             log.warning("Cannot store the trickplay sheet: %s", exc)
             partial.unlink(missing_ok=True)

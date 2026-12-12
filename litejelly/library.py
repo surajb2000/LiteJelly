@@ -478,18 +478,23 @@ class Library:
     """Holds an immutable snapshot of the scanned media, refreshed in the background."""
 
     def __init__(self, media_dirs, scan_interval: int = 60,
-                 metadata=None, enricher=None, identify=None):
+                 metadata=None, enricher=None, identify=None,
+                 auto_scan: bool = True, save_catalog=None, on_scan=None):
         self.media_dirs = list(media_dirs)
         self.scan_interval = scan_interval
+        self.auto_scan = bool(auto_scan)
         # Both optional: without them the library works entirely from local files.
         self.metadata = metadata
         self.enricher = enricher
         self._identify = identify
+        self._save_catalog = save_catalog
+        self.on_scan = on_scan
         self._videos: list[Video] = []
         self._by_id: dict[str, Video] = {}
         self._listing: tuple[list[Video], list[dict]] | None = None
         self._signature: dict[str, tuple] = {}
         self._dirs_version = 0
+        self._version = 0
         self._lock = threading.RLock()
         self._wake = threading.Event()
         self._scanning = False
@@ -498,6 +503,11 @@ class Library:
         self._stop = threading.Event()
 
     # -- public API -------------------------------------------------------
+    @property
+    def version(self) -> int:
+        with self._lock:
+            return self._version
+
     @property
     def videos(self) -> list[Video]:
         with self._lock:
@@ -510,7 +520,38 @@ class Library:
                 "count": len(self._videos),
                 "scanning": self._scanning,
                 "last_scan": self._last_scan,
+                "version": self._version,
             }
+
+    def load_cached(self, rows: list[dict]) -> int:
+        """Warm the in-memory index from SQLite before the first background scan."""
+        if not rows or not self.media_dirs:
+            return 0
+        allowed_roots = {os.path.normcase(str(Path(d.path).resolve()))
+                         for d in self.media_dirs if Path(d.path).exists()}
+        videos: list[Video] = []
+        valid_fields = {f.name for f in Video.__dataclass_fields__.values()}
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            if allowed_roots and row.get("root_path") not in allowed_roots:
+                continue
+            try:
+                filtered = {k: v for k, v in row.items() if k in valid_fields}
+                videos.append(Video(**filtered))
+            except (TypeError, ValueError):
+                continue
+        if not videos:
+            return 0
+        videos.sort(key=lambda v: v.modified_ts, reverse=True)
+        with self._lock:
+            if self._videos:
+                return len(self._videos)
+            self._videos = videos
+            self._by_id = {v.id: v for v in videos}
+            self._listing = None
+            self._version += 1
+        return len(videos)
 
     def get(self, video_id: str) -> Video | None:
         with self._lock:
@@ -533,7 +574,8 @@ class Library:
                 self._listing = (videos, listing)
         return listing
 
-    def set_media_dirs(self, media_dirs, scan_interval: int | None = None) -> None:
+    def set_media_dirs(self, media_dirs, scan_interval: int | None = None,
+                       auto_scan: bool | None = None) -> None:
         """Swap the scanned directories and force a rescan.
 
         Bumping the version invalidates any scan already in flight: its results
@@ -543,6 +585,8 @@ class Library:
             self.media_dirs = list(media_dirs)
             if scan_interval is not None:
                 self.scan_interval = scan_interval
+            if auto_scan is not None:
+                self.auto_scan = bool(auto_scan)
             self._signature = {}
             self._dirs_version += 1
         self.request_scan()
@@ -593,7 +637,8 @@ class Library:
     # -- internals --------------------------------------------------------
     def _loop(self) -> None:
         while not self._stop.is_set():
-            self._wake.wait(self.scan_interval)
+            timeout = self.scan_interval if self.auto_scan else None
+            self._wake.wait(timeout)
             self._wake.clear()
             if self._stop.is_set():
                 return
@@ -699,23 +744,37 @@ class Library:
         video.meta = merged
 
     def _directory_signature(self, dirs) -> dict[str, tuple]:
-        """Fingerprint file versions as well as directories so in-place edits invalidate scans."""
+        """Fingerprint file versions via os.scandir() to minimize FUSE/Termux syscalls."""
         signature: dict[str, tuple] = {}
         for entry in dirs:
             root_dir = entry.path
             digest = hashlib.sha256()
-            for root, children, files in os.walk(root_dir):
+            stack = [root_dir]
+            while stack:
+                current = stack.pop()
                 if self._stop.is_set():
                     return signature
-                children[:] = sorted(name for name in children
-                                     if name not in SKIP_DIRS and not name.startswith("."))
-                for name in sorted(files):
-                    path = Path(root) / name
-                    try:
-                        stat = path.stat()
-                    except OSError:
-                        continue
-                    digest.update(f"{path}\0{stat.st_mtime_ns}\0{stat.st_size}\n".encode("utf-8"))
+                subdirs: list[str] = []
+                files: list[tuple[str, int, int]] = []
+                try:
+                    with os.scandir(current) as it:
+                        for item in it:
+                            name = item.name
+                            if item.is_dir(follow_symlinks=True):
+                                if name not in SKIP_DIRS and not name.startswith("."):
+                                    subdirs.append(item.path)
+                            else:
+                                try:
+                                    st = item.stat()
+                                except OSError:
+                                    continue
+                                files.append((item.path, st.st_mtime_ns, st.st_size))
+                except OSError:
+                    continue
+                for sub in sorted(subdirs, reverse=True):
+                    stack.append(sub)
+                for fpath, mtime_ns, size in sorted(files):
+                    digest.update(f"{fpath}\0{mtime_ns}\0{size}\n".encode("utf-8"))
             signature[root_dir] = (digest.hexdigest(),)
         return signature
 
@@ -747,9 +806,22 @@ class Library:
                     self._identify(videos)
                 self._videos = videos
                 self._by_id = {v.id: v for v in videos}
+                self._listing = None
                 self._signature = signature
                 self._last_scan = datetime.datetime.now().timestamp()
+                self._version += 1
+                lib_version = self._version
             log.info("Indexed %d videos", len(videos))
+            if self._save_catalog is not None:
+                try:
+                    self._save_catalog(videos)
+                except Exception as exc:
+                    log.debug("Catalog cache save skipped: %s", exc)
+            if self.on_scan is not None:
+                try:
+                    self.on_scan(len(videos), lib_version)
+                except Exception as exc:
+                    log.debug("Scan callback skipped: %s", exc)
             if self.metadata is not None:
                 # A scan is the one moment we know what the library still
                 # contains, so it is when unused pictures can go.

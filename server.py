@@ -25,7 +25,7 @@ from litejelly import __version__
 from litejelly import auth
 from litejelly import logs as log_setup
 from litejelly.config import load_config
-from litejelly.web import Application, create_server, get_local_ip
+from litejelly.web import Application, create_server, get_local_ip, get_local_ips
 
 log = logging.getLogger("litejelly")
 
@@ -149,13 +149,18 @@ def print_banner(config, app: Application, video_count: int) -> None:
     local_host = "::1" if ":" in (config.host or "") else "127.0.0.1"
     local_url = f"http://[{local_host}]:{config.port}" if ":" in local_host else f"http://{local_host}:{config.port}"
     admin_url = f"{local_url}/admin"
-    network_line = ("Network: disabled (localhost only)"
-                    if is_loopback_host(config.host)
-                    else f"Network: http://{get_local_ip()}:{config.port}")
+    if is_loopback_host(config.host):
+        network_line = "Network: disabled (localhost only)"
+        extra_network_lines: list[str] = []
+    else:
+        ips = get_local_ips()
+        network_line = f"Network: http://{ips[0]}:{config.port}"
+        extra_network_lines = [f"         http://{ip}:{config.port}" for ip in ips[1:4]]
     lines = [
         f"{config.server_name} {__version__}",
         f"Local:   {local_url}",
         network_line,
+        *extra_network_lines,
         f"Admin:   {admin_url}",
         f"ffmpeg:  {tools.describe('ffmpeg')}",
         f"ffprobe: {tools.describe('ffprobe')}",
@@ -224,7 +229,11 @@ def main(argv=None) -> int:
     config.cache_dir.mkdir(parents=True, exist_ok=True)
 
     app = Application(config)
-    videos = app.library.scan(force=True)
+    videos = app.library.videos
+    if not videos:
+        videos = app.library.scan(force=True)
+    else:
+        app.library.request_scan(force=True)
     app.library.start()
 
     try:

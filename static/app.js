@@ -103,6 +103,7 @@
 
   const API = {
     config: '/api/config',
+    events: '/api/events',
     library: '/api/library',
     rescan: '/api/rescan',
     playback: '/api/playback',
@@ -3145,6 +3146,19 @@
 
     loadConfig();
     startViewer();
+    connectEvents();
+  }
+
+  function connectEvents() {
+    if (!window.EventSource) return;
+    try {
+      const source = new window.EventSource(API.events);
+      const refresh = debounce(() => {
+        if (state.view === 'LIBRARY') loadLibrary({ silent: true });
+      }, 600);
+      source.addEventListener('scan', refresh);
+      source.addEventListener('enrichment', refresh);
+    } catch (err) { /* SSE optional */ }
   }
 
   if (document.readyState === 'loading') {

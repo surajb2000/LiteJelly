@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from concurrent.futures import Future
 
 import json
@@ -31,6 +32,25 @@ KEYFRAME_CACHE_LIMIT = 500
 
 # Keep ffmpeg from flashing a console window on Windows.
 _CREATION_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+_BELOW_NORMAL_FLAGS = (
+    _CREATION_FLAGS | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+    if os.name == "nt" else 0
+)
+
+
+def is_termux() -> bool:
+    """True when running inside Android Termux."""
+    return bool(os.environ.get("TERMUX_VERSION") or Path("/data/data/com.termux").is_dir())
+
+
+def _lower_child_priority(pid: int) -> None:
+    """Best-effort niceness bump for background media workers on POSIX."""
+    if os.name == "nt" or pid <= 0:
+        return
+    try:
+        os.setpriority(os.PRIO_PROCESS, pid, 10)
+    except (OSError, AttributeError):
+        pass
 
 
 def _binary_name(name: str) -> str:
@@ -70,17 +90,21 @@ def _parse_times(stdout: bytes) -> list[float]:
 def run_quiet(cmd: list[str], timeout: float | None = None,
               cancel_event: threading.Event | None = None) -> subprocess.CompletedProcess:
     """Capture a child process, killing and reaping it on timeout or cancellation."""
-    if cancel_event is None:
+    low_priority = threading.current_thread().name.startswith(("thumbnail-", "trickplay"))
+    flags = _BELOW_NORMAL_FLAGS if low_priority else _CREATION_FLAGS
+    if cancel_event is None and not low_priority:
         return subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL,
-                              timeout=timeout, creationflags=_CREATION_FLAGS)
-    if cancel_event.is_set():
+                              timeout=timeout, creationflags=flags)
+    if cancel_event is not None and cancel_event.is_set():
         raise subprocess.SubprocessError("Media job cancelled")
     deadline = time.monotonic() + timeout if timeout is not None else None
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          stdin=subprocess.DEVNULL, creationflags=_CREATION_FLAGS) as process:
+                          stdin=subprocess.DEVNULL, creationflags=flags) as process:
+        if low_priority:
+            _lower_child_priority(process.pid)
         try:
             while True:
-                if cancel_event.is_set():
+                if cancel_event is not None and cancel_event.is_set():
                     raise subprocess.SubprocessError("Media job cancelled")
                 remaining = deadline - time.monotonic() if deadline is not None else 0.2
                 if remaining <= 0:
@@ -140,7 +164,7 @@ class FFmpegTools:
                 self.ffprobe = str(sibling)
         self.transcode_sem = CapacityLimiter(transcode_slots)
         self.thumbnail_sem = threading.BoundedSemaphore(max(1, thumbnail_slots))
-        self._probe_cache: dict[tuple, MediaInfo] = {}
+        self._probe_cache: OrderedDict[tuple, MediaInfo] = OrderedDict()
         self._probe_lock = threading.Lock()
         self._pending_probes: dict[tuple, Future[MediaInfo]] = {}
         self._keyframe_cache: dict[tuple, float] = {}
@@ -314,6 +338,7 @@ class FFmpegTools:
                 return MediaInfo()
             cached = self._probe_cache.get(key)
             if cached is not None:
+                self._probe_cache.move_to_end(key)
                 return cached
             pending = self._pending_probes.get(key)
             owner = pending is None
@@ -333,9 +358,13 @@ class FFmpegTools:
         with self._probe_lock:
             self._pending_probes.pop(key, None)
             if not self._stop.is_set():
-                if len(self._probe_cache) > 2000:
-                    self._probe_cache.clear()
+                if len(self._probe_cache) >= 2000:
+                    for _ in range(500):
+                        if not self._probe_cache:
+                            break
+                        self._probe_cache.popitem(last=False)
                 self._probe_cache[key] = info
+                self._probe_cache.move_to_end(key)
             if not pending.done():
                 pending.set_result(info)
         return pending.result()

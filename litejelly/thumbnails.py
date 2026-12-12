@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from .ffmpeg import run_quiet
+from .paths import prune_cache_bytes
 
 log = logging.getLogger("litejelly.thumbnails")
 
@@ -29,9 +30,12 @@ class ThumbnailService:
     the connections it needed for everything else.
     """
 
-    def __init__(self, tools, cache_dir: Path, workers: int = 2):
+    def __init__(self, tools, cache_dir: Path, workers: int = 2,
+                 max_cache_bytes: int = 0, on_ready=None):
         self.tools = tools
         self.cache_dir = cache_dir / "thumbnails"
+        self.max_cache_bytes = max(0, int(max_cache_bytes))
+        self.on_ready = on_ready
         # Bounded: the endpoint is unauthenticated, and a backlog no worker
         # will reach this decade is not worth the memory.
         self._queue: queue.Queue = queue.Queue(maxsize=QUEUE_LIMIT)
@@ -178,6 +182,13 @@ class ThumbnailService:
         try:
             if self._generate_partial(video_path, partial, duration) and not self._stop.is_set():
                 partial.replace(cache_path)
+                if self.max_cache_bytes > 0:
+                    prune_cache_bytes(self.cache_dir, self.max_cache_bytes, (".jpg",))
+                if self.on_ready is not None:
+                    try:
+                        self.on_ready(video_path)
+                    except Exception:
+                        pass
         finally:
             partial.unlink(missing_ok=True)
 

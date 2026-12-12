@@ -7,6 +7,7 @@ directory cannot be used to escape it.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 
@@ -63,3 +64,49 @@ def is_within(base: Path, target: Path) -> bool:
     except (OSError, RuntimeError):
         return False
     return target_real == base_real or base_real in target_real.parents
+
+
+def prune_cache_bytes(root: Path, max_bytes: int,
+                      suffixes: tuple[str, ...] = ()) -> int:
+    """Evict oldest files under ``root`` until total bytes <= ``max_bytes``."""
+    if max_bytes <= 0 or not root.is_dir():
+        return 0
+    entries: list[tuple[float, int, Path]] = []
+    total = 0
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False):
+                            name = entry.name.lower()
+                            if suffixes and not name.endswith(suffixes):
+                                continue
+                            if ".part" in name or name.endswith(".tmp"):
+                                continue
+                            st = entry.stat(follow_symlinks=False)
+                            entries.append((st.st_mtime, st.st_size, Path(entry.path)))
+                            total += st.st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+
+    if total <= max_bytes:
+        return 0
+    entries.sort(key=lambda item: item[0])
+    removed = 0
+    for _mtime, size, path in entries:
+        if total <= max_bytes:
+            break
+        try:
+            path.unlink()
+            total -= size
+            removed += 1
+        except OSError:
+            continue
+    return removed

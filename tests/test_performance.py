@@ -162,6 +162,85 @@ class CompressionTests(unittest.TestCase):
             with self.subTest(header=header):
                 self.assertEqual(_accepts_gzip(header), expected)
 
+    def test_library_endpoint_supports_etag_304(self):
+        response, _ = self.get("/api/library", {"Accept-Encoding": "gzip"})
+        etag = response.getheader("ETag")
+        self.assertTrue(etag)
+        cached_resp, cached_body = self.get("/api/library", {"If-None-Match": etag})
+        self.assertEqual(cached_resp.status, 304)
+        self.assertEqual(cached_body, b"")
+
+
+class CatalogCacheAndEvictionTests(unittest.TestCase):
+    """Startup catalog cache, LRU probe eviction, byte-bounded cache pruning, and SSE."""
+
+    def test_catalog_cache_warms_library_without_blocking_startup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            media = root / "media"
+            media.mkdir()
+            (media / "Movie (2024).mkv").write_bytes(b"0" * 1024)
+            (root / "config.json").write_text(json.dumps(
+                {"host": "127.0.0.1", "port": 0, "media_dirs": [str(media)]}), encoding="utf-8")
+            config, _ = load_config(root)
+            app1 = Application(config)
+            app1.library.scan(force=True)
+            self.assertEqual(len(app1.library.videos), 1)
+            app1.shutdown()
+
+            # Second startup loads immediately from SQLite before any scan runs.
+            app2 = Application(config)
+            try:
+                self.assertEqual(len(app2.library.videos), 1)
+                self.assertEqual(app2.library.videos[0].title, "Movie")
+            finally:
+                app2.shutdown()
+
+    def test_probe_cache_uses_lru_eviction_instead_of_clearing_all(self):
+        from litejelly.ffmpeg import FFmpegTools
+
+        tools = FFmpegTools(Path("."))
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "clip.mkv"
+            sample.write_bytes(b"x")
+            for idx in range(2005):
+                tools._probe_cache[("f", idx, 1)] = MediaInfo(duration=float(idx))
+            with mock.patch.object(tools, "_probe_uncached", return_value=MediaInfo(duration=9.0)):
+                tools.probe(sample)
+            self.assertGreater(len(tools._probe_cache), 1400)
+            self.assertLessEqual(len(tools._probe_cache), 1600)
+
+    def test_prune_cache_bytes_evicts_oldest_files_first(self):
+        import os
+        from litejelly.paths import prune_cache_bytes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)
+            old_f = cache / "old.jpg"
+            new_f = cache / "new.jpg"
+            old_f.write_bytes(b"a" * 600)
+            new_f.write_bytes(b"b" * 600)
+            os.utime(old_f, (1000, 1000))
+            os.utime(new_f, (2000, 2000))
+            removed = prune_cache_bytes(cache, 700, (".jpg",))
+            self.assertEqual(removed, 1)
+            self.assertFalse(old_f.exists())
+            self.assertTrue(new_f.exists())
+
+    def test_event_broker_publishes_and_closes_cleanly(self):
+        from litejelly.web import EventBroker
+
+        broker = EventBroker(limit=2)
+        q1 = broker.subscribe()
+        q2 = broker.subscribe()
+        self.assertIsNotNone(q1)
+        self.assertIsNotNone(q2)
+        self.assertIsNone(broker.subscribe())
+        broker.publish("scan", {"count": 5})
+        self.assertEqual(q1.get_nowait(), ("scan", {"count": 5}))
+        broker.close()
+        self.assertIsNone(q1.get_nowait())
+
 
 if __name__ == "__main__":
     unittest.main()

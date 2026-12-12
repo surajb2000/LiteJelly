@@ -10,6 +10,7 @@ import json
 import logging
 import math
 import mimetypes
+import queue
 import socketserver
 import subprocess
 import sys
@@ -25,7 +26,7 @@ from . import auth as admin_accounts
 from . import logs as log_setup
 from . import playback
 from . import streaming
-from .admin_routes import AdminRoutes, apply_library_identify, get_local_ip
+from .admin_routes import AdminRoutes, apply_library_identify, get_local_ip, get_local_ips
 from .enrich import Enricher
 from .ffmpeg import FFmpegTools
 from .library import (
@@ -58,8 +59,62 @@ MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 # A forced rescan re-walks every media folder; this is how often that is free.
 RESCAN_COOLDOWN = 30.0
 MAX_HTTP_CONNECTIONS = 64
+MAX_SSE_SUBSCRIBERS = 16
 # Below this, compressing costs more than it saves on a LAN.
 GZIP_MIN_BYTES = 8 * 1024
+
+
+class EventBroker:
+    """Bounded pure-stdlib Server-Sent Events pub/sub for UI updates."""
+
+    def __init__(self, limit: int = MAX_SSE_SUBSCRIBERS):
+        self._limit = limit
+        self._subscribers: set[queue.Queue] = set()
+        self._lock = threading.Lock()
+        self._closed = False
+
+    def subscribe(self) -> queue.Queue | None:
+        with self._lock:
+            if self._closed or len(self._subscribers) >= self._limit:
+                return None
+            q: queue.Queue = queue.Queue(maxsize=32)
+            self._subscribers.add(q)
+            return q
+
+    def unsubscribe(self, q: queue.Queue) -> None:
+        with self._lock:
+            self._subscribers.discard(q)
+
+    def publish(self, event_type: str, data: dict) -> None:
+        message = (event_type, data)
+        with self._lock:
+            if self._closed:
+                return
+            targets = list(self._subscribers)
+        for q in targets:
+            try:
+                q.put_nowait(message)
+            except queue.Full:
+                try:
+                    q.get_nowait()
+                    q.put_nowait(message)
+                except (queue.Empty, queue.Full):
+                    pass
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            targets = list(self._subscribers)
+            self._subscribers.clear()
+        for q in targets:
+            try:
+                q.put_nowait(None)
+            except queue.Full:
+                try:
+                    q.get_nowait()
+                    q.put_nowait(None)
+                except (queue.Empty, queue.Full):
+                    pass
 
 
 def _accepts_gzip(header: str | None) -> bool:
@@ -144,12 +199,22 @@ class Application:
     def __init__(self, config):
         self.config = config
         self._config_lock = threading.RLock()
+        self.events = EventBroker()
+        self._library_reply_lock = threading.Lock()
+        self._library_reply_cache: dict[int, tuple] = {}
         self.progress = ProgressStore(config.db_path, config.legacy_db_path)
         self.metadata, self.enricher = _build_metadata(config)
         self.search_providers = self.metadata or _build_search_providers(config)
-        self.library = Library(config.media_dirs, config.scan_interval,
-                       metadata=self.metadata, enricher=self.enricher,
-                       identify=self.progress.identify_media)
+        self.library = Library(
+            config.media_dirs, config.scan_interval,
+            metadata=self.metadata, enricher=self.enricher,
+            identify=self.progress.identify_media,
+            auto_scan=getattr(config, "auto_scan", True),
+            save_catalog=self.progress.save_catalog,
+            on_scan=lambda count, version: self.events.publish(
+                "scan", {"count": count, "version": version}),
+        )
+        self.library.load_cached(self.progress.load_catalog())
         self.tools = FFmpegTools(
             config.app_dir,
             transcode_slots=config.transcode.max_concurrent,
@@ -158,10 +223,18 @@ class Application:
             ffprobe_path=config.ffprobe_path,
         )
         self.subtitles = SubtitleService(self.tools, config.cache_dir)
-        self.thumbnails = ThumbnailService(self.tools, config.cache_dir,
-                                           config.thumbnail_workers)
-        self.trickplay = TrickplayService(self.tools, config.cache_dir,
-                                          config.trickplay, config.trickplay_interval)
+        half_cache = max(16 * 1024 * 1024, (getattr(config, "max_cache_mb", 512) * 1024 * 1024) // 2)
+        self.thumbnails = ThumbnailService(
+            self.tools, config.cache_dir,
+            config.thumbnail_workers,
+            max_cache_bytes=half_cache,
+            on_ready=self._on_thumbnail_ready,
+        )
+        self.trickplay = TrickplayService(
+            self.tools, config.cache_dir,
+            config.trickplay, config.trickplay_interval,
+            max_cache_bytes=half_cache,
+        )
         self.static_dir = config.static_dir.resolve()
 
         self.sessions = admin_accounts.SessionStore()
@@ -179,7 +252,7 @@ class Application:
         self._streams_lock = threading.Lock()
         self._closing = False
         if self.enricher is not None:
-            self.enricher.on_updated = lambda: self.library.request_scan(force=True)
+            self.enricher.on_updated = self._on_enriched
 
         self.routes = {
             ("GET", "/"): Routes.index,
@@ -188,6 +261,7 @@ class Application:
             ("GET", "/admin"): AdminRoutes.admin_page,
             ("GET", "/admin/"): AdminRoutes.admin_page,
             ("GET", "/api/config"): Routes.config,
+            ("GET", "/api/events"): Routes.events,
             ("GET", "/api/library"): Routes.library,
             ("GET", "/api/library/search"): Routes.library_search,
             ("POST", "/api/library/identify"): Routes.library_identify,
@@ -264,14 +338,25 @@ class Application:
                 search_providers = metadata or _build_search_providers(new_config)
                 if enricher is not None:
                     built.append(enricher.stop)
-                    enricher.on_updated = lambda: self.library.request_scan(force=True)
+                    enricher.on_updated = self._on_enriched
                 subtitles = SubtitleService(tools, new_config.cache_dir)
-                thumbnails = ThumbnailService(tools, new_config.cache_dir,
-                                              new_config.thumbnail_workers)
+                half_cache = max(
+                    16 * 1024 * 1024,
+                    (getattr(new_config, "max_cache_mb", 512) * 1024 * 1024) // 2,
+                )
+                thumbnails = ThumbnailService(
+                    tools, new_config.cache_dir,
+                    new_config.thumbnail_workers,
+                    max_cache_bytes=half_cache,
+                    on_ready=self._on_thumbnail_ready,
+                )
                 built.append(thumbnails.close)
-                trickplay = TrickplayService(tools, new_config.cache_dir,
-                                             new_config.trickplay,
-                                             new_config.trickplay_interval)
+                trickplay = TrickplayService(
+                    tools, new_config.cache_dir,
+                    new_config.trickplay,
+                    new_config.trickplay_interval,
+                    max_cache_bytes=half_cache,
+                )
                 built.append(trickplay.close)
                 static_dir = new_config.static_dir.resolve()
             except BaseException:
@@ -301,7 +386,11 @@ class Application:
             if old_enricher is not None:
                 old_enricher.stop()
             old_tools.close()
-            self.library.set_media_dirs(new_config.media_dirs, new_config.scan_interval)
+            self.library.set_media_dirs(
+                new_config.media_dirs,
+                new_config.scan_interval,
+                auto_scan=getattr(new_config, "auto_scan", True),
+            )
 
         # Verbosity applies to the live handlers; the file settings only take
         # effect on restart because reopening the file would lose buffered lines.
@@ -345,6 +434,13 @@ class Application:
         with self._streams_lock:
             self._streams.discard(process)
 
+    def _on_enriched(self) -> None:
+        self.events.publish("enrichment", {"ts": time.time()})
+        self.library.request_scan(force=True)
+
+    def _on_thumbnail_ready(self, video_path: Path) -> None:
+        self.events.publish("thumbnail", {"name": video_path.name})
+
     def shutdown(self) -> None:
         """Reject new streams before cancelling background work and closing storage."""
         with self._config_lock, self._streams_lock:
@@ -353,6 +449,7 @@ class Application:
             self._closing = True
             live = list(self._streams)
             self._streams.clear()
+        self.events.close()
         self.tools.transcode_sem.close()
         for process in live:
             streaming.terminate_process(process)
@@ -406,19 +503,90 @@ class Routes:
         h.send_json({"profiles": store.list_profiles(), "default": store.default_profile()})
 
     @staticmethod
+    def events(h, query):
+        """Lightweight Server-Sent Events stream for scan/enrichment/thumbnail updates."""
+        q = h.app.events.subscribe()
+        if q is None:
+            h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, "Too many event listeners")
+            return
+        h.close_connection = True
+        h.begin_response(HTTPStatus.OK, {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-cache",
+            "Connection": "close",
+            "X-Accel-Buffering": "no",
+        })
+        if getattr(h, "_head_only", False):
+            h.app.events.unsubscribe(q)
+            return
+        try:
+            h.write_body(b": connected\n\n")
+            h.wfile.flush()
+            while True:
+                try:
+                    item = q.get(timeout=15.0)
+                except queue.Empty:
+                    if not h.write_body(b": ping\n\n"):
+                        break
+                    h.wfile.flush()
+                    continue
+                if item is None:
+                    break
+                event_type, data = item
+                msg = (f"event: {event_type}\ndata: "
+                       f"{json.dumps(data, ensure_ascii=False, allow_nan=False)}\n\n").encode("utf-8")
+                if not h.write_body(msg):
+                    break
+                h.wfile.flush()
+        except (OSError, ValueError):
+            pass
+        finally:
+            h.app.events.unsubscribe(q)
+
+    @staticmethod
     def library(h, query):
         profile = Routes._profile(h, query.get("profile", [""])[0])
         if profile is None:
             return
-        entries = h.app.library.videos
-        progress = h.app.progress.all(profile)
-        h.send_json({
-            "videos": h.app.library.listing(),
-            "progress": progress,
-            "continue_watching": build_continue_watching(entries, progress),
-            "status": h.app.library.status,
-            "ffmpeg_available": h.app.tools.available,
-        })
+        app = h.app
+        lib_ver = app.library.version
+        prog_ver = app.progress.progress_version
+        ff_flag = 1 if app.tools.available else 0
+        key = (lib_ver, prog_ver, ff_flag)
+        etag = f'W/"{lib_ver}-{prog_ver}-{profile}-{ff_flag}"'
+        if h.headers.get("If-None-Match") == etag:
+            h.begin_response(HTTPStatus.NOT_MODIFIED, {"ETag": etag, "Cache-Control": "no-cache"})
+            return
+
+        with app._library_reply_lock:
+            cached = app._library_reply_cache.get(profile)
+        if cached is not None and cached[0] == key:
+            plain, gz = cached[1], cached[2]
+        else:
+            entries = app.library.videos
+            progress = app.progress.all(profile)
+            payload = {
+                "videos": app.library.listing(),
+                "progress": progress,
+                "continue_watching": build_continue_watching(entries, progress),
+                "status": app.library.status,
+                "ffmpeg_available": bool(ff_flag),
+            }
+            plain = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            gz = gzip.compress(plain, compresslevel=1) if len(plain) >= GZIP_MIN_BYTES else None
+            with app._library_reply_lock:
+                if len(app._library_reply_cache) > 16:
+                    app._library_reply_cache.clear()
+                app._library_reply_cache[profile] = (key, plain, gz)
+
+        extra = {"ETag": etag}
+        body = plain
+        if gz is not None:
+            extra["Vary"] = "Accept-Encoding"
+            if _accepts_gzip(h.headers.get("Accept-Encoding")):
+                body = gz
+                extra["Content-Encoding"] = "gzip"
+        h.send_bytes(body, "application/json; charset=utf-8", cache_control="no-cache", extra=extra)
 
     @staticmethod
     def rescan(h, query):

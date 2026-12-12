@@ -37,13 +37,46 @@ log = logging.getLogger("litejelly.admin")
 
 def get_local_ip() -> str:
     """The LAN address to show; connecting a UDP socket sends no packets."""
+    ips = get_local_ips()
+    return ips[0] if ips else "127.0.0.1"
+
+
+def get_local_ips() -> list[str]:
+    """Non-loopback IPv4 addresses on this host, prioritizing private LAN ranges."""
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def add(addr: str) -> None:
+        if not addr or addr.startswith("127.") or addr == "0.0.0.0" or addr in seen:
+            return
+        seen.add(addr)
+        found.append(addr)
+
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.settimeout(0.5)
             sock.connect(("8.8.8.8", 80))
-            return sock.getsockname()[0]
+            add(sock.getsockname()[0])
     except OSError:
-        return "127.0.0.1"
+        pass
+
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            add(info[4][0])
+    except OSError:
+        pass
+
+    def _priority(ip: str) -> tuple[int, str]:
+        if ip.startswith("192.168."):
+            return (0, ip)
+        if ip.startswith("10."):
+            return (1, ip)
+        if ip.startswith("172."):
+            return (2, ip)
+        return (3, ip)
+
+    found.sort(key=_priority)
+    return found or ["127.0.0.1"]
 
 
 def _cached_shows(app) -> list[dict]:

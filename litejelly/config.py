@@ -59,7 +59,9 @@ class Config:
     server_name: str = DEFAULT_SERVER_NAME
     media_dirs: list[MediaDir] = field(default_factory=list)
     scan_interval: int = 60
+    auto_scan: bool = True
     thumbnail_workers: int = 2
+    max_cache_mb: int = 512
     allow_hevc_direct: bool = False
     trickplay: bool = True
     trickplay_interval: int = 10
@@ -122,7 +124,9 @@ class Config:
             "host": self.host,
             "media_dirs": [entry.to_dict() for entry in self.media_dirs],
             "scan_interval": self.scan_interval,
+            "auto_scan": self.auto_scan,
             "thumbnail_workers": self.thumbnail_workers,
+            "max_cache_mb": self.max_cache_mb,
             "allow_hevc_direct": self.allow_hevc_direct,
             "trickplay": self.trickplay,
             "trickplay_interval": self.trickplay_interval,
@@ -234,13 +238,18 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
         warnings.append("'admin_token' is no longer used; the admin page now "
                         "has a username and password. You can remove it.")
 
+    default_thumb_workers = 1 if (
+        os.environ.get("TERMUX_VERSION") or Path("/data/data/com.termux").is_dir()
+    ) else 2
     cfg = Config(
         app_dir=app_dir,
         port=_coerce_int(raw.get("port"), DEFAULT_PORT),
         host=str(raw.get("host") or "0.0.0.0"),
         server_name=str(raw.get("server_name") or DEFAULT_SERVER_NAME),
         scan_interval=max(5, _coerce_int(raw.get("scan_interval"), 60)),
-        thumbnail_workers=max(1, _coerce_int(raw.get("thumbnail_workers"), 2)),
+        auto_scan=bool(raw.get("auto_scan", True)),
+        thumbnail_workers=max(1, _coerce_int(raw.get("thumbnail_workers"), default_thumb_workers)),
+        max_cache_mb=max(50, _coerce_int(raw.get("max_cache_mb"), 512)),
         allow_hevc_direct=bool(raw.get("allow_hevc_direct", False)),
         trickplay=bool(raw.get("trickplay", True)),
         trickplay_interval=max(2, _coerce_int(raw.get("trickplay_interval"), 10)),
