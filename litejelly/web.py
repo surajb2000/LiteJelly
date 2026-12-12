@@ -824,15 +824,66 @@ class Routes:
     @staticmethod
     def details(h, query):
         """Everything about one item that is too bulky for the library list."""
-        video, _path = h.app.resolve_video(query)
+        app = h.app
+        video, _path = app.resolve_video(query)
         if video is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
+        meta = video.meta or {}
+        info = None
+        if app.metadata is not None:
+            if video.category == "movies":
+                info = app.metadata.cached_movie(video.title, video.year)
+            elif video.series_id:
+                info = app.metadata.cached_series(video.title, video.category == "anime")
+
+        cast = []
+        for member in (info.cast if info else []):
+            digest = artwork_digest(member.get("image") or "")
+            if member.get("image") and app.metadata.cached_image(digest) is None:
+                digest = ""
+            cast.append({
+                "name": member.get("name", ""),
+                "character": member.get("character", ""),
+                "image": digest,
+            })
+        if not cast and meta.get("actors"):
+            cast = [
+                {"name": actor.get("name", ""), "character": actor.get("character", ""), "image": ""}
+                for actor in meta["actors"]
+                if isinstance(actor, dict) and actor.get("name")
+            ]
+
+        progress = {}
+        raw_profile = (query.get("profile", [""])[0] or "").strip()
+        if raw_profile:
+            profile = Routes._profile(h, raw_profile)
+            if profile is None:
+                return
+            progress = app.progress.all(profile).get(video.id) or {}
+
         h.send_json({
             "id": video.id,
-            "metadata": video.meta or {},
+            "title": (info.title if info and info.title else video.title),
+            "category": video.category,
+            "plot": meta.get("plot") or meta.get("series_plot") or (info.summary if info else ""),
+            "genres": meta.get("genres") or (info.genres if info else []),
+            "rating": video.rating,
+            "imdb_rating": video.imdb_rating,
+            "year": video.year or (info.year if info else None),
+            "runtime": meta.get("runtime_minutes") or meta.get("runtime") or (info.runtime if info else None),
+            "studio": meta.get("studio") or "",
+            "size_human": video.size_human,
+            "extension": video.extension,
+            "poster_id": video.id if video.has_poster else "",
+            "backdrop_id": video.id if video.backdrop_path else "",
             "has_poster": bool(video.poster_path),
             "has_backdrop": bool(video.backdrop_path),
+            "cast": cast,
+            "position": progress.get("position") or 0,
+            "duration": progress.get("duration") or 0,
+            "finished": bool(progress.get("finished")),
+            "metadata": meta,
         })
 
     @staticmethod

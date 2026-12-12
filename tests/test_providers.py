@@ -593,11 +593,31 @@ class KeyedProviderTests(unittest.TestCase):
         self.assertEqual(info.source, "TMDb")
 
     def test_film_lookup_is_cached(self):
-        fetcher = _FakeFetcher({"search/movie": TMDB_MOVIE})
+        fetcher = _FakeFetcher({
+            "search/movie": TMDB_MOVIE,
+            "movie/550": {
+                "id": 550,
+                "runtime": 139,
+                "imdb_id": "tt0137523",
+                "genres": [{"id": 18, "name": "Drama"}],
+                "credits": {
+                    "cast": [
+                        {"name": "Brad Pitt", "character": "Tyler Durden", "profile_path": "/brad.jpg"},
+                        {"name": "Edward Norton", "character": "The Narrator", "profile_path": "/ed.jpg"},
+                    ]
+                },
+            },
+        })
         providers = MetadataProviders(self.root, fetcher, tmdb_key="k")
+        info = providers.movie("Fight Club", 1999)
+        self.assertEqual(info.runtime, 139)
+        self.assertEqual(info.imdb_id, "tt0137523")
+        self.assertEqual(info.genres, ["Drama"])
+        self.assertEqual(len(info.cast), 2)
+        self.assertEqual(info.cast[0]["name"], "Brad Pitt")
+        after_first = len(fetcher.calls)
         providers.movie("Fight Club", 1999)
-        providers.movie("Fight Club", 1999)
-        self.assertEqual(len(fetcher.calls), 1)
+        self.assertEqual(len(fetcher.calls), after_first)
 
     def test_cached_movie_never_calls_out(self):
         fetcher = _FakeFetcher({"search/movie": TMDB_MOVIE})

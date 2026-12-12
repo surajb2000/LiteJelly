@@ -1140,6 +1140,54 @@ class LiveServerTests(unittest.TestCase):
         self.assertEqual(updated.category, "anime")
         self.assertEqual(updated.title, "Dandadan")
 
+    def test_details_endpoint_returns_film_summary_and_cast(self):
+        conn = self.connect()
+        self.addCleanup(conn.close)
+        conn.request("GET", "/api/library")
+        video = json.loads(conn.getresponse().read())["videos"][0]
+
+        from litejelly.provider_parsers import SeriesInfo
+        from litejelly.providers import MetadataProviders
+        providers = MetadataProviders(self.app.config.cache_dir)
+        portrait = Path(self.app.config.cache_dir) / "cast_actor.jpg"
+        portrait.parent.mkdir(parents=True, exist_ok=True)
+        portrait.write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 16)
+        fake_info = SeriesInfo(
+            source="TMDb",
+            title="Fixture Film",
+            summary="A detailed film synopsis.",
+            genres=["Drama", "Sci-Fi"],
+            year=2024,
+            runtime=118,
+            cast=[{"name": "Actor One", "character": "Hero", "image": "https://image.tmdb.org/t/p/w342/a1.jpg"}],
+        )
+        orig_metadata = self.app.metadata
+        self.app.metadata = providers
+
+        def _restore():
+            self.app.metadata = orig_metadata
+
+        self.addCleanup(_restore)
+        with mock.patch.object(providers, "cached_movie", return_value=fake_info), \
+             mock.patch.object(providers, "cached_image", return_value=portrait):
+            orig_cat = self.app.library.get(video["id"]).category
+            self.app.library.get(video["id"]).category = "movies"
+            try:
+                conn.request("GET", f"/api/details?id={video['id']}&profile=1")
+                res = conn.getresponse()
+                self.assertEqual(res.status, 200)
+                body = json.loads(res.read())
+            finally:
+                self.app.library.get(video["id"]).category = orig_cat
+        self.assertEqual(body["plot"], "A detailed film synopsis.")
+        self.assertEqual(body["runtime"], 118)
+        self.assertEqual(body["genres"], ["Drama", "Sci-Fi"])
+        self.assertEqual(len(body["cast"]), 1)
+        self.assertEqual(body["cast"][0]["name"], "Actor One")
+        self.assertEqual(body["cast"][0]["character"], "Hero")
+        self.assertTrue(body["cast"][0]["image"])
+        self.assertIn("metadata", body)
+
 
 class ShutdownTests(unittest.TestCase):
     """Stopping the server does not reap ffmpeg on Windows, so an encoder could

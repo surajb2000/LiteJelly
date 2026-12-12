@@ -2675,6 +2675,9 @@ body.no-hero #topbar {
 }
 
 .cast-portrait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 116px;
   height: 116px;
   margin: 0 auto 12px;
@@ -2682,6 +2685,17 @@ body.no-hero #topbar {
   overflow: hidden;
   background: #0d1219;
   border: 2px solid rgba(255, 255, 255, 0.12);
+}
+
+.cast-letter {
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.series-summary.is-empty {
+  color: var(--text-secondary);
+  font-style: italic;
 }
 
 .cast-portrait img {

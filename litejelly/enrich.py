@@ -154,7 +154,9 @@ class Enricher:
             log.debug("No online match for film %r", title)
             return
         log.info("Found %s on %s", info.title or title, info.source)
-        if self._download_artwork([info.poster_url]):
+        urls = [info.poster_url, info.backdrop_url]
+        urls.extend(member.get("image") or "" for member in info.cast)
+        if self._download_artwork(urls):
             self._mark_updated()
 
     def _run_skip(self, mal_id: int, episode: int) -> None:

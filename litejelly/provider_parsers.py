@@ -53,6 +53,7 @@ class SeriesInfo:
     mal_id: int | None = None
     poster_url: str = ""
     backdrop_url: str = ""
+    runtime: int | None = None
     # "s1e2" -> {"title", "summary", "rating", "image", "runtime"}
     episodes: dict = field(default_factory=dict)
     # [{"name", "character", "image"}]
@@ -66,6 +67,7 @@ class SeriesInfo:
             "imdb_id": self.imdb_id, "mal_id": self.mal_id,
             "poster_url": self.poster_url, "episodes": self.episodes,
             "backdrop_url": self.backdrop_url,
+            "runtime": self.runtime,
             "cast": self.cast,
         }
 
@@ -85,6 +87,7 @@ class SeriesInfo:
         info.mal_id = data.get("mal_id")
         info.poster_url = str(data.get("poster_url") or "")
         info.backdrop_url = str(data.get("backdrop_url") or "")
+        info.runtime = data.get("runtime")
         info.episodes = dict(data.get("episodes") or {})
         info.cast = list(data.get("cast") or [])
         return info
@@ -182,7 +185,55 @@ def parse_tmdb(payload: dict, kind: str = "movie") -> SeriesInfo | None:
     poster = top.get("poster_path")
     if isinstance(poster, str) and poster.startswith("/"):
         info.poster_url = f"{TMDB_IMAGE}{poster}"
+    backdrop = top.get("backdrop_path")
+    if isinstance(backdrop, str) and backdrop.startswith("/"):
+        info.backdrop_url = f"https://image.tmdb.org/t/p/w1280{backdrop}"
     return info if info.title else None
+
+
+def parse_tmdb_details(payload: dict, info: SeriesInfo) -> SeriesInfo:
+    """Enrich a matched TMDb item with genres, runtime, imdb_id and credits."""
+    if not isinstance(payload, dict):
+        return info
+    overview = str(payload.get("overview") or "").strip()
+    if overview and not info.summary:
+        info.summary = overview
+    genres = [
+        str(g.get("name") or "").strip()
+        for g in (payload.get("genres") or [])
+        if isinstance(g, dict) and str(g.get("name") or "").strip()
+    ][:6]
+    if genres:
+        info.genres = genres
+    imdb_id = str(payload.get("imdb_id") or "").strip()
+    if imdb_id:
+        info.imdb_id = imdb_id
+    runtime = payload.get("runtime")
+    if isinstance(runtime, (int, float)) and runtime > 0:
+        info.runtime = int(runtime)
+    poster = payload.get("poster_path")
+    if not info.poster_url and isinstance(poster, str) and poster.startswith("/"):
+        info.poster_url = f"{TMDB_IMAGE}{poster}"
+    backdrop = payload.get("backdrop_path")
+    if not info.backdrop_url and isinstance(backdrop, str) and backdrop.startswith("/"):
+        info.backdrop_url = f"https://image.tmdb.org/t/p/w1280{backdrop}"
+
+    credits_data = payload.get("credits") or {}
+    cast = []
+    if isinstance(credits_data, dict):
+        for member in (credits_data.get("cast") or [])[:12]:
+            if not isinstance(member, dict) or not member.get("name"):
+                continue
+            profile = member.get("profile_path")
+            cast.append({
+                "name": str(member["name"]),
+                "character": str(member.get("character") or ""),
+                "image": (f"{TMDB_IMAGE}{profile}"
+                          if isinstance(profile, str) and profile.startswith("/") else ""),
+            })
+    if cast:
+        info.cast = cast
+    return info
 
 
 def parse_omdb(payload: dict) -> tuple[float | None, str]:

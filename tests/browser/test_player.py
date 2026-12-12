@@ -235,7 +235,22 @@ class PlayerTests(unittest.TestCase):
         elif parsed.path == "/api/trickplay":
             data = {"status": "off"}
         elif parsed.path == "/api/details":
-            data = {"metadata": {"plot": "Fixture"}}
+            vid = query.get("id", ["fixture"])[0]
+            data = getattr(self, "details_payload", None) or {
+                "id": vid,
+                "title": "Fixture Film",
+                "category": "movies",
+                "plot": "A gripping story about streaming on a home network.",
+                "genres": ["Drama", "Sci-Fi"],
+                "rating": 8.4,
+                "year": 2024,
+                "runtime": 124,
+                "cast": [
+                    {"name": "Brad Pitt", "character": "Tyler Durden", "image": "abc123"},
+                    {"name": "Helena Carter", "character": "Marla", "image": ""},
+                ],
+                "metadata": {"plot": "A gripping story about streaming on a home network."},
+            }
         elif parsed.path in ("/api/thumbnail", "/favicon.ico"):
             route.fulfill(status=404, body="No fixture image")
             return
@@ -577,6 +592,44 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(self.identify_posts[0]["title"], "Spirited Away")
         self.assertEqual(self.identify_posts[0]["year"], 2001)
         expect(self.page.locator(".card-identify-btn[data-id='unk1']")).to_have_count(0)
+
+    def test_clicking_film_card_opens_details_and_cast_before_playing(self):
+        artifacts = ROOT / "test-results" / "browser"
+        artifacts.mkdir(parents=True, exist_ok=True)
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.goto(ORIGIN)
+
+        # Clicking the film card opens Film Details & Cast instead of playing immediately.
+        self.page.locator("#rails .card[data-id='fixture']").first.click()
+        expect(self.page.locator("#player")).to_be_hidden()
+        expect(self.page.locator("#series-hero")).to_be_visible()
+        expect(self.page.locator("#series-title")).to_have_text("Fixture Film")
+        expect(self.page.locator("#series-summary")).to_contain_text("gripping story")
+        expect(self.page.locator("#series-meta")).to_contain_text("124 min")
+        expect(self.page.locator("#cast-section")).to_be_visible()
+        expect(self.page.locator("#cast-row .cast-member")).to_have_count(2)
+        expect(self.page.locator("#cast-row")).to_contain_text("Brad Pitt")
+        expect(self.page.locator("#cast-row")).to_contain_text("Tyler Durden")
+        expect(self.page.locator("#episode-list-section")).to_be_hidden()
+        self.assertIn("film=fixture", self.page.evaluate("window.location.search"))
+
+        self.page.screenshot(path=str(artifacts / "film_details_desktop.png"))
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.screenshot(path=str(artifacts / "film_details_phone.png"))
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+
+        # Clicking Play from Film Details launches playback cleanly.
+        self.page.locator("#series-play").click()
+        expect(self.page.locator("#player")).to_be_visible()
+        self.page.locator("#player-back-btn").click()
+        expect(self.page.locator("#player")).to_be_hidden()
+        expect(self.page.locator("#series-hero")).to_be_visible()
+        self.assertIn("film=fixture", self.page.evaluate("window.location.search"))
+
+        # Clicking Back returns to the library and removes ?film=.
+        self.page.locator("#series-back").click()
+        expect(self.page.locator("#series-hero")).to_be_hidden()
+        self.assertNotIn("film=", self.page.evaluate("window.location.search"))
 
 
 if __name__ == "__main__":

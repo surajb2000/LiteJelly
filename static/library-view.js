@@ -313,6 +313,20 @@
         return;
       }
 
+      if (state.detailId) {
+        state.filtered = list.filter(video => video.id === state.detailId);
+        state.entries = state.filtered;
+        el.grid.classList.add('hidden');
+        el.rails.classList.add('hidden');
+        el.libraryHeader.classList.add('hidden');
+        el.continueSection.classList.add('hidden');
+        el.hero.classList.add('hidden');
+        el.seasonChips.classList.add('hidden');
+        el.episodeSection.classList.add('hidden');
+        syncTopbar();
+        return;
+      }
+
       if (state.category !== 'all') {
         list = list.filter(video => video.category === state.category);
       }
@@ -344,7 +358,7 @@
      * is a file browser rather than a library.
      */
     function isHomeView() {
-      return !state.seriesId && !state.query && state.category === 'all'
+      return !state.seriesId && !state.detailId && !state.query && state.category === 'all'
         && state.watch === 'all' && state.genre === 'all';
     }
 
@@ -474,9 +488,12 @@
       el.heroPlay.textContent = video.series_id ? '\u25b6  Play first episode' : '\u25b6  Play';
       el.heroPlay.onclick = () => openVideo(target.id);
 
-      // Only a series has anywhere else to go.
-      el.heroBrowse.classList.toggle('hidden', !video.series_id);
-      el.heroBrowse.onclick = () => openSeries(video.series_id);
+      // Series open their episode view; films open their details & cast page.
+      el.heroBrowse.classList.toggle('hidden', !video.series_id && video.category !== 'movies');
+      el.heroBrowse.textContent = video.series_id ? 'Episodes' : 'Details';
+      el.heroBrowse.onclick = () => video.series_id
+        ? openSeries(video.series_id)
+        : openMovie(video.id);
 
       // The poster is portrait, so it gets its own card rather than being
       // stretched across the backdrop.
@@ -584,39 +601,71 @@
     }
 
     function selectCategory(key) {
-      const hadSeries = !!state.seriesId;
+      const hadDetail = !!(state.seriesId || state.detailId);
       state.category = key;
       state.query = '';
       el.searchInput.value = '';
-      if (hadSeries) closeSeries(true);
+      if (hadDetail) closeSeries(true);
       syncNav();
-      if (!hadSeries) applyFilters();
+      if (!hadDetail) applyFilters();
       if (syncUrl) syncUrl('replace');
       window.scrollTo(0, 0);
       focusFirstCard();
     }
 
     function syncNav() {
+      const inDetail = !!(state.seriesId || state.detailId);
       $$('.nav-link', el.mainNav).forEach(link => {
-        const on = !state.seriesId && link.dataset.category === state.category;
+        const on = !inDetail && link.dataset.category === state.category;
         link.classList.toggle('active', on);
         if (on) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
       });
       const label = { all: 'Media Library', shows: 'Shows', anime: 'Anime',
                       movies: 'Films', unrecognized: 'Unrecognized' }[state.category] || 'Media Library';
-      if (!state.seriesId) el.sectionTitle.textContent = label;
+      if (!inDetail) el.sectionTitle.textContent = label;
     }
 
-    // --- Series view ---------------------------------------------------
+    // --- Series & Film detail view -------------------------------------
+
+    function findVideoById(videoId) {
+      for (let i = 0; i < state.videos.length; i++) {
+        if (state.videos[i].id === videoId) return state.videos[i];
+      }
+      return null;
+    }
+
+    function openMovie(videoId, skipHistory) {
+      const video = findVideoById(videoId);
+      if (!video) return false;
+      if (!state.seriesId && !state.detailId) {
+        state.libraryScrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+      }
+      const entering = state.detailId !== videoId;
+      state.seriesId = null;
+      state.season = 'all';
+      state.seriesData = null;
+      state.detailId = videoId;
+      state.detailData = null;
+      if (!skipHistory && syncUrl) {
+        syncUrl(entering ? 'push' : 'replace', { view: 'FILM', videoId: videoId });
+      }
+      renderMovieHeader(video);
+      applyFilters();
+      loadMovieDetails(videoId, video);
+      window.scrollTo(0, 0);
+      return true;
+    }
 
     function openSeries(seriesId, skipHistory, season) {
       const group = seriesById(seriesId);
       if (!group) return false;
-      if (!state.seriesId) {
+      if (!state.seriesId && !state.detailId) {
         state.libraryScrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
       }
       const entering = state.seriesId !== seriesId;
+      state.detailId = null;
+      state.detailData = null;
       state.seriesId = seriesId;
       state.season = season || 'all';
       state.seriesData = null;
@@ -631,15 +680,18 @@
     }
 
     function closeSeries(skipHistory) {
-      if (!state.seriesId) return false;
+      if (!state.seriesId && !state.detailId) return false;
+      const inHistory = window.history && history.state &&
+        (history.state.view === 'SERIES' || history.state.view === 'FILM');
       state.seriesId = null;
       state.season = 'all';
       state.seriesData = null;
+      state.detailId = null;
+      state.detailData = null;
       renderSeriesHeader(null);
       applyFilters();
       if (!skipHistory) {
-        if (window.history && history.back &&
-            history.state && history.state.view === 'SERIES') {
+        if (inHistory && history.back) {
           history.back();
         } else if (syncUrl) {
           syncUrl('replace');
@@ -699,6 +751,112 @@
         ? api.artwork + '?id=' + encodeURIComponent(data.backdrop_id) + '&kind=backdrop'
         : (count ? api.thumbnail + '?id=' + encodeURIComponent(data.episodes[0].id) : '');
       if (backdrop) setImage(el.seriesBackdrop, backdrop);
+    }
+
+    function formatMovieMeta(source) {
+      const bits = [];
+      const rating = source.imdb_rating != null ? source.imdb_rating : source.rating;
+      if (rating != null) bits.push('\u2605 ' + rating);
+      if (source.year) bits.push(source.year);
+      if (source.runtime) bits.push(source.runtime + ' min');
+      if (source.genres && source.genres.length) bits.push(source.genres.slice(0, 3).join(', '));
+      if (!bits.length) {
+        if (source.size_human) bits.push(source.size_human);
+        if (source.extension) bits.push(String(source.extension).toUpperCase());
+      }
+      return bits.join(' \u00b7 ');
+    }
+
+    function syncMoviePlay(video, progressRow) {
+      const entry = progressRow || state.progress[video.id] || {};
+      const pos = entry.position || 0;
+      const fin = !!entry.finished;
+      el.seriesPlay.textContent = (pos > minResume && !fin) ? '\u25b6  Resume' : '\u25b6  Play';
+      el.seriesPlay.onclick = () => openVideo(video.id);
+    }
+
+    function renderMovieHeader(video) {
+      el.seasonChips.classList.add('hidden');
+      el.episodeSection.classList.add('hidden');
+      el.castSection.classList.add('hidden');
+      el.episodeList.replaceChildren();
+      el.castRow.replaceChildren();
+      syncNav();
+
+      el.seriesHero.classList.remove('hidden');
+      el.seriesTitle.textContent = video.title || video.name || '';
+      el.seriesMeta.textContent = formatMovieMeta(video);
+      el.seriesSummary.textContent = '';
+      el.seriesSummary.classList.remove('is-empty');
+      syncMoviePlay(video, null);
+
+      if (video.has_poster) {
+        setImage(el.seriesPosterImg, api.artwork + '?id=' + encodeURIComponent(video.id));
+        el.seriesPoster.classList.remove('hidden');
+      } else {
+        el.seriesPoster.classList.add('hidden');
+      }
+      setImage(el.seriesBackdrop,
+        video.has_backdrop
+          ? api.artwork + '?id=' + encodeURIComponent(video.id) + '&kind=backdrop'
+          : api.thumbnail + '?id=' + encodeURIComponent(video.id));
+    }
+
+    function renderMovieHero(video, data) {
+      el.seriesHero.classList.remove('hidden');
+      el.seriesTitle.textContent = (data && data.title) || video.title || video.name || '';
+      const merged = {
+        imdb_rating: data && data.imdb_rating != null ? data.imdb_rating : video.imdb_rating,
+        rating: data && data.rating != null ? data.rating : video.rating,
+        year: (data && data.year) || video.year,
+        runtime: (data && data.runtime) || null,
+        genres: (data && data.genres && data.genres.length) ? data.genres : (video.genres || []),
+        size_human: (data && data.size_human) || video.size_human,
+        extension: (data && data.extension) || video.extension
+      };
+      el.seriesMeta.textContent = formatMovieMeta(merged);
+      const plot = (data && data.plot) || ((data && data.metadata && data.metadata.plot) || '');
+      el.seriesSummary.textContent = plot || 'No synopsis available.';
+      el.seriesSummary.classList.toggle('is-empty', !plot);
+      syncMoviePlay(video, data);
+
+      const posterId = (data && data.poster_id) || (video.has_poster ? video.id : '');
+      if (posterId) {
+        setImage(el.seriesPosterImg, api.artwork + '?id=' + encodeURIComponent(posterId));
+        el.seriesPoster.classList.remove('hidden');
+      } else {
+        el.seriesPoster.classList.add('hidden');
+      }
+      const backdropId = (data && data.backdrop_id) || (video.has_backdrop ? video.id : '');
+      setImage(el.seriesBackdrop,
+        backdropId
+          ? api.artwork + '?id=' + encodeURIComponent(backdropId) + '&kind=backdrop'
+          : api.thumbnail + '?id=' + encodeURIComponent(video.id));
+    }
+
+    async function loadMovieDetails(videoId, video) {
+      try {
+        const data = await getJSON(withViewer(api.details + '?id=' + encodeURIComponent(videoId)));
+        if (state.detailId !== videoId) return;
+        state.detailData = data;
+        renderMovieHero(video, data);
+        renderCast((data && data.cast) || []);
+      } catch (err) {
+        if (state.detailId === videoId) {
+          el.seriesSummary.textContent = 'No synopsis available.';
+          el.seriesSummary.classList.add('is-empty');
+        }
+      }
+    }
+
+    function refreshMovieDetail() {
+      if (!state.detailId) return;
+      const video = findVideoById(state.detailId);
+      if (!video) {
+        closeSeries(true);
+        return;
+      }
+      syncMoviePlay(video, state.progress[video.id] || state.detailData);
     }
 
     function syncSeriesPlay(episodes) {
@@ -878,7 +1036,7 @@
     }
 
     function renderCast(cast) {
-      const usable = cast.filter(member => member.image);
+      const usable = (cast || []).filter(member => member && member.name);
       el.castSection.classList.toggle('hidden', !usable.length);
       if (!usable.length) {
         el.castRow.replaceChildren();
@@ -892,12 +1050,23 @@
 
         const portrait = document.createElement('div');
         portrait.className = 'cast-portrait';
-        const img = document.createElement('img');
-        img.alt = '';
-        img.decoding = 'async';
-        img.loading = 'lazy';
-        img.src = api.image + '?h=' + encodeURIComponent(member.image);
-        portrait.appendChild(img);
+        const showInitial = () => {
+          const letter = document.createElement('span');
+          letter.className = 'cast-letter';
+          letter.textContent = (member.name || '?').charAt(0).toUpperCase();
+          portrait.replaceChildren(letter);
+        };
+        if (member.image) {
+          const img = document.createElement('img');
+          img.alt = '';
+          img.decoding = 'async';
+          img.loading = 'lazy';
+          img.src = api.image + '?h=' + encodeURIComponent(member.image);
+          img.addEventListener('error', showInitial);
+          portrait.appendChild(img);
+        } else {
+          showInitial();
+        }
         item.appendChild(portrait);
 
         const name = document.createElement('span');
@@ -1293,7 +1462,9 @@
       applyFilters: applyFilters,
       selectCategory: selectCategory,
       openSeries: openSeries,
+      openMovie: openMovie,
       closeSeries: closeSeries,
+      refreshMovieDetail: refreshMovieDetail,
       focusFirstCard: focusFirstCard,
       setupThumbObserver: setupThumbObserver,
       renderGrid: renderGrid,

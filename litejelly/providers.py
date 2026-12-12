@@ -35,7 +35,7 @@ from .provider_parsers import (
     TMDB_IMAGE, SeriesInfo, _collect_urls, _introdb_key, _introdb_seconds,
     artwork_digest, episode_key, image_magic_suffix, parse_anilist,
     parse_anilist_search, parse_aniskip, parse_introdb, parse_omdb,
-    parse_tmdb, parse_tmdb_search, parse_tvmaze, parse_tvmaze_search,
+    parse_tmdb, parse_tmdb_details, parse_tmdb_search, parse_tvmaze, parse_tvmaze_search,
     strip_html,
 )
 
@@ -563,7 +563,24 @@ class MetadataProviders:
         if year:
             url += f"&year={int(year)}"
         payload = self._keyed_json("tmdb", url)
-        return parse_tmdb(payload, kind) if payload else None
+        info = parse_tmdb(payload, kind) if payload else None
+        if info is None:
+            return None
+        results = (payload.get("results") or []) if isinstance(payload, dict) else []
+        top_id = results[0].get("id") if results and isinstance(results[0], dict) else None
+        if isinstance(top_id, int) and top_id > 0:
+            detail_url = (
+                f"{TMDB_ROOT}/{path}/{top_id}"
+                f"?api_key={urllib.parse.quote(self.tmdb_key)}"
+                f"&append_to_response=credits"
+            )
+            try:
+                details_payload = self._keyed_json("tmdb", detail_url)
+                if details_payload:
+                    parse_tmdb_details(details_payload, info)
+            except ProviderError as exc:
+                log.debug("TMDb credits for %r skipped: %s", title, exc)
+        return info
 
     def _attach_imdb_rating(self, info: SeriesInfo) -> None:
         """OMDb is the only free way to the actual IMDb score, and needs a key."""

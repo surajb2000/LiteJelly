@@ -47,10 +47,12 @@ class Metadata:
     showtitle: str = ""
     category: str = ""
     root_tag: str = ""
+    actors: list[dict] = field(default_factory=list)
 
     def is_empty(self) -> bool:
         return not any([self.title, self.showtitle, self.category, self.plot,
-                        self.year, self.rating, self.genres, self.studio, self.aired])
+                        self.year, self.rating, self.genres, self.studio,
+                        self.aired, self.actors])
 
     def to_dict(self) -> dict:
         return {
@@ -66,6 +68,7 @@ class Metadata:
             "genres": list(self.genres),
             "studio": self.studio,
             "aired": self.aired,
+            "actors": list(self.actors),
         }
 
 
@@ -152,6 +155,14 @@ def parse_nfo(text: str) -> Metadata | None:
 
     meta.genres = [g.text.strip() for g in root.findall("genre")
                    if g.text and g.text.strip()][:8]
+    meta.actors = [
+        {
+            "name": _text(actor, "name")[:120],
+            "character": _text(actor, "role")[:120],
+        }
+        for actor in root.findall("actor")[:12]
+        if _text(actor, "name")
+    ]
     if not meta.category and meta.root_tag in ("tvshow", "episodedetails"):
         if any(g.lower() == "anime" for g in meta.genres):
             meta.category = "anime"

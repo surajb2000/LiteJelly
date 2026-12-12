@@ -151,6 +151,8 @@
     seriesId: null,
     seriesData: null,
     season: 'all',
+    detailId: null,
+    detailData: null,
     libraryScrollY: 0,
     heroVideoId: '',
     canPopPlayer: false,
@@ -327,6 +329,7 @@
       query: params.q || '',
       series: params.series || '',
       season: params.season || 'all',
+      detail: params.film || '',
       watchId: params.watch || ''
     };
   }
@@ -344,6 +347,8 @@
     if (state.seriesId) {
       add('series', state.seriesId);
       if (state.season && state.season !== 'all') add('season', state.season);
+    } else if (state.detailId) {
+      add('film', state.detailId);
     }
     if (state.view === 'PLAYER' && playerSession.videoId) {
       add('watch', playerSession.videoId);
@@ -591,14 +596,19 @@
       }
       renderCategoryChips();
       renderGenreFilter();
-      if (!(route && route.series && openSeries(route.series, true, route.season))) {
+      if (!(route && ((route.series && openSeries(route.series, true, route.season))
+            || (route.detail && openMovie(route.detail, true))))) {
         applyFilters();
+      }
+      if (silent && state.detailId && libraryView && libraryView.refreshMovieDetail) {
+        libraryView.refreshMovieDetail();
       }
       if (route) {
         if (route.watchId) openVideo(route.watchId, { skipHistory: true });
         syncUrl('replace', state.view === 'PLAYER'
           ? { view: 'PLAYER', videoId: playerSession.videoId }
-          : (state.seriesId ? { view: 'SERIES', seriesId: state.seriesId } : null));
+          : (state.seriesId ? { view: 'SERIES', seriesId: state.seriesId }
+            : (state.detailId ? { view: 'FILM', videoId: state.detailId } : null)));
       }
     } catch (err) {
       // Deleted in Settings while this screen was open: ask again.
@@ -644,6 +654,10 @@
 
   function openSeries(seriesId, skipHistory, season) {
     return libraryView ? libraryView.openSeries(seriesId, skipHistory, season) : false;
+  }
+
+  function openMovie(videoId, skipHistory) {
+    return libraryView ? libraryView.openMovie(videoId, skipHistory) : false;
   }
 
   function closeSeries(skipHistory) {
@@ -1257,7 +1271,9 @@
     if (!skipHistory && canPop && history.state && history.state.view === 'PLAYER') {
       history.back();
     } else if (!skipHistory) {
-      syncUrl('replace', state.seriesId ? { view: 'SERIES', seriesId: state.seriesId } : null);
+      syncUrl('replace', state.seriesId
+        ? { view: 'SERIES', seriesId: state.seriesId }
+        : (state.detailId ? { view: 'FILM', videoId: state.detailId } : null));
     }
   }
 
@@ -2562,8 +2578,24 @@
       }
       const card = event.target.closest('.card');
       if (!card) return;
-      if (card.dataset.seriesId) openSeries(card.dataset.seriesId);
-      else if (card.dataset.id) openVideo(card.dataset.id);
+      if (card.dataset.seriesId) {
+        openSeries(card.dataset.seriesId);
+        return;
+      }
+      if (!card.dataset.id) return;
+      if (event.target.closest('#continue-row')) {
+        openVideo(card.dataset.id);
+        return;
+      }
+      let match = null;
+      for (let i = 0; i < state.videos.length; i++) {
+        if (state.videos[i].id === card.dataset.id) {
+          match = state.videos[i];
+          break;
+        }
+      }
+      if (match && match.category === 'movies') openMovie(match.id);
+      else openVideo(card.dataset.id);
     };
     el.grid.addEventListener('click', onCardActivate);
     el.continueRow.addEventListener('click', onCardActivate);
@@ -2578,8 +2610,8 @@
 
     el.searchInput.addEventListener('input', debounce(event => {
       state.query = event.target.value.trim();
-      // A search spans the whole library, not the series being browsed.
-      if (state.query && state.seriesId) closeSeries(true);
+      // A search spans the whole library, not the series or film being browsed.
+      if (state.query && (state.seriesId || state.detailId)) closeSeries(true);
       applyFilters();
       syncUrl('replace');
     }, 180));
@@ -3029,7 +3061,11 @@
         if (state.seriesId !== next.seriesId || state.season !== route.season) {
           openSeries(next.seriesId, true, route.season);
         }
-      } else if (state.seriesId) {
+      } else if (next && next.view === 'FILM' && next.videoId) {
+        if (state.detailId !== next.videoId) {
+          openMovie(next.videoId, true);
+        }
+      } else if (state.seriesId || state.detailId) {
         closeSeries(true);
         const y = state.libraryScrollY || 0;
         requestAnimationFrame(() => window.scrollTo(0, y));
