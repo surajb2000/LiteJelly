@@ -12,7 +12,7 @@ import http.cookies
 import ipaddress
 import logging
 
-from .auth import COOKIE_NAME
+from .auth import COOKIE_NAME, VIEWER_COOKIE_NAME
 
 log = logging.getLogger("litejelly.admin")
 
@@ -33,8 +33,7 @@ def is_loopback(address: str) -> bool:
         return False
 
 
-def session_token(headers) -> str:
-    """Read the admin session cookie, ignoring anything malformed."""
+def _read_cookie(headers, name: str) -> str:
     if headers is None:
         return ""
     raw = headers.get("Cookie")
@@ -45,15 +44,25 @@ def session_token(headers) -> str:
         jar.load(raw)
     except http.cookies.CookieError:
         return ""
-    morsel = jar.get(COOKIE_NAME)
+    morsel = jar.get(name)
     return morsel.value if morsel else ""
 
 
-def build_cookie(token: str, max_age: int) -> str:
+def session_token(headers) -> str:
+    """Read the admin session cookie, ignoring anything malformed."""
+    return _read_cookie(headers, COOKIE_NAME)
+
+
+def viewer_session_token(headers) -> str:
+    """Read the viewer session cookie, ignoring anything malformed."""
+    return _read_cookie(headers, VIEWER_COOKIE_NAME)
+
+
+def _cookie_string(name: str, token: str, max_age: int) -> str:
     # No Secure flag: this serves plain HTTP on a LAN, and setting it would
     # stop the cookie being sent at all. SameSite=Strict is the CSRF defence.
     return "; ".join([
-        f"{COOKIE_NAME}={token}",
+        f"{name}={token}",
         "Path=/",
         "HttpOnly",
         "SameSite=Strict",
@@ -61,8 +70,20 @@ def build_cookie(token: str, max_age: int) -> str:
     ])
 
 
+def build_cookie(token: str, max_age: int) -> str:
+    return _cookie_string(COOKIE_NAME, token, max_age)
+
+
 def clear_cookie() -> str:
-    return f"{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+    return _cookie_string(COOKIE_NAME, "", 0)
+
+
+def build_viewer_cookie(token: str, max_age: int) -> str:
+    return _cookie_string(VIEWER_COOKIE_NAME, token, max_age)
+
+
+def clear_viewer_cookie() -> str:
+    return _cookie_string(VIEWER_COOKIE_NAME, "", 0)
 
 
 def foreign_origin(headers, host: str) -> bool:

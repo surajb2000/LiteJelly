@@ -34,6 +34,7 @@
         <input type="search" id="search-input" placeholder="Search" autocomplete="off" spellcheck="false" aria-label="Search videos">
       </div>
       <button id="viewer-btn" type="button" class="viewer-btn hidden" title="Switch profile" aria-label="Switch profile" aria-haspopup="dialog"></button>
+      <button id="account-btn" type="button" class="viewer-btn hidden" title="Account &amp; TV Link" aria-label="Account" aria-haspopup="dialog"></button>
       <button id="rescan-btn" class="icon-btn" title="Rescan library" aria-label="Rescan library">
         <svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
       </button>
@@ -394,6 +395,63 @@
 
   <!-- Toast notifications -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <div id="auth-gate" class="auth-gate hidden" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
+    <div class="auth-panel">
+      <div class="auth-brand">
+        <span class="logo-icon" aria-hidden="true">▶</span>
+        <span class="logo-text">LiteJelly</span>
+      </div>
+      <h2 id="auth-gate-title">Sign in</h2>
+      <p class="auth-sub">Enter your account credentials or link from a signed-in device.</p>
+      <div class="auth-columns">
+        <form id="auth-login-form" class="auth-form">
+          <label class="identify-input-wrap">
+            <span>Username</span>
+            <input id="auth-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          </label>
+          <label class="identify-input-wrap">
+            <span>Password</span>
+            <input id="auth-password" type="password" autocomplete="current-password" required>
+          </label>
+          <p id="auth-error" class="auth-error hidden" role="alert"></p>
+          <button id="auth-submit" class="identify-btn identify-btn-primary auth-submit" type="submit">Sign in</button>
+        </form>
+        <div class="auth-qc-box">
+          <span class="identify-label">Quick Connect (TV / Mobile)</span>
+          <div id="auth-qc-qr" class="auth-qc-qr" aria-label="Quick Connect QR code"></div>
+          <div id="auth-qc-code" class="auth-qc-code" aria-live="polite">------</div>
+          <p id="auth-qc-status" class="auth-qc-status">Generating code...</p>
+          <button id="auth-qc-refresh" class="identify-btn identify-btn-secondary" type="button">New code</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="account-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
+    <div class="identify-panel account-panel">
+      <div class="identify-head">
+        <div class="identify-head-text">
+          <h2 id="account-modal-title">Account</h2>
+          <p id="account-modal-sub" class="identify-sub"></p>
+        </div>
+        <button id="account-close" class="icon-btn identify-close" type="button" aria-label="Close account dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+      <form id="qc-approve-form" class="identify-search-form">
+        <label class="sr-only" for="qc-approve-code">TV Quick Connect code</label>
+        <input id="qc-approve-code" type="text" placeholder="Enter 6-char TV code (e.g. AB12CD)" autocomplete="off" autocapitalize="characters" maxlength="12">
+        <button id="qc-approve-btn" class="identify-btn identify-btn-primary" type="submit">Link TV</button>
+      </form>
+      <p id="qc-approve-status" class="identify-status" aria-live="polite"></p>
+      <div class="identify-actions">
+        <button id="account-logout" class="identify-btn identify-btn-secondary" type="button">Sign out</button>
+      </div>
+    </div>
+  </div>
 
   <div id="viewer-picker" class="viewer-picker hidden" role="dialog" aria-modal="true" aria-labelledby="viewer-picker-title">
     <div class="viewer-panel">

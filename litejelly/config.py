@@ -67,6 +67,7 @@ class Config:
     trickplay_interval: int = 10
     online_metadata: bool = False
     allow_viewer_identify: bool = True
+    require_viewer_login: bool = True
     tmdb_api_key: str = ""
     omdb_api_key: str = ""
     stream_buffer_mb: int = 8
@@ -132,6 +133,7 @@ class Config:
             "trickplay_interval": self.trickplay_interval,
             "online_metadata": self.online_metadata,
             "allow_viewer_identify": self.allow_viewer_identify,
+            "require_viewer_login": self.require_viewer_login,
             "tmdb_api_key": self.tmdb_api_key,
             "omdb_api_key": self.omdb_api_key,
             "stream_buffer_mb": self.stream_buffer_mb,
@@ -255,6 +257,7 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
         trickplay_interval=max(2, _coerce_int(raw.get("trickplay_interval"), 10)),
         online_metadata=bool(raw.get("online_metadata", False)),
         allow_viewer_identify=bool(raw.get("allow_viewer_identify", True)),
+        require_viewer_login=bool(raw.get("require_viewer_login", True)),
         tmdb_api_key=str(raw.get("tmdb_api_key") or "").strip(),
         omdb_api_key=str(raw.get("omdb_api_key") or "").strip(),
         stream_buffer_mb=max(1, _coerce_int(raw.get("stream_buffer_mb"), 8)),

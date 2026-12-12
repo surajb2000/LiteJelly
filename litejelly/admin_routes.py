@@ -30,7 +30,7 @@ from .metadata import (
 )
 from .opensubtitles import Account as OpenSubtitlesAccount, OpenSubtitlesError
 from .providers import check_key, download_local_artwork
-from .store import ProfileError
+from .store import ALL_USER_CATEGORIES, ProfileError, UnknownProfile
 
 log = logging.getLogger("litejelly.admin")
 
@@ -927,3 +927,151 @@ class AdminRoutes:
         log.info("Profile %d deleted with %d watch entries", profile_id, removed)
         h.send_json({"ok": True, "removed": removed,
                      "profiles": h.app.progress.list_profiles()})
+
+    @staticmethod
+    def admin_users_list(h, query):
+        if not h.require_admin(query):
+            return
+        app = h.app
+        dirs = []
+        for entry in app.config.media_dirs:
+            try:
+                root_key = os.path.normcase(str(Path(entry.path).resolve()))
+            except OSError:
+                root_key = os.path.normcase(str(entry.path))
+            dirs.append({
+                "path": entry.path,
+                "root_key": root_key,
+                "label": entry.display_name,
+                "content_type": entry.content_type,
+            })
+        h.send_json({
+            "ok": True,
+            "require_viewer_login": bool(getattr(app.config, "require_viewer_login", True)),
+            "users": app.progress.list_users(),
+            "sessions": app.progress.list_sessions(),
+            "media_dirs": dirs,
+            "categories": list(ALL_USER_CATEGORIES),
+        })
+
+    @staticmethod
+    def admin_users_create(h, query):
+        if not h.require_admin(query, write=True):
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        username = str(body.get("username") or "").strip()
+        password = str(body.get("password") or "")
+        problems = admin_accounts.check_username(username) + admin_accounts.check_password_strength(password)
+        if problems:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, " ".join(problems))
+            return
+        try:
+            user = h.app.progress.create_user(
+                username,
+                admin_accounts.hash_password(password),
+                display_name=str(body.get("display_name") or "").strip(),
+                role=str(body.get("role") or "member").strip().lower(),
+                allow_all_dirs=bool(body.get("allow_all_dirs", True)),
+                allowed_roots=body.get("allowed_roots") or (),
+                allowed_categories=body.get("allowed_categories") or ALL_USER_CATEGORIES,
+            )
+        except ProfileError as exc:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        log.info("User %r created (role=%s)", user["username"], user["role"])
+        h.send_json({
+            "ok": True,
+            "user": user,
+            "users": h.app.progress.list_users(),
+        })
+
+    @staticmethod
+    def admin_users_update(h, query):
+        if not h.require_admin(query, write=True):
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        try:
+            user_id = int(body.get("id"))
+        except (TypeError, ValueError):
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "User id is required")
+            return
+        password_hash = None
+        if body.get("password"):
+            password = str(body["password"])
+            problems = admin_accounts.check_password_strength(password)
+            if problems:
+                h.send_api_error(HTTPStatus.BAD_REQUEST, " ".join(problems))
+                return
+            password_hash = admin_accounts.hash_password(password)
+        try:
+            user = h.app.progress.update_user(
+                user_id,
+                display_name=body["display_name"] if "display_name" in body else None,
+                role=str(body["role"]).strip().lower() if "role" in body else None,
+                password_hash=password_hash,
+                allow_all_dirs=bool(body["allow_all_dirs"]) if "allow_all_dirs" in body else None,
+                allowed_roots=body.get("allowed_roots") if "allowed_roots" in body else None,
+                allowed_categories=body.get("allowed_categories") if "allowed_categories" in body else None,
+                disabled=bool(body["disabled"]) if "disabled" in body else None,
+            )
+        except UnknownProfile:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Unknown user")
+            return
+        except ProfileError as exc:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        log.info("User %r updated", user["username"])
+        h.send_json({
+            "ok": True,
+            "user": user,
+            "users": h.app.progress.list_users(),
+            "sessions": h.app.progress.list_sessions(),
+        })
+
+    @staticmethod
+    def admin_users_delete(h, query):
+        if not h.require_admin(query, write=True):
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        try:
+            user_id = int(body.get("id"))
+        except (TypeError, ValueError):
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "User id is required")
+            return
+        try:
+            h.app.progress.delete_user(user_id)
+        except UnknownProfile:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Unknown user")
+            return
+        except ProfileError as exc:
+            h.send_api_error(HTTPStatus.CONFLICT, str(exc))
+            return
+        log.info("User %d deleted", user_id)
+        h.send_json({
+            "ok": True,
+            "users": h.app.progress.list_users(),
+            "sessions": h.app.progress.list_sessions(),
+        })
+
+    @staticmethod
+    def admin_sessions_revoke(h, query):
+        if not h.require_admin(query, write=True):
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        if body.get("all"):
+            removed = h.app.progress.revoke_all_sessions()
+        else:
+            removed = h.app.progress.revoke_session_prefix(body.get("sid"))
+        h.send_json({
+            "ok": True,
+            "removed": removed,
+            "sessions": h.app.progress.list_sessions(),
+        })

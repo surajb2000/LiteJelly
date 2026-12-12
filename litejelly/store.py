@@ -24,6 +24,7 @@ MAX_SECONDS = 366 * 24 * 3600.0
 DEFAULT_PROFILE_NAME = "Home"
 MAX_PROFILES = 12
 MAX_PROFILE_NAME = 24
+ALL_USER_CATEGORIES = ("movies", "shows", "anime", "unrecognized")
 
 
 class ProfileError(ValueError):
@@ -116,6 +117,45 @@ class ProgressStore:
                 video_id TEXT PRIMARY KEY,
                 payload_json TEXT NOT NULL,
                 updated_at REAL NOT NULL
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id                      INTEGER PRIMARY KEY,
+                username                TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                display_name            TEXT NOT NULL,
+                profile_id              INTEGER NOT NULL UNIQUE,
+                role                    TEXT NOT NULL DEFAULT 'member',
+                password_hash           TEXT NOT NULL,
+                allow_all_dirs          INTEGER NOT NULL DEFAULT 1,
+                allowed_roots_json      TEXT NOT NULL DEFAULT '[]',
+                allowed_categories_json TEXT NOT NULL DEFAULT '["movies","shows","anime","unrecognized"]',
+                disabled                INTEGER NOT NULL DEFAULT 0,
+                created_at              REAL NOT NULL,
+                updated_at              REAL NOT NULL
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS user_sessions (
+                token_hash    TEXT PRIMARY KEY,
+                user_id       INTEGER NOT NULL,
+                profile_id    INTEGER NOT NULL,
+                username      TEXT NOT NULL,
+                display_name  TEXT NOT NULL,
+                role          TEXT NOT NULL,
+                device_label  TEXT NOT NULL DEFAULT '',
+                created_at    REAL NOT NULL,
+                expires_at    REAL NOT NULL,
+                last_seen_at  REAL NOT NULL
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS user_preferences (
+                profile_id  INTEGER NOT NULL,
+                pref_key    TEXT NOT NULL,
+                pref_value  TEXT NOT NULL,
+                updated_at  REAL NOT NULL,
+                PRIMARY KEY (profile_id, pref_key)
             )
         """)
         self._conn.commit()
@@ -354,6 +394,350 @@ class ProgressStore:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    # --- users & persistent sessions ------------------------------------
+    @staticmethod
+    def _clean_categories(categories) -> list[str]:
+        if not isinstance(categories, (list, tuple, set)):
+            return list(ALL_USER_CATEGORIES)
+        valid = [str(c).strip().lower() for c in categories
+                 if str(c).strip().lower() in ALL_USER_CATEGORIES]
+        seen: list[str] = []
+        for item in valid:
+            if item not in seen:
+                seen.append(item)
+        return seen or list(ALL_USER_CATEGORIES)
+
+    @staticmethod
+    def _clean_roots(roots) -> list[str]:
+        if not isinstance(roots, (list, tuple, set)):
+            return []
+        out: list[str] = []
+        for item in roots:
+            norm = os.path.normcase(str(item or "").strip())
+            if norm and norm not in out:
+                out.append(norm)
+        return out
+
+    @staticmethod
+    def _user_row_to_dict(row: sqlite3.Row, include_secret: bool = False) -> dict:
+        try:
+            roots = json.loads(row["allowed_roots_json"] or "[]")
+        except (TypeError, ValueError):
+            roots = []
+        try:
+            cats = json.loads(row["allowed_categories_json"] or "[]")
+        except (TypeError, ValueError):
+            cats = list(ALL_USER_CATEGORIES)
+        out = {
+            "id": row["id"],
+            "username": row["username"],
+            "display_name": row["display_name"],
+            "profile_id": row["profile_id"],
+            "role": row["role"],
+            "allow_all_dirs": bool(row["allow_all_dirs"]),
+            "allowed_roots": roots if isinstance(roots, list) else [],
+            "allowed_categories": cats if isinstance(cats, list) else list(ALL_USER_CATEGORIES),
+            "disabled": bool(row["disabled"]),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+        if include_secret:
+            out["password_hash"] = row["password_hash"]
+        return out
+
+    def has_users(self) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM users WHERE disabled = 0 LIMIT 1"
+            ).fetchone()
+        return row is not None
+
+    def list_users(self) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM users ORDER BY id").fetchall()
+        return [self._user_row_to_dict(r) for r in rows]
+
+    def get_user(self, user_id: int) -> dict | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return self._user_row_to_dict(row) if row else None
+
+    def get_user_by_username(self, username: str) -> dict | None:
+        text = (username or "").strip()
+        if not text:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE username = ? COLLATE NOCASE", (text,)
+            ).fetchone()
+        return self._user_row_to_dict(row, include_secret=True) if row else None
+
+    def create_user(
+        self,
+        username: str,
+        password_hash: str,
+        *,
+        display_name: str = "",
+        role: str = "member",
+        allow_all_dirs: bool = True,
+        allowed_roots=(),
+        allowed_categories=ALL_USER_CATEGORIES,
+    ) -> dict:
+        uname = " ".join(str(username or "").split())
+        if not uname or len(uname) < 2 or len(uname) > 32 or any(c.isspace() for c in uname):
+            raise ProfileError("Username must be 2–32 characters with no spaces")
+        if not password_hash:
+            raise ProfileError("Password is required")
+        clean_display = clean_profile_name(display_name or uname)
+        clean_role = role if role in ("admin", "member") else "member"
+        roots = self._clean_roots(allowed_roots)
+        cats = self._clean_categories(allowed_categories)
+        now = time.time()
+
+        with self._lock, self._conn:
+            if self._conn.execute(
+                "SELECT 1 FROM users WHERE username = ? COLLATE NOCASE", (uname,)
+            ).fetchone():
+                raise ProfileError("A user with that username already exists")
+
+            # Ensure a dedicated profile exists for this user's watch progress.
+            profile_name = clean_display
+            if self._name_taken(profile_name):
+                profile_name = clean_profile_name(f"{clean_display[:18]} ({uname[:4]})")
+                if self._name_taken(profile_name):
+                    raise ProfileError("A profile with that name already exists")
+            count = self._conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0]
+            if count >= MAX_PROFILES:
+                raise ProfileError(f"At most {MAX_PROFILES} profiles")
+            prof_cur = self._conn.execute(
+                "INSERT INTO profiles (name, created_at) VALUES (?, ?)",
+                (profile_name, now),
+            )
+            profile_id = prof_cur.lastrowid
+            cur = self._conn.execute(
+                """
+                INSERT INTO users (
+                    username, display_name, profile_id, role, password_hash,
+                    allow_all_dirs, allowed_roots_json, allowed_categories_json,
+                    disabled, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                """,
+                (
+                    uname, clean_display, profile_id, clean_role, password_hash,
+                    1 if allow_all_dirs else 0, json.dumps(roots), json.dumps(cats),
+                    now, now,
+                ),
+            )
+            row = self._conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return self._user_row_to_dict(row)
+
+    def update_user(
+        self,
+        user_id: int,
+        *,
+        display_name: str | None = None,
+        role: str | None = None,
+        password_hash: str | None = None,
+        allow_all_dirs: bool | None = None,
+        allowed_roots=None,
+        allowed_categories=None,
+        disabled: bool | None = None,
+    ) -> dict:
+        now = time.time()
+        with self._lock, self._conn:
+            existing = self._conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            if existing is None:
+                raise UnknownProfile(user_id)
+            next_display = existing["display_name"]
+            if display_name is not None:
+                next_display = clean_profile_name(display_name)
+                if not self._name_taken(next_display, ignore=existing["profile_id"]):
+                    self._conn.execute("UPDATE profiles SET name = ? WHERE id = ?",
+                                       (next_display, existing["profile_id"]))
+            next_role = existing["role"] if role is None else (role if role in ("admin", "member") else "member")
+            next_hash = password_hash if password_hash else existing["password_hash"]
+            next_all = existing["allow_all_dirs"] if allow_all_dirs is None else (1 if allow_all_dirs else 0)
+            next_roots = existing["allowed_roots_json"] if allowed_roots is None else json.dumps(self._clean_roots(allowed_roots))
+            next_cats = existing["allowed_categories_json"] if allowed_categories is None else json.dumps(self._clean_categories(allowed_categories))
+            next_disabled = existing["disabled"] if disabled is None else (1 if disabled else 0)
+
+            self._conn.execute(
+                """
+                UPDATE users SET
+                    display_name = ?, role = ?, password_hash = ?,
+                    allow_all_dirs = ?, allowed_roots_json = ?,
+                    allowed_categories_json = ?, disabled = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (next_display, next_role, next_hash, next_all, next_roots,
+                 next_cats, next_disabled, now, user_id),
+            )
+            if password_hash or next_disabled:
+                self._conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+            else:
+                self._conn.execute(
+                    "UPDATE user_sessions SET display_name = ?, role = ? WHERE user_id = ?",
+                    (next_display, next_role, user_id),
+                )
+            row = self._conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return self._user_row_to_dict(row)
+
+    def delete_user(self, user_id: int) -> None:
+        with self._lock, self._conn:
+            existing = self._conn.execute("SELECT profile_id FROM users WHERE id = ?", (user_id,)).fetchone()
+            if existing is None:
+                raise UnknownProfile(user_id)
+            profile_id = existing["profile_id"]
+            self._conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+            self._conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+            if self._conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] > 1:
+                self._conn.execute("DELETE FROM progress WHERE profile_id = ?", (profile_id,))
+                self._conn.execute("DELETE FROM user_preferences WHERE profile_id = ?", (profile_id,))
+                self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
+                self._progress_version += 1
+
+    def create_session(
+        self,
+        token_hash_val: str,
+        *,
+        user_id: int,
+        profile_id: int,
+        username: str,
+        display_name: str,
+        role: str,
+        lifetime: float,
+        device_label: str = "",
+    ) -> None:
+        now = time.time()
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM user_sessions WHERE expires_at < ?", (now,))
+            self._conn.execute(
+                """
+                INSERT INTO user_sessions (
+                    token_hash, user_id, profile_id, username, display_name,
+                    role, device_label, created_at, expires_at, last_seen_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    token_hash_val, int(user_id), int(profile_id), username,
+                    display_name, role, (device_label or "")[:80],
+                    now, now + lifetime, now,
+                ),
+            )
+
+    def validate_session(self, token_hash_val: str, *, lifetime: float) -> dict | None:
+        if not token_hash_val:
+            return None
+        now = time.time()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM user_sessions WHERE token_hash = ?", (token_hash_val,)
+            ).fetchone()
+            if row is None:
+                return None
+            if row["expires_at"] < now:
+                with self._conn:
+                    self._conn.execute("DELETE FROM user_sessions WHERE token_hash = ?", (token_hash_val,))
+                return None
+
+            user_id = row["user_id"]
+            if user_id > 0:
+                user_row = self._conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+                if user_row is None or user_row["disabled"]:
+                    with self._conn:
+                        self._conn.execute("DELETE FROM user_sessions WHERE token_hash = ?", (token_hash_val,))
+                    return None
+                user_info = self._user_row_to_dict(user_row)
+            else:
+                default_pid = self._default_profile()
+                user_info = {
+                    "id": 0,
+                    "username": row["username"],
+                    "display_name": row["display_name"],
+                    "profile_id": default_pid,
+                    "role": "admin",
+                    "allow_all_dirs": True,
+                    "allowed_roots": [],
+                    "allowed_categories": list(ALL_USER_CATEGORIES),
+                    "disabled": False,
+                }
+
+            if now - row["last_seen_at"] > 60:
+                with self._conn:
+                    self._conn.execute(
+                        "UPDATE user_sessions SET expires_at = ?, last_seen_at = ? WHERE token_hash = ?",
+                        (now + lifetime, now, token_hash_val),
+                    )
+            return user_info
+
+    def revoke_session(self, token_hash_val: str) -> None:
+        if not token_hash_val:
+            return
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM user_sessions WHERE token_hash = ?", (token_hash_val,))
+
+    def revoke_all_sessions(self, user_id: int | None = None) -> int:
+        with self._lock, self._conn:
+            if user_id is None:
+                return self._conn.execute("DELETE FROM user_sessions").rowcount
+            return self._conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,)).rowcount
+
+    def list_sessions(self) -> list[dict]:
+        now = time.time()
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT substr(token_hash, 1, 12) AS sid, user_id, username,
+                       display_name, role, device_label, created_at, expires_at, last_seen_at
+                FROM user_sessions
+                WHERE expires_at >= ?
+                ORDER BY last_seen_at DESC
+                """,
+                (now,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def revoke_session_prefix(self, sid_prefix: str) -> int:
+        prefix = str(sid_prefix or "").strip()
+        if len(prefix) < 8:
+            return 0
+        with self._lock, self._conn:
+            return self._conn.execute(
+                "DELETE FROM user_sessions WHERE substr(token_hash, 1, 12) = ?",
+                (prefix,),
+            ).rowcount
+
+    def get_preferences(self, profile_id: int) -> dict:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT pref_key, pref_value FROM user_preferences WHERE profile_id = ?",
+                (profile_id,),
+            ).fetchall()
+        out: dict = {}
+        for row in rows:
+            try:
+                out[row["pref_key"]] = json.loads(row["pref_value"])
+            except (TypeError, ValueError):
+                out[row["pref_key"]] = row["pref_value"]
+        return out
+
+    def set_preference(self, profile_id: int, key: str, value) -> None:
+        clean_key = str(key or "").strip()[:64]
+        if not clean_key:
+            return
+        encoded = json.dumps(value, ensure_ascii=False)
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO user_preferences (profile_id, pref_key, pref_value, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(profile_id, pref_key) DO UPDATE SET
+                    pref_value=excluded.pref_value,
+                    updated_at=excluded.updated_at
+                """,
+                (profile_id, clean_key, encoded, time.time()),
+            )
 
     @staticmethod
     def _row_to_dict(row: sqlite3.Row) -> dict:

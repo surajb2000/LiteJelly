@@ -1,0 +1,334 @@
+"""User accounts, persistent Netflix-style sessions, Quick-Connect QR and per-user isolation tests."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from litejelly import auth
+from litejelly.config import load_config
+from litejelly.qr import qr_svg
+from litejelly.store import ProgressStore, ProfileError
+from litejelly.web import Application, create_server
+
+
+ADMIN_USER = "testadmin"
+ADMIN_PASS = "test-password-123"
+WRITE_HEADERS = {"Content-Type": "application/json", "X-LiteJelly-Admin": "1"}
+
+
+class QrTests(unittest.TestCase):
+    def test_generates_valid_svg_for_pair_urls(self):
+        short_svg = qr_svg("http://192.168.1.5:8080/?pair=AB23CD")
+        self.assertIn("<svg ", short_svg)
+        self.assertIn('role="img"', short_svg)
+        self.assertIn("<path ", short_svg)
+        longer_svg = qr_svg("http://very-long-local-hostname.local:8080/?pair=WXYZ89&host=192.168.1.22")
+        self.assertIn("</svg>", longer_svg)
+
+
+class UserStoreAndQuickConnectTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        root = Path(self._tmp.name)
+        self.store = ProgressStore(root / "progress.db")
+
+    def tearDown(self):
+        self.store.close()
+        self._tmp.cleanup()
+
+    def test_user_crud_and_session_invalidation(self):
+        pw_hash = auth.hash_password("viewer-pass-123", iterations=1000)
+        alice = self.store.create_user(
+            "alice", pw_hash, display_name="Alice",
+            role="member", allow_all_dirs=False,
+            allowed_roots=["/media/anime"], allowed_categories=["anime"],
+        )
+        self.assertEqual(alice["username"], "alice")
+        self.assertEqual(alice["allowed_categories"], ["anime"])
+        self.assertGreater(alice["profile_id"], 1)
+
+        with self.assertRaises(ProfileError):
+            self.store.create_user("ALICE", pw_hash)
+
+        tok_hash = auth.token_hash("raw-token-1")
+        self.store.create_session(
+            tok_hash,
+            user_id=alice["id"], profile_id=alice["profile_id"],
+            username=alice["username"], display_name=alice["display_name"],
+            role=alice["role"], lifetime=3600, device_label="TV",
+        )
+        valid = self.store.validate_session(tok_hash, lifetime=3600)
+        self.assertIsNotNone(valid)
+        self.assertEqual(valid["username"], "alice")
+
+        self.store.update_user(alice["id"], disabled=True)
+        self.assertIsNone(self.store.validate_session(tok_hash, lifetime=3600))
+
+        self.store.delete_user(alice["id"])
+        self.assertEqual(self.store.list_users(), [])
+
+    def test_quick_connect_lifecycle(self):
+        qc = auth.QuickConnectStore(ttl=60)
+        code, secret, _exp = qc.create()
+        self.assertEqual(len(code), 6)
+        self.assertEqual(qc.claim(code, "wrong-secret"), ("invalid", None))
+        self.assertEqual(qc.claim(code, secret), ("pending", None))
+        self.assertTrue(qc.approve(code, {"user_id": 7, "username": "bob"}))
+        status, payload = qc.claim(code, secret)
+        self.assertEqual(status, "approved")
+        self.assertEqual(payload["username"], "bob")
+        # Consumed after claim so replay fails.
+        self.assertEqual(qc.claim(code, secret), ("invalid", None))
+
+
+class UserAuthHttpTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.films_dir = self.root / "films"
+        self.anime_dir = self.root / "anime"
+        self.films_dir.mkdir()
+        self.anime_dir.mkdir()
+        (self.films_dir / "Solaris.1972.mkv").write_bytes(b"film" * 256)
+        (self.anime_dir / "[SubGroup] Odd Taxi - 01.mkv").write_bytes(b"anime" * 256)
+
+        (self.root / "config.json").write_text(json.dumps({
+            "port": 0,
+            "host": "127.0.0.1",
+            "media_dirs": [
+                {"path": str(self.films_dir), "content_type": "movies"},
+                {"path": str(self.anime_dir), "content_type": "anime"},
+            ],
+        }), encoding="utf-8")
+
+        self._start_server()
+        self.app.credentials = auth.Credentials(
+            username=ADMIN_USER,
+            password_hash=auth.hash_password(ADMIN_PASS, iterations=1000),
+        )
+        self.app.library.scan(force=True)
+        self.film_video = next(v for v in self.app.library.videos if v.category == "movies")
+        self.anime_video = next(v for v in self.app.library.videos if v.category == "anime")
+
+    def tearDown(self):
+        self._stop_server()
+        self._tmp.cleanup()
+
+    def _start_server(self):
+        config, _ = load_config(self.root)
+        config.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.app = Application(config)
+        self.httpd = create_server(self.app)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def _stop_server(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.app.shutdown()
+
+    def _req(self, method: str, path: str, body=None, cookie: str = "", extra=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        headers = dict(extra or {})
+        if cookie:
+            headers["Cookie"] = cookie
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            headers.setdefault("Origin", f"http://127.0.0.1:{self.port}")
+            raw_body = json.dumps(body)
+        else:
+            raw_body = None
+        conn.request(method, path, body=raw_body, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        set_cookie = resp.getheader("Set-Cookie") or ""
+        conn.close()
+        try:
+            parsed = json.loads(raw.decode("utf-8")) if raw else {}
+        except ValueError:
+            parsed = raw
+        return resp.status, parsed, set_cookie
+
+    def _admin_login(self):
+        status, _, cookie = self._req(
+            "POST", "/api/admin/login",
+            {"username": ADMIN_USER, "password": ADMIN_PASS},
+            extra=WRITE_HEADERS,
+        )
+        self.assertEqual(status, 200)
+        return cookie.split(";")[0]
+
+    def test_default_user_mode_isolation_persistence_and_quick_connect(self):
+        # 1. User Mode is ON by default once an account exists.
+        status, sess, _ = self._req("GET", "/api/auth/session")
+        self.assertEqual(status, 200)
+        self.assertFalse(sess["authenticated"])
+        self.assertTrue(sess["auth_required"])
+
+        for route in (
+            "/api/library",
+            "/api/profiles",
+            f"/api/playback?id={self.film_video.id}",
+            f"/media/stream?id={self.film_video.id}",
+        ):
+            st, _, _ = self._req("GET", route)
+            self.assertEqual(st, 401, f"Expected 401 for unauthenticated {route}")
+
+        # 2. Admin creates restricted user Alice (anime dir only) and Bob (all dirs).
+        admin_cookie = self._admin_login()
+        st, created_a, _ = self._req(
+            "POST", "/api/admin/users",
+            {
+                "username": "alice",
+                "display_name": "Alice",
+                "password": "alice-password-1",
+                "role": "member",
+                "allow_all_dirs": False,
+                "allowed_roots": [str(self.anime_dir)],
+                "allowed_categories": ["anime"],
+            },
+            cookie=admin_cookie, extra=WRITE_HEADERS,
+        )
+        self.assertEqual(st, 200, created_a)
+        st, _, _ = self._req(
+            "POST", "/api/admin/users",
+            {
+                "username": "bob",
+                "display_name": "Bob",
+                "password": "bob-password-1",
+                "role": "member",
+                "allow_all_dirs": True,
+                "allowed_categories": ["movies", "shows", "anime", "unrecognized"],
+            },
+            cookie=admin_cookie, extra=WRITE_HEADERS,
+        )
+        self.assertEqual(st, 200)
+
+        # 3. Non-admin viewer cannot access admin user routes.
+        st, login_a, set_a = self._req(
+            "POST", "/api/auth/login",
+            {"username": "alice", "password": "alice-password-1"},
+        )
+        self.assertEqual(st, 200, login_a)
+        alice_cookie = set_a.split(";")[0]
+        st, _, _ = self._req("GET", "/api/admin/users", cookie=alice_cookie)
+        self.assertEqual(st, 401)
+
+        # 4. Alice sees only Anime, never Films, across library, stream, details and progress.
+        st, lib_a, _ = self._req("GET", "/api/library", cookie=alice_cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual([v["id"] for v in lib_a["videos"]], [self.anime_video.id])
+
+        for restricted in (
+            f"/api/details?id={self.film_video.id}",
+            f"/api/playback?id={self.film_video.id}",
+            f"/media/stream?id={self.film_video.id}",
+        ):
+            st, _, _ = self._req("GET", restricted, cookie=alice_cookie)
+            self.assertEqual(st, 404, f"Alice accessed restricted {restricted}")
+
+        st, _, _ = self._req(
+            "POST", "/api/progress",
+            {"id": self.film_video.id, "position": 100, "duration": 1000},
+            cookie=alice_cookie,
+        )
+        self.assertEqual(st, 400)
+
+        # Spoofed ?profile=1 writes only into Alice's own profile, never profile 1!
+        st, _, _ = self._req(
+            "POST", "/api/progress",
+            {"id": self.anime_video.id, "position": 120, "duration": 1400, "profile": 1},
+            cookie=alice_cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertIsNone(self.app.progress.get(self.anime_video.id, 1))
+        self.assertIsNotNone(self.app.progress.get(self.anime_video.id, created_a["user"]["profile_id"]))
+
+        # 5. Persistent session survives a full server restart.
+        creds = self.app.credentials
+        self._stop_server()
+        self._start_server()
+        self.app.credentials = creds
+        self.app.library.scan(force=True)
+
+        st, sess_after, _ = self._req("GET", "/api/auth/session", cookie=alice_cookie)
+        self.assertEqual(st, 200)
+        self.assertTrue(sess_after["authenticated"])
+        self.assertEqual(sess_after["user"]["username"], "alice")
+
+        # 6. TV Quick-Connect flow with QR SVG.
+        st, qc, _ = self._req("POST", "/api/auth/quick-connect", {})
+        self.assertEqual(st, 200)
+        self.assertIn("<svg ", qc["qr_svg"])
+        st, pend, _ = self._req(
+            "GET", f"/api/auth/quick-connect?code={qc['code']}&secret={qc['secret']}",
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(pend["status"], "pending")
+
+        _, _, set_b = self._req(
+            "POST", "/api/auth/login",
+            {"username": "bob", "password": "bob-password-1"},
+        )
+        bob_cookie = set_b.split(";")[0]
+        st, _, _ = self._req(
+            "POST", "/api/auth/quick-connect/approve",
+            {"code": qc["code"]}, cookie=bob_cookie,
+        )
+        self.assertEqual(st, 200)
+
+        st, claimed, set_tv = self._req(
+            "GET", f"/api/auth/quick-connect?code={qc['code']}&secret={qc['secret']}",
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(claimed["status"], "approved")
+        self.assertEqual(claimed["user"]["username"], "bob")
+        tv_cookie = set_tv.split(";")[0]
+        st, lib_tv, _ = self._req("GET", "/api/library", cookie=tv_cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(len(lib_tv["videos"]), 2)
+
+        # Replay of claimed Quick-Connect code fails.
+        st, _, _ = self._req(
+            "GET", f"/api/auth/quick-connect?code={qc['code']}&secret={qc['secret']}",
+        )
+        self.assertEqual(st, 404)
+
+        # 7. Sign out revokes the session cookie.
+        st, _, _ = self._req("POST", "/api/auth/logout", {}, cookie=alice_cookie)
+        self.assertEqual(st, 200)
+        st, _, _ = self._req("GET", "/api/library", cookie=alice_cookie)
+        self.assertEqual(st, 401)
+
+        # 8. Turning require_viewer_login off opens the library to LAN access.
+        admin_cookie = self._admin_login()
+        self.assertTrue(self.app.viewer_auth_required())
+        st, _, _ = self._req(
+            "POST", "/api/admin/settings",
+            {"require_viewer_login": False},
+            cookie=admin_cookie, extra=WRITE_HEADERS,
+        )
+        self.assertEqual(st, 200)
+        self.assertFalse(self.app.viewer_auth_required())
+        st, _, _ = self._req("GET", "/api/library")
+        self.assertEqual(st, 200)
+
+    def test_viewer_login_throttle(self):
+        for _ in range(auth.MAX_FAILURES):
+            st, _, _ = self._req(
+                "POST", "/api/auth/login",
+                {"username": ADMIN_USER, "password": "wrong-password"},
+            )
+            self.assertEqual(st, 401)
+        st, body, _ = self._req(
+            "POST", "/api/auth/login",
+            {"username": ADMIN_USER, "password": ADMIN_PASS},
+        )
+        self.assertEqual(st, 429)
+        self.assertFalse(body["ok"])

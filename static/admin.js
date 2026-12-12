@@ -300,13 +300,15 @@
     ['trickplay', true],
     ['online_metadata', false],
     ['allow_viewer_identify', true],
+    ['require_viewer_login', true],
+    ['auto_scan', true],
     ['log_to_file', true],
     ['log_to_console', false]
   ];
 
   var NUMERIC_FIELDS = [
     'port', 'scan_interval', 'thumbnail_workers', 'trickplay_interval',
-    'stream_buffer_mb', 'log_max_mb', 'log_backups'
+    'stream_buffer_mb', 'max_cache_mb', 'log_max_mb', 'log_backups'
   ];
 
   function number(id) {
@@ -345,8 +347,10 @@
 
     clear($('dirs'));
     var dirs = settings.media_dirs || [];
+    state.mediaDirs = dirs;
     for (i = 0; i < dirs.length; i++) { addDirRow(dirs[i]); }
     if (!dirs.length) { addDirRow(); }
+    renderUserRootChoices(dirs);
 
     state.port = settings.port || state.port;
     $('setup').hidden = dirs.length > 0;
@@ -762,6 +766,194 @@
       });
   }
 
+  // -- users & sessions ----------------------------------------------------
+
+  function renderUserRootChoices(dirs) {
+    var host = $('user-new-roots');
+    if (!host) { return; }
+    clear(host);
+    var label = document.createElement('label');
+    label.textContent = 'Allowed folders';
+    host.appendChild(label);
+    var list = document.createElement('div');
+    list.className = 'actions';
+    for (var i = 0; i < (dirs || []).length; i++) {
+      var dir = dirs[i];
+      if (!dir || !dir.path) { continue; }
+      var wrap = document.createElement('label');
+      wrap.className = 'inline-field checkbox';
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'user-root-cb';
+      cb.value = dir.path;
+      cb.checked = true;
+      var span = document.createElement('span');
+      span.textContent = dir.label || dir.path;
+      wrap.appendChild(cb);
+      wrap.appendChild(span);
+      list.appendChild(wrap);
+    }
+    if (!list.childNodes.length) {
+      var empty = document.createElement('p');
+      empty.className = 'hint';
+      empty.textContent = 'Save media directories above first to pick individual folders.';
+      host.appendChild(empty);
+    } else {
+      host.appendChild(list);
+    }
+  }
+
+  function renderUsers(users, sessions) {
+    var host = $('users-list');
+    if (host) {
+      clear(host);
+      if (!users || !users.length) {
+        var none = document.createElement('li');
+        none.className = 'hint';
+        none.textContent = 'No viewer accounts yet. Admin login still works in User Mode.';
+        host.appendChild(none);
+      } else {
+        for (var i = 0; i < users.length; i++) {
+          host.appendChild(userRow(users[i]));
+        }
+      }
+    }
+    var sessHost = $('sessions-list');
+    if (sessHost) {
+      clear(sessHost);
+      if (!sessions || !sessions.length) {
+        var emptySess = document.createElement('li');
+        emptySess.className = 'hint';
+        emptySess.textContent = 'No active viewer sessions.';
+        sessHost.appendChild(emptySess);
+      } else {
+        for (var j = 0; j < sessions.length; j++) {
+          sessHost.appendChild(sessionRow(sessions[j]));
+        }
+      }
+    }
+  }
+
+  function userRow(user) {
+    var row = document.createElement('li');
+    row.className = 'profile-row';
+    var info = document.createElement('span');
+    info.style.flex = '1 1 auto';
+    var scope = user.allow_all_dirs ? 'all folders' : ((user.allowed_roots || []).length + ' folder(s)');
+    var cats = (user.allowed_categories || []).join(', ');
+    var stateText = user.disabled ? ' [disabled]' : '';
+    info.textContent = user.display_name + ' (@' + user.username + ') — ' +
+      user.role + ', ' + scope + ' [' + cats + ']' + stateText;
+    var toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'btn';
+    toggle.textContent = user.disabled ? 'Enable' : 'Disable';
+    toggle.addEventListener('click', function () {
+      request('POST', '/api/admin/users/update', {
+        id: user.id,
+        disabled: !user.disabled
+      }).then(function (result) {
+        if (!result.ok) {
+          showStatus('user-status', errorText(result, 'Update failed'), 'error');
+          return;
+        }
+        loadUsers();
+        showStatus('user-status', (user.disabled ? 'Enabled ' : 'Disabled ') + user.username, 'ok');
+      });
+    });
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'btn danger';
+    remove.textContent = 'Delete';
+    remove.addEventListener('click', function () {
+      if (!window.confirm('Delete user @' + user.username + ' and their watch history?')) {
+        return;
+      }
+      request('POST', '/api/admin/users/delete', { id: user.id }).then(function (result) {
+        if (!result.ok) {
+          showStatus('user-status', errorText(result, 'Delete failed'), 'error');
+          return;
+        }
+        loadUsers();
+        loadProfiles();
+        showStatus('user-status', 'Deleted ' + user.username, 'ok');
+      });
+    });
+    row.appendChild(info);
+    row.appendChild(toggle);
+    row.appendChild(remove);
+    return row;
+  }
+
+  function sessionRow(sess) {
+    var row = document.createElement('li');
+    row.className = 'profile-row';
+    var info = document.createElement('span');
+    info.style.flex = '1 1 auto';
+    info.textContent = sess.display_name + ' (@' + sess.username + ') — ' +
+      (sess.device_label || 'Browser');
+    var revoke = document.createElement('button');
+    revoke.type = 'button';
+    revoke.className = 'btn danger';
+    revoke.textContent = 'Revoke';
+    revoke.addEventListener('click', function () {
+      request('POST', '/api/admin/sessions/revoke', { sid: sess.sid }).then(function (result) {
+        if (result.ok) {
+          loadUsers();
+          showStatus('user-status', 'Session revoked', 'ok');
+        }
+      });
+    });
+    row.appendChild(info);
+    row.appendChild(revoke);
+    return row;
+  }
+
+  function loadUsers() {
+    request('GET', '/api/admin/users').then(function (result) {
+      if (result.ok && result.data) {
+        renderUsers(result.data.users || [], result.data.sessions || []);
+      }
+    });
+  }
+
+  function createUser() {
+    var allowAll = $('user-new-all-dirs').checked;
+    var rootCbs = document.querySelectorAll('.user-root-cb');
+    var roots = [];
+    for (var i = 0; i < rootCbs.length; i++) {
+      if (rootCbs[i].checked) { roots.push(rootCbs[i].value); }
+    }
+    var catCbs = document.querySelectorAll('.user-cat');
+    var cats = [];
+    for (var j = 0; j < catCbs.length; j++) {
+      if (catCbs[j].checked) { cats.push(catCbs[j].value); }
+    }
+    showStatus('user-status', 'Creating\u2026');
+    withBusy('user-add', function () {
+      return request('POST', '/api/admin/users', {
+        username: $('user-new-username').value.trim(),
+        display_name: $('user-new-display').value.trim(),
+        password: $('user-new-password').value,
+        role: $('user-new-role').value,
+        allow_all_dirs: allowAll,
+        allowed_roots: allowAll ? [] : roots,
+        allowed_categories: cats
+      }).then(function (result) {
+        if (!result.ok) {
+          showStatus('user-status', errorText(result, 'Could not create user'), 'error');
+          return;
+        }
+        $('user-new-username').value = '';
+        $('user-new-display').value = '';
+        $('user-new-password').value = '';
+        loadUsers();
+        loadProfiles();
+        showStatus('user-status', 'User created', 'ok');
+      });
+    });
+  }
+
   // -- encoder self-test & backup ------------------------------------------
 
   function testEncoder() {
@@ -1134,6 +1326,7 @@
       // Kept in their own file, so they come from their own route.
       loadOpenSubtitles();
       loadProfiles();
+      loadUsers();
       loadIdentifyItems();
       showStatus('save-status', '');
     });
@@ -1229,6 +1422,12 @@
     $('os-test').addEventListener('click', testOpenSubtitles);
     $('os-forget').addEventListener('click', forgetOpenSubtitles);
     $('profile-add').addEventListener('click', addProfile);
+    if ($('user-add')) { $('user-add').addEventListener('click', createUser); }
+    if ($('user-new-all-dirs')) {
+      $('user-new-all-dirs').addEventListener('change', function () {
+        $('user-new-roots').hidden = this.checked;
+      });
+    }
     $('profile-new').addEventListener('keydown', function (event) {
       if (event.key === 'Enter') {
         event.preventDefault();

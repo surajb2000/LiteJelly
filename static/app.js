@@ -123,7 +123,13 @@
     subtitleFetch: '/api/subtitles/fetch',
     librarySearch: '/api/library/search',
     libraryIdentify: '/api/library/identify',
-    profiles: '/api/profiles'
+    profiles: '/api/profiles',
+    authSession: '/api/auth/session',
+    authLogin: '/api/auth/login',
+    authLogout: '/api/auth/logout',
+    quickConnect: '/api/auth/quick-connect',
+    quickConnectApprove: '/api/auth/quick-connect/approve',
+    authPreferences: '/api/auth/preferences'
   };
 
   const SEEK_SMALL = 10;
@@ -140,6 +146,13 @@
     profile: 'desktop',
     viewer: null,
     viewers: [],
+    authRequired: false,
+    authUser: null,
+    preferences: {},
+    pendingPairCode: '',
+    qcState: null,
+    qcTimer: null,
+    eventSource: null,
     videos: [],
     filtered: [],
     entries: [],
@@ -259,7 +272,9 @@
         const body = await response.json();
         if (body && body.error) message = body.error;
       } catch (err) { /* fall back to the generic message */ }
-      throw new Error(message);
+      const err = new Error(message);
+      err.status = response.status;
+      throw err;
     }
     return response.json();
   }
@@ -463,7 +478,239 @@
     return payload;
   }
 
+  function applyPreferences(prefs) {
+    state.preferences = prefs || {};
+    if (state.preferences.theme) {
+      document.documentElement.setAttribute('data-theme', String(state.preferences.theme));
+    }
+    if (state.preferences.accent) {
+      document.documentElement.style.setProperty('--accent', String(state.preferences.accent));
+    }
+  }
+
+  function stopQuickConnect() {
+    if (state.qcTimer) {
+      clearTimeout(state.qcTimer);
+      state.qcTimer = null;
+    }
+    state.qcState = null;
+  }
+
+  function renderQrSvg(svgText) {
+    if (!el.authQcQr) return;
+    el.authQcQr.replaceChildren();
+    if (!svgText || !window.DOMParser) return;
+    try {
+      const doc = new window.DOMParser().parseFromString(svgText, 'image/svg+xml');
+      const svg = doc && doc.documentElement;
+      if (svg && svg.nodeName.toLowerCase() === 'svg') {
+        el.authQcQr.appendChild(document.importNode(svg, true));
+      }
+    } catch (err) { /* ignore malformed SVG */ }
+  }
+
+  async function refreshQuickConnect() {
+    stopQuickConnect();
+    if (el.authQcStatus) el.authQcStatus.textContent = 'Generating code...';
+    try {
+      const resp = await postJSON(API.quickConnect, {});
+      const data = await resp.json();
+      if (!resp.ok || !data || !data.code) {
+        if (el.authQcStatus) el.authQcStatus.textContent = 'Quick Connect unavailable';
+        return;
+      }
+      state.qcState = { code: data.code, secret: data.secret };
+      if (el.authQcCode) el.authQcCode.textContent = data.code;
+      renderQrSvg(data.qr_svg || '');
+      if (el.authQcStatus) el.authQcStatus.textContent = 'Scan QR or approve code on a signed-in device';
+      pollQuickConnect();
+    } catch (err) {
+      if (el.authQcStatus) el.authQcStatus.textContent = 'Could not connect';
+    }
+  }
+
+  function pollQuickConnect() {
+    if (!state.qcState || !authGateOpen()) return;
+    const current = state.qcState;
+    state.qcTimer = setTimeout(async () => {
+      if (!state.qcState || state.qcState.code !== current.code || !authGateOpen()) return;
+      try {
+        const url = API.quickConnect + '?code=' + encodeURIComponent(current.code) +
+          '&secret=' + encodeURIComponent(current.secret);
+        const data = await getJSON(url);
+        if (data && data.status === 'approved' && data.user) {
+          completeSignedIn(data.user, {});
+          return;
+        }
+        pollQuickConnect();
+      } catch (err) {
+        if (err && err.status === 404) {
+          if (el.authQcStatus) el.authQcStatus.textContent = 'Code expired. Click New code.';
+        } else {
+          pollQuickConnect();
+        }
+      }
+    }, 2500);
+  }
+
+  function authGateOpen() {
+    return !!el.authGate && !el.authGate.classList.contains('hidden');
+  }
+
+  function openAuthGate() {
+    if (!el.authGate) return;
+    el.loading.classList.add('hidden');
+    if (el.authError) {
+      el.authError.textContent = '';
+      el.authError.classList.add('hidden');
+    }
+    el.authGate.classList.remove('hidden');
+    if (el.authUsername) el.authUsername.focus();
+    refreshQuickConnect();
+  }
+
+  function closeAuthGate() {
+    stopQuickConnect();
+    if (el.authGate) el.authGate.classList.add('hidden');
+    if (el.authPassword) el.authPassword.value = '';
+  }
+
+  function completeSignedIn(user, prefs) {
+    closeAuthGate();
+    state.authUser = user;
+    const profileId = user.profile_id || 1;
+    const label = user.display_name || user.username || 'Account';
+    state.viewer = { id: profileId, name: label };
+    state.viewers = [state.viewer];
+    applyPreferences(prefs);
+    renderViewerButton();
+    if (el.accountBtn) {
+      el.accountBtn.textContent = label;
+      el.accountBtn.classList.remove('hidden');
+    }
+    loadConfig();
+    loadLibrary();
+    connectEvents();
+    if (state.pendingPairCode) {
+      const code = state.pendingPairCode;
+      state.pendingPairCode = '';
+      openAccountModal(code);
+    }
+  }
+
+  async function submitAuthLogin(event) {
+    event.preventDefault();
+    if (!el.authUsername || !el.authPassword) return;
+    const username = el.authUsername.value.trim();
+    const password = el.authPassword.value;
+    if (!username || !password) return;
+    if (el.authSubmit) el.authSubmit.disabled = true;
+    if (el.authError) {
+      el.authError.textContent = '';
+      el.authError.classList.add('hidden');
+    }
+    try {
+      const resp = await postJSON(API.authLogin, { username: username, password: password });
+      const data = await resp.json();
+      if (!resp.ok || !data || !data.ok) {
+        const msg = (data && data.errors && data.errors[0]) || (data && data.error) || 'Sign-in failed';
+        if (el.authError) {
+          el.authError.textContent = msg;
+          el.authError.classList.remove('hidden');
+        }
+        return;
+      }
+      completeSignedIn(data.user, data.preferences || {});
+    } catch (err) {
+      if (el.authError) {
+        el.authError.textContent = 'Could not reach server';
+        el.authError.classList.remove('hidden');
+      }
+    } finally {
+      if (el.authSubmit) el.authSubmit.disabled = false;
+    }
+  }
+
+  function accountModalOpen() {
+    return !!el.accountModal && !el.accountModal.classList.contains('hidden');
+  }
+
+  function openAccountModal(prefillCode) {
+    if (!el.accountModal) return;
+    if (el.accountModalSub && state.authUser) {
+      const roleLabel = state.authUser.role === 'admin' ? 'Admin' : 'Member';
+      el.accountModalSub.textContent = '@' + state.authUser.username + ' \u2022 ' + roleLabel;
+    }
+    if (el.qcApproveStatus) el.qcApproveStatus.textContent = '';
+    if (el.qcApproveCode) {
+      el.qcApproveCode.value = prefillCode ? String(prefillCode).trim().toUpperCase() : '';
+    }
+    el.accountModal.classList.remove('hidden');
+    if (el.qcApproveCode) el.qcApproveCode.focus();
+  }
+
+  function closeAccountModal() {
+    if (!accountModalOpen()) return;
+    el.accountModal.classList.add('hidden');
+    if (el.accountBtn && !el.accountBtn.classList.contains('hidden')) el.accountBtn.focus();
+  }
+
+  async function submitQuickConnectApprove(event) {
+    event.preventDefault();
+    if (!el.qcApproveCode) return;
+    const code = el.qcApproveCode.value.trim().toUpperCase();
+    if (!code) return;
+    if (el.qcApproveBtn) el.qcApproveBtn.disabled = true;
+    try {
+      const resp = await postJSON(API.quickConnectApprove, { code: code });
+      const data = await resp.json();
+      if (!resp.ok || !data || !data.ok) {
+        if (el.qcApproveStatus) {
+          el.qcApproveStatus.textContent = (data && data.error) || 'Code expired or not found';
+        }
+        return;
+      }
+      if (el.qcApproveStatus) el.qcApproveStatus.textContent = 'Device linked.';
+      el.qcApproveCode.value = '';
+    } catch (err) {
+      if (el.qcApproveStatus) el.qcApproveStatus.textContent = 'Could not link device';
+    } finally {
+      if (el.qcApproveBtn) el.qcApproveBtn.disabled = false;
+    }
+  }
+
+  async function signOutViewer() {
+    try {
+      await postJSON(API.authLogout, {});
+    } catch (err) { /* ignore network errors during sign-out */ }
+    if (state.eventSource) {
+      state.eventSource.close();
+      state.eventSource = null;
+    }
+    state.authUser = null;
+    state.viewer = null;
+    state.viewers = [];
+    state.videos = [];
+    if (el.accountBtn) el.accountBtn.classList.add('hidden');
+    closeAccountModal();
+    startViewer();
+  }
+
   async function startViewer() {
+    try {
+      const session = await getJSON(API.authSession);
+      state.authRequired = !!session.auth_required;
+      if (session.authenticated && session.user) {
+        completeSignedIn(session.user, session.preferences || {});
+        return;
+      }
+      if (session.auth_required) {
+        openAuthGate();
+        return;
+      }
+    } catch (err) { /* fall back to profile picker on older servers */ }
+
+    if (el.accountBtn) el.accountBtn.classList.add('hidden');
     try {
       const data = await getJSON(API.profiles);
       state.viewers = Array.isArray(data.profiles) ? data.profiles : [];
@@ -483,6 +730,7 @@
       renderViewerButton();
       loadLibrary();
     }
+    connectEvents();
   }
 
   function chooseViewer(viewer, remember) {
@@ -499,7 +747,7 @@
   }
 
   function renderViewerButton() {
-    const show = state.viewers.length > 1 && !!state.viewer;
+    const show = !state.authUser && state.viewers.length > 1 && !!state.viewer;
     el.viewerBtn.classList.toggle('hidden', !show);
     el.viewerBtn.textContent = show ? state.viewer.name : '';
     el.viewerBtn.title = show ? state.viewer.name + ' \u2014 switch profile' : 'Switch profile';
@@ -612,6 +860,10 @@
             : (state.detailId ? { view: 'FILM', videoId: state.detailId } : null)));
       }
     } catch (err) {
+      if (err && err.status === 401) {
+        openAuthGate();
+        return;
+      }
       // Deleted in Settings while this screen was open: ask again.
       if (state.viewer && err.message === 'Unknown profile') {
         forgetViewer();
@@ -2011,6 +2263,16 @@
   function handleLibraryKeys(event) {
     const active = document.activeElement;
 
+    if (authGateOpen()) return;
+    if (accountModalOpen()) {
+      const isBack = event.key === 'Escape' || event.key === 'BrowserBack' ||
+                     event.keyCode === 10009 || event.keyCode === 461;
+      if (isBack) {
+        event.preventDefault();
+        closeAccountModal();
+      }
+      return;
+    }
     if (viewerPickerOpen()) {
       handleViewerPickerKeys(event);
       return;
@@ -2201,6 +2463,25 @@
     el.searchInput = $('#search-input');
     el.mediaCount = $('#media-count');
     el.viewerBtn = $('#viewer-btn');
+    el.accountBtn = $('#account-btn');
+    el.authGate = $('#auth-gate');
+    el.authLoginForm = $('#auth-login-form');
+    el.authUsername = $('#auth-username');
+    el.authPassword = $('#auth-password');
+    el.authError = $('#auth-error');
+    el.authSubmit = $('#auth-submit');
+    el.authQcQr = $('#auth-qc-qr');
+    el.authQcCode = $('#auth-qc-code');
+    el.authQcStatus = $('#auth-qc-status');
+    el.authQcRefresh = $('#auth-qc-refresh');
+    el.accountModal = $('#account-modal');
+    el.accountModalSub = $('#account-modal-sub');
+    el.accountClose = $('#account-close');
+    el.qcApproveForm = $('#qc-approve-form');
+    el.qcApproveCode = $('#qc-approve-code');
+    el.qcApproveBtn = $('#qc-approve-btn');
+    el.qcApproveStatus = $('#qc-approve-status');
+    el.accountLogout = $('#account-logout');
     el.viewerPicker = $('#viewer-picker');
     el.viewerList = $('#viewer-list');
     el.identifyModal = $('#identify-modal');
@@ -2706,6 +2987,17 @@
 
     $('#fullscreen-btn').addEventListener('click', toggleFullscreen);
     el.viewerBtn.addEventListener('click', openViewerPicker);
+    if (el.accountBtn) el.accountBtn.addEventListener('click', () => openAccountModal(''));
+    if (el.authLoginForm) el.authLoginForm.addEventListener('submit', submitAuthLogin);
+    if (el.authQcRefresh) el.authQcRefresh.addEventListener('click', refreshQuickConnect);
+    if (el.accountClose) el.accountClose.addEventListener('click', closeAccountModal);
+    if (el.accountModal) {
+      el.accountModal.addEventListener('click', event => {
+        if (event.target === el.accountModal) closeAccountModal();
+      });
+    }
+    if (el.qcApproveForm) el.qcApproveForm.addEventListener('submit', submitQuickConnectApprove);
+    if (el.accountLogout) el.accountLogout.addEventListener('click', signOutViewer);
 
     el.identifyClose.addEventListener('click', closeIdentifyModal);
     el.identifyCancel.addEventListener('click', closeIdentifyModal);
@@ -3067,6 +3359,7 @@
 
   function init() {
     pendingRoute = parseRoute();
+    state.pendingPairCode = parseQueryParams(window.location.search).pair || '';
     applyProfile(storedProfile() || detectProfile(), false);
     watchInputModality();
     cacheElements();
@@ -3146,13 +3439,14 @@
 
     loadConfig();
     startViewer();
-    connectEvents();
   }
 
   function connectEvents() {
-    if (!window.EventSource) return;
+    if (!window.EventSource || state.eventSource) return;
+    if (state.authRequired && !state.authUser) return;
     try {
       const source = new window.EventSource(API.events);
+      state.eventSource = source;
       const refresh = debounce(() => {
         if (state.view === 'LIBRARY') loadLibrary({ silent: true });
       }, 600);

@@ -118,6 +118,13 @@
           <input type="number" id="scan_interval" name="scan_interval" min="5" max="86400">
           <p class="hint">How often folders are checked for new files.</p>
         </div>
+        <div class="field check">
+          <label>
+            <input type="checkbox" id="auto_scan" name="auto_scan">
+            Watch folders in the background
+          </label>
+          <p class="hint">Disable to scan only on startup and manual rescan (saves battery on phones).</p>
+        </div>
         <div class="actions">
           <button type="button" class="btn" id="rescan">Rescan now</button>
           <span id="rescan-status" class="save-status" role="status"></span>
@@ -440,6 +447,68 @@
       </section>
 
       <section class="card">
+        <h2>Users &amp; Access</h2>
+        <div class="field check">
+          <label>
+            <input type="checkbox" id="require_viewer_login" name="require_viewer_login">
+            Require login for library access (User Mode)
+          </label>
+          <p class="hint">
+            On by default once an account exists. Viewers sign in with username &amp;
+            password or Quick-Connect QR/code on TVs, and keep persistent sessions.
+          </p>
+        </div>
+        <ul class="profiles" id="users-list"></ul>
+        <div id="user-create-box">
+          <div class="row">
+            <div class="field">
+              <label for="user-new-username">Username</label>
+              <input type="text" id="user-new-username" maxlength="32" autocomplete="off" spellcheck="false" placeholder="alice">
+            </div>
+            <div class="field">
+              <label for="user-new-display">Display name</label>
+              <input type="text" id="user-new-display" maxlength="24" autocomplete="off" placeholder="Alice">
+            </div>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label for="user-new-password">Password</label>
+              <input type="password" id="user-new-password" autocomplete="new-password" placeholder="At least 8 characters">
+            </div>
+            <div class="field">
+              <label for="user-new-role">Role</label>
+              <select id="user-new-role">
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+          </div>
+          <div class="field check">
+            <label>
+              <input type="checkbox" id="user-new-all-dirs" checked>
+              Allow all media folders
+            </label>
+          </div>
+          <div id="user-new-roots" class="field" hidden></div>
+          <div class="field">
+            <label>Allowed categories</label>
+            <div class="actions">
+              <label class="inline-field checkbox"><input type="checkbox" class="user-cat" value="movies" checked><span>Films</span></label>
+              <label class="inline-field checkbox"><input type="checkbox" class="user-cat" value="shows" checked><span>Shows</span></label>
+              <label class="inline-field checkbox"><input type="checkbox" class="user-cat" value="anime" checked><span>Anime</span></label>
+              <label class="inline-field checkbox"><input type="checkbox" class="user-cat" value="unrecognized" checked><span>Unrecognized</span></label>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn" id="user-add">Create user</button>
+            <span id="user-status" class="save-status" role="status"></span>
+          </div>
+        </div>
+        <h3 class="provider-group-title" style="margin-top:18px">Active viewer sessions</h3>
+        <ul class="profiles" id="sessions-list"></ul>
+      </section>
+
+      <section class="card">
         <h2>Profiles</h2>
         <p class="hint">
           Each profile keeps its own watch history and Continue Watching. With
@@ -637,6 +706,13 @@
           <p class="hint">
             Read-ahead held in memory per active transcode. Raise it if playback
             stutters on a slow network; lower it on a memory-constrained device.
+          </p>
+        </div>
+        <div class="field">
+          <label for="max_cache_mb">Thumbnail &amp; preview cache budget (MB)</label>
+          <input type="number" id="max_cache_mb" name="max_cache_mb" min="64" max="65536">
+          <p class="hint">
+            Oldest generated thumbnails and trickplay sheets are evicted once cache exceeds this limit.
           </p>
         </div>
       </section>

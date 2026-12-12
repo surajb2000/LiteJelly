@@ -24,6 +24,7 @@ log = logging.getLogger("litejelly.auth")
 
 CREDENTIALS_FILE = "credentials.json"
 COOKIE_NAME = "litejelly_admin"
+VIEWER_COOKIE_NAME = "litejelly_session"
 
 HASH_NAME = "sha256"
 # Deliberately lower than OWASP's 600k for SHA-256. The target hardware is a
@@ -37,7 +38,10 @@ MIN_USERNAME_LENGTH = 2
 MAX_USERNAME_LENGTH = 32
 
 SESSION_LIFETIME = 7 * 24 * 3600
+VIEWER_SESSION_LIFETIME = 30 * 24 * 3600
 SESSION_SWEEP_INTERVAL = 3600
+QUICK_CONNECT_TTL = 300
+QUICK_CONNECT_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
 # Failed logins allowed from one address before it is locked out for a while.
 MAX_FAILURES = 8
@@ -272,3 +276,72 @@ class LoginThrottle:
         with self._lock:
             count, _ = self._failures.get(address, (0, 0.0))
             return max(0, self.max_failures - count)
+
+
+def token_hash(token: str) -> str:
+    """SHA-256 hex digest of a session token so raw tokens never hit disk."""
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
+
+
+class QuickConnectStore:
+    """Short-lived TV pairing codes approved by an already-signed-in device."""
+
+    def __init__(self, ttl: float = QUICK_CONNECT_TTL, max_pending: int = 64):
+        self.ttl = ttl
+        self.max_pending = max_pending
+        self._lock = threading.Lock()
+        self._entries: dict[str, dict] = {}
+
+    def _sweep_locked(self, now: float) -> None:
+        expired = [code for code, entry in self._entries.items() if entry["expires_at"] < now]
+        for code in expired:
+            self._entries.pop(code, None)
+
+    def create(self) -> tuple[str, str, float]:
+        now = time.time()
+        with self._lock:
+            self._sweep_locked(now)
+            if len(self._entries) >= self.max_pending:
+                oldest = min(self._entries, key=lambda k: self._entries[k]["created_at"])
+                self._entries.pop(oldest, None)
+            for _ in range(32):
+                code = "".join(secrets.choice(QUICK_CONNECT_ALPHABET) for _ in range(6))
+                if code not in self._entries:
+                    break
+            secret = secrets.token_urlsafe(24)
+            expires_at = now + self.ttl
+            self._entries[code] = {
+                "secret_hash": token_hash(secret),
+                "created_at": now,
+                "expires_at": expires_at,
+                "approved": None,
+            }
+        return code, secret, expires_at
+
+    def approve(self, raw_code: str, approval: dict) -> bool:
+        code = "".join(ch for ch in str(raw_code or "").upper() if ch.isalnum())
+        now = time.time()
+        with self._lock:
+            self._sweep_locked(now)
+            entry = self._entries.get(code)
+            if entry is None:
+                return False
+            entry["approved"] = dict(approval)
+            return True
+
+    def claim(self, raw_code: str, secret: str) -> tuple[str, dict | None]:
+        """Return ('pending'|'approved'|'invalid', approval_payload)."""
+        code = "".join(ch for ch in str(raw_code or "").upper() if ch.isalnum())
+        now = time.time()
+        with self._lock:
+            self._sweep_locked(now)
+            entry = self._entries.get(code)
+            if entry is None:
+                return "invalid", None
+            if not hmac.compare_digest(entry["secret_hash"], token_hash(secret or "")):
+                return "invalid", None
+            approved = entry.get("approved")
+            if approved is None:
+                return "pending", None
+            self._entries.pop(code, None)
+            return "approved", approved

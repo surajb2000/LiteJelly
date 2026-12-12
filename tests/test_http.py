@@ -52,6 +52,7 @@ class LiveServerTests(unittest.TestCase):
             "port": 0,
             "host": "127.0.0.1",
             "media_dirs": [str(media)],
+            "require_viewer_login": False,
         }), encoding="utf-8")
 
         config, _ = load_config(root)

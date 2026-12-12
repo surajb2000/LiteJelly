@@ -52,6 +52,7 @@ MODULE_TIERS: dict[str, int] = {
     "codecs": 0,
     "metadata": 0,
     "provider_parsers": 0,
+    "qr": 0,
     "store": 0,
     # Tier 1: media engines, providers, configuration, library index
     "chapters": 1,

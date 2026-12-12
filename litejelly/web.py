@@ -5,12 +5,16 @@ from __future__ import annotations
 import base64
 import binascii
 import gzip
+import hashlib
+import hmac
 import http.server
 import json
 import logging
 import math
 import mimetypes
+import os
 import queue
+import secrets
 import socketserver
 import subprocess
 import sys
@@ -36,7 +40,8 @@ from .library import (
 from .metadata import VALID_CATEGORIES
 from .paths import is_within
 from .providers import MetadataProviders, artwork_digest
-from .store import ProgressStore, UnknownProfile
+from .qr import qr_svg
+from .store import ALL_USER_CATEGORIES, ProgressStore, UnknownProfile
 from .streaming import CHUNK_SIZE
 from .subtitles import (SubtitleService, discover as discover_subtitles,
                         language_from_name, save_sidecar,
@@ -175,6 +180,73 @@ mimetypes.add_type("text/vtt", ".vtt")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
+def _public_user(viewer: dict | None) -> dict | None:
+    if viewer is None:
+        return None
+    return {
+        "id": int(viewer.get("id", 0)),
+        "username": viewer.get("username", ""),
+        "display_name": viewer.get("display_name") or viewer.get("username", ""),
+        "profile_id": int(viewer.get("profile_id", 1)),
+        "role": viewer.get("role", "member"),
+        "allow_all_dirs": bool(viewer.get("allow_all_dirs", True)),
+        "allowed_categories": list(viewer.get("allowed_categories") or ALL_USER_CATEGORIES),
+    }
+
+
+def _viewer_is_unrestricted(viewer: dict | None) -> bool:
+    if viewer is None:
+        return True
+    return (
+        bool(viewer.get("allow_all_dirs", True))
+        and set(viewer.get("allowed_categories") or ()) >= set(ALL_USER_CATEGORIES)
+    )
+
+
+def _user_allows_video(app, viewer: dict | None, video) -> bool:
+    if viewer is None or video is None:
+        return True
+    cats = viewer.get("allowed_categories")
+    if cats is not None:
+        cat = (getattr(video, "category", "") or "unrecognized").lower()
+        if cat not in cats:
+            return False
+    if viewer.get("allow_all_dirs", True):
+        return True
+    allowed = viewer.get("allowed_roots") or []
+    if not allowed:
+        return False
+    allowed_set: set[str] = set()
+    for root in allowed:
+        raw = str(root or "").strip()
+        if not raw:
+            continue
+        allowed_set.add(os.path.normcase(raw.rstrip("/\\")))
+        try:
+            allowed_set.add(os.path.normcase(str(Path(raw).resolve())))
+        except OSError:
+            pass
+    video_roots: set[str] = set()
+    if getattr(video, "root_path", ""):
+        video_roots.add(video.root_path)
+    media_root = app.media_root(video)
+    if media_root is not None:
+        video_roots.add(os.path.normcase(str(media_root)))
+        try:
+            video_roots.add(os.path.normcase(str(media_root.resolve())))
+        except OSError:
+            pass
+    return bool(allowed_set & video_roots)
+
+
+def _viewer_scope_key(viewer: dict | None) -> str:
+    if viewer is None or _viewer_is_unrestricted(viewer):
+        return "all"
+    roots = ",".join(sorted(str(r) for r in (viewer.get("allowed_roots") or [])))
+    cats = ",".join(sorted(str(c) for c in (viewer.get("allowed_categories") or [])))
+    return f"u{viewer.get('id', 0)}:{int(bool(viewer.get('allow_all_dirs', True)))}:{roots}:{cats}"
+
+
 def _build_metadata(config):
     """Online lookups are opt-in: they send your titles to a third party."""
     if not getattr(config, "online_metadata", False):
@@ -201,7 +273,7 @@ class Application:
         self._config_lock = threading.RLock()
         self.events = EventBroker()
         self._library_reply_lock = threading.Lock()
-        self._library_reply_cache: dict[int, tuple] = {}
+        self._library_reply_cache: dict[tuple[int, str], tuple] = {}
         self.progress = ProgressStore(config.db_path, config.legacy_db_path)
         self.metadata, self.enricher = _build_metadata(config)
         self.search_providers = self.metadata or _build_search_providers(config)
@@ -239,6 +311,8 @@ class Application:
 
         self.sessions = admin_accounts.SessionStore()
         self.throttle = admin_accounts.LoginThrottle()
+        self.viewer_throttle = admin_accounts.LoginThrottle()
+        self.quick_connect = admin_accounts.QuickConnectStore()
         self.credentials = admin_accounts.load_credentials(config.app_dir)
         self.credentials_damaged = (self.credentials is None
                                     and admin_accounts.credentials_damaged(config.app_dir))
@@ -261,6 +335,14 @@ class Application:
             ("GET", "/admin"): AdminRoutes.admin_page,
             ("GET", "/admin/"): AdminRoutes.admin_page,
             ("GET", "/api/config"): Routes.config,
+            ("GET", "/api/auth/session"): Routes.auth_session,
+            ("POST", "/api/auth/login"): Routes.auth_login,
+            ("POST", "/api/auth/logout"): Routes.auth_logout,
+            ("POST", "/api/auth/quick-connect"): Routes.quick_connect_start,
+            ("GET", "/api/auth/quick-connect"): Routes.quick_connect_status,
+            ("POST", "/api/auth/quick-connect/approve"): Routes.quick_connect_approve,
+            ("GET", "/api/auth/preferences"): Routes.preferences_get,
+            ("POST", "/api/auth/preferences"): Routes.preferences_post,
             ("GET", "/api/events"): Routes.events,
             ("GET", "/api/library"): Routes.library,
             ("GET", "/api/library/search"): Routes.library_search,
@@ -308,6 +390,11 @@ class Application:
             ("GET", "/api/admin/browse"): AdminRoutes.admin_browse,
             ("GET", "/api/admin/logs"): AdminRoutes.admin_logs,
             ("POST", "/api/admin/logs/clear"): AdminRoutes.admin_logs_clear,
+            ("GET", "/api/admin/users"): AdminRoutes.admin_users_list,
+            ("POST", "/api/admin/users"): AdminRoutes.admin_users_create,
+            ("POST", "/api/admin/users/update"): AdminRoutes.admin_users_update,
+            ("POST", "/api/admin/users/delete"): AdminRoutes.admin_users_delete,
+            ("POST", "/api/admin/sessions/revoke"): AdminRoutes.admin_sessions_revoke,
             ("GET", "/media/stream"): Routes.stream,
             ("GET", "/media/transcode"): Routes.transcode,
         }
@@ -396,13 +483,19 @@ class Application:
         # effect on restart because reopening the file would lose buffered lines.
         log_setup.set_verbosity(new_config.log_verbosity, new_config.log_to_console)
 
-    def resolve_video(self, query: dict):
+    def viewer_auth_required(self) -> bool:
+        """True when User Mode is enabled and at least one account exists."""
+        if not getattr(self.config, "require_viewer_login", True):
+            return False
+        return self.credentials is not None or self.progress.has_users()
+
+    def resolve_video(self, query: dict, viewer: dict | None = None):
         """Look up a video by opaque id and return (video, absolute_path)."""
         video_id = query.get("id", [""])[0]
         if not video_id:
             return None, None
         video = self.library.get(video_id)
-        if video is None:
+        if video is None or not _user_allows_video(self, viewer, video):
             return None, None
         path = self.library.absolute_path(video)
         if path is None or not path.is_file():
@@ -485,26 +578,273 @@ class Routes:
             "ffprobe_available": h.app.tools.can_probe,
             "media_dir_count": len(h.app.config.media_dirs),
             "allow_viewer_identify": bool(getattr(h.app.config, "allow_viewer_identify", True)),
+            "require_viewer_login": bool(getattr(h.app.config, "require_viewer_login", True)),
+            "viewer_auth_required": h.app.viewer_auth_required(),
             "is_admin": h.is_admin(),
         })
         h.send_json(payload)
 
     @staticmethod
-    def _profile(h, value) -> int | None:
-        """The viewer a request is for; answers 404 itself when that profile is gone."""
+    def _profile(h, value, viewer: dict | None = None) -> int | None:
+        """The viewer a request is for; locked to the signed-in account when present."""
+        if viewer is not None:
+            return int(viewer["profile_id"])
         profile = h.app.progress.resolve_profile(value)
         if profile is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Unknown profile")
         return profile
 
     @staticmethod
+    def auth_session(h, query):
+        app = h.app
+        viewer = h.current_viewer()
+        prefs = app.progress.get_preferences(int(viewer["profile_id"])) if viewer is not None else {}
+        h.send_json({
+            "authenticated": viewer is not None,
+            "auth_required": app.viewer_auth_required(),
+            "user": _public_user(viewer),
+            "preferences": prefs,
+        })
+
+    @staticmethod
+    def auth_login(h, query):
+        if h.cross_site_write():
+            return
+        app = h.app
+        client = h.client_address[0] if h.client_address else ""
+        locked = app.viewer_throttle.locked_for(client)
+        if locked > 0:
+            h.send_json(
+                {"ok": False, "errors": [f"Too many attempts. Try again in {int(locked // 60) + 1} minutes."]},
+                status=HTTPStatus.TOO_MANY_REQUESTS,
+            )
+            return
+
+        body = h.read_json_body()
+        if body is None:
+            return
+        username = str(body.get("username") or "").strip()
+        password = str(body.get("password") or "")
+        device_label = str(body.get("device") or h.headers.get("User-Agent") or "")[:80]
+
+        user_record = app.progress.get_user_by_username(username)
+        matched_user = None
+        if user_record is not None and not user_record.get("disabled"):
+            if admin_accounts.verify_password(password, user_record.get("password_hash", "")):
+                matched_user = user_record
+        elif app.credentials is not None:
+            name_ok = hmac.compare_digest(username, app.credentials.username)
+            pw_ok = admin_accounts.verify_password(password, app.credentials.password_hash)
+            if name_ok and pw_ok:
+                matched_user = {
+                    "id": 0,
+                    "username": app.credentials.username,
+                    "display_name": app.credentials.username,
+                    "profile_id": app.progress.default_profile(),
+                    "role": "admin",
+                    "allow_all_dirs": True,
+                    "allowed_categories": list(ALL_USER_CATEGORIES),
+                }
+
+        if matched_user is None:
+            app.viewer_throttle.record_failure(client)
+            remaining = app.viewer_throttle.remaining_attempts(client)
+            log.warning("Failed viewer sign-in from %s (%d attempts left)", client, remaining)
+            h.send_json(
+                {"ok": False, "errors": ["Incorrect username or password."],
+                 "remaining_attempts": remaining},
+                status=HTTPStatus.UNAUTHORIZED,
+            )
+            return
+
+        app.viewer_throttle.record_success(client)
+        raw_token = secrets.token_urlsafe(32)
+        lifetime = int(admin_accounts.VIEWER_SESSION_LIFETIME)
+        app.progress.create_session(
+            admin_accounts.token_hash(raw_token),
+            user_id=int(matched_user["id"]),
+            profile_id=int(matched_user["profile_id"]),
+            username=matched_user["username"],
+            display_name=matched_user["display_name"],
+            role=matched_user["role"],
+            lifetime=lifetime,
+            device_label=device_label,
+        )
+        cookie = admin_auth.build_viewer_cookie(raw_token, lifetime)
+        prefs = app.progress.get_preferences(int(matched_user["profile_id"]))
+        h.send_json(
+            {"ok": True, "user": _public_user(matched_user), "preferences": prefs},
+            extra_headers={"Set-Cookie": cookie},
+        )
+
+    @staticmethod
+    def auth_logout(h, query):
+        if h.cross_site_write():
+            return
+        tok = admin_auth.viewer_session_token(h.headers)
+        if tok:
+            h.app.progress.revoke_session(admin_accounts.token_hash(tok))
+        h.send_json({"ok": True}, extra_headers={"Set-Cookie": admin_auth.clear_viewer_cookie()})
+
+    @staticmethod
+    def quick_connect_start(h, query):
+        if h.cross_site_write():
+            return
+        code, secret, expires_at = h.app.quick_connect.create()
+        raw_host = (h.headers.get("Host") or "").strip()
+        if not raw_host:
+            raw_host = f"{get_local_ip()}:{h.app.config.port}"
+        scheme = "https" if (h.headers.get("X-Forwarded-Proto") or "").lower() == "https" else "http"
+        pair_url = f"{scheme}://{raw_host}/?pair={urllib.parse.quote(code)}"
+        h.send_json({
+            "ok": True,
+            "code": code,
+            "secret": secret,
+            "expires_at": expires_at,
+            "pair_url": pair_url,
+            "qr_svg": qr_svg(pair_url),
+        })
+
+    @staticmethod
+    def quick_connect_status(h, query):
+        code = (query.get("code", [""])[0] or "").strip().upper()
+        secret = (query.get("secret", [""])[0] or "").strip()
+        state, approval = h.app.quick_connect.claim(code, secret)
+        if state == "invalid":
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Quick-Connect code expired or invalid")
+            return
+        if state == "pending" or approval is None:
+            h.send_json({"status": "pending"})
+            return
+
+        app = h.app
+        raw_token = secrets.token_urlsafe(32)
+        lifetime = int(admin_accounts.VIEWER_SESSION_LIFETIME)
+        app.progress.create_session(
+            admin_accounts.token_hash(raw_token),
+            user_id=int(approval["user_id"]),
+            profile_id=int(approval["profile_id"]),
+            username=str(approval["username"]),
+            display_name=str(approval["display_name"]),
+            role=str(approval["role"]),
+            lifetime=lifetime,
+            device_label="TV Quick-Connect",
+        )
+        cookie = admin_auth.build_viewer_cookie(raw_token, lifetime)
+        user_obj = (
+            app.progress.get_user(int(approval["user_id"]))
+            if int(approval["user_id"]) > 0
+            else {
+                "id": 0,
+                "username": approval["username"],
+                "display_name": approval["display_name"],
+                "profile_id": approval["profile_id"],
+                "role": "admin",
+                "allow_all_dirs": True,
+                "allowed_categories": list(ALL_USER_CATEGORIES),
+            }
+        )
+        h.send_json(
+            {"status": "approved", "authenticated": True, "user": _public_user(user_obj)},
+            extra_headers={"Set-Cookie": cookie},
+        )
+
+    @staticmethod
+    def quick_connect_approve(h, query):
+        if h.cross_site_write():
+            return
+        app = h.app
+        viewer = h.current_viewer()
+        if viewer is None and h.is_admin() and app.credentials is not None:
+            viewer = {
+                "id": 0,
+                "username": app.credentials.username,
+                "display_name": app.credentials.username,
+                "profile_id": app.progress.default_profile(),
+                "role": "admin",
+            }
+        if viewer is None:
+            h.send_api_error(HTTPStatus.UNAUTHORIZED, "Sign in before linking another device.")
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        code = str(body.get("code") or "").strip().upper()
+        if not code:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Quick-Connect code is required.")
+            return
+        approval = {
+            "user_id": int(viewer["id"]),
+            "profile_id": int(viewer["profile_id"]),
+            "username": viewer["username"],
+            "display_name": viewer["display_name"],
+            "role": viewer["role"],
+        }
+        if not app.quick_connect.approve(code, approval):
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Quick-Connect code expired or invalid.")
+            return
+        h.send_json({"ok": True})
+
+    @staticmethod
+    def preferences_get(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = Routes._profile(h, query.get("profile", [""])[0], viewer=viewer)
+        if profile is None:
+            return
+        h.send_json({"ok": True, "preferences": h.app.progress.get_preferences(profile)})
+
+    @staticmethod
+    def preferences_post(h, query):
+        if h.cross_site_write():
+            return
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        profile = Routes._profile(h, body.get("profile"), viewer=viewer)
+        if profile is None:
+            return
+        updates = body.get("preferences") if isinstance(body.get("preferences"), dict) else body
+        for key, value in list(updates.items())[:20]:
+            if key == "profile":
+                continue
+            try:
+                encoded = json.dumps(value)
+            except (TypeError, ValueError):
+                continue
+            if len(encoded) <= 4096:
+                h.app.progress.set_preference(profile, str(key), value)
+        h.send_json({"ok": True, "preferences": h.app.progress.get_preferences(profile)})
+
+    @staticmethod
     def profiles(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
         store = h.app.progress
-        h.send_json({"profiles": store.list_profiles(), "default": store.default_profile()})
+        if viewer is not None:
+            h.send_json({
+                "profiles": [{"id": int(viewer["profile_id"]), "name": viewer["display_name"]}],
+                "default": int(viewer["profile_id"]),
+                "locked": True,
+            })
+            return
+        h.send_json({
+            "profiles": store.list_profiles(),
+            "default": store.default_profile(),
+            "locked": False,
+        })
 
     @staticmethod
     def events(h, query):
         """Lightweight Server-Sent Events stream for scan/enrichment/thumbnail updates."""
+        ok, _viewer = h.require_viewer()
+        if not ok:
+            return
         q = h.app.events.subscribe()
         if q is None:
             h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, "Too many event listeners")
@@ -545,28 +885,42 @@ class Routes:
 
     @staticmethod
     def library(h, query):
-        profile = Routes._profile(h, query.get("profile", [""])[0])
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = Routes._profile(h, query.get("profile", [""])[0], viewer=viewer)
         if profile is None:
             return
         app = h.app
         lib_ver = app.library.version
         prog_ver = app.progress.progress_version
         ff_flag = 1 if app.tools.available else 0
+        scope_key = _viewer_scope_key(viewer)
+        scope_hash = hashlib.sha1(scope_key.encode("utf-8")).hexdigest()[:8]
         key = (lib_ver, prog_ver, ff_flag)
-        etag = f'W/"{lib_ver}-{prog_ver}-{profile}-{ff_flag}"'
+        cache_key = (profile, scope_key)
+        etag = f'W/"{lib_ver}-{prog_ver}-{profile}-{scope_hash}-{ff_flag}"'
         if h.headers.get("If-None-Match") == etag:
             h.begin_response(HTTPStatus.NOT_MODIFIED, {"ETag": etag, "Cache-Control": "no-cache"})
             return
 
         with app._library_reply_lock:
-            cached = app._library_reply_cache.get(profile)
+            cached = app._library_reply_cache.get(cache_key)
         if cached is not None and cached[0] == key:
             plain, gz = cached[1], cached[2]
         else:
-            entries = app.library.videos
+            if _viewer_is_unrestricted(viewer):
+                entries = app.library.videos
+                listing = app.library.listing()
+            else:
+                entries = [v for v in app.library.videos if _user_allows_video(app, viewer, v)]
+                listing = [v.to_dict() for v in entries]
             progress = app.progress.all(profile)
+            if not _viewer_is_unrestricted(viewer):
+                allowed_ids = {v.id for v in entries}
+                progress = {vid: row for vid, row in progress.items() if vid in allowed_ids}
             payload = {
-                "videos": app.library.listing(),
+                "videos": listing,
                 "progress": progress,
                 "continue_watching": build_continue_watching(entries, progress),
                 "status": app.library.status,
@@ -575,9 +929,9 @@ class Routes:
             plain = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
             gz = gzip.compress(plain, compresslevel=1) if len(plain) >= GZIP_MIN_BYTES else None
             with app._library_reply_lock:
-                if len(app._library_reply_cache) > 16:
+                if len(app._library_reply_cache) > 32:
                     app._library_reply_cache.clear()
-                app._library_reply_cache[profile] = (key, plain, gz)
+                app._library_reply_cache[cache_key] = (key, plain, gz)
 
         extra = {"ETag": etag}
         body = plain
@@ -591,6 +945,9 @@ class Routes:
     @staticmethod
     def rescan(h, query):
         if h.cross_site_write():
+            return
+        ok, _viewer = h.require_viewer()
+        if not ok:
             return
         app = h.app
         # A forced rescan walks every media folder, so it cannot be free to
@@ -609,24 +966,39 @@ class Routes:
 
     @staticmethod
     def progress_get(h, query):
-        profile = Routes._profile(h, query.get("profile", [""])[0])
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = Routes._profile(h, query.get("profile", [""])[0], viewer=viewer)
         if profile is None:
             return
         video_id = query.get("id", [""])[0]
         if video_id:
+            video = h.app.library.get(video_id)
+            if video is not None and not _user_allows_video(h.app, viewer, video):
+                h.send_json({})
+                return
             h.send_json(h.app.progress.get(video_id, profile) or {})
         else:
-            h.send_json({"progress": h.app.progress.all(profile)})
+            all_prog = h.app.progress.all(profile)
+            if not _viewer_is_unrestricted(viewer):
+                allowed_ids = {v.id for v in h.app.library.videos if _user_allows_video(h.app, viewer, v)}
+                all_prog = {vid: row for vid, row in all_prog.items() if vid in allowed_ids}
+            h.send_json({"progress": all_prog})
 
     @staticmethod
     def progress_post(h, query):
         if h.cross_site_write():
             return
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
         body = h.read_json_body()
         if body is None:
             return
         video_id = str(body.get("id") or "")
-        if not video_id or h.app.library.get(video_id) is None:
+        video = h.app.library.get(video_id) if video_id else None
+        if not video_id or video is None or not _user_allows_video(h.app, viewer, video):
             h.send_api_error(HTTPStatus.BAD_REQUEST, "Unknown video id")
             return
         try:
@@ -639,7 +1011,7 @@ class Routes:
             h.send_api_error(HTTPStatus.BAD_REQUEST, "position/duration must be finite")
             return
         finished = body.get("finished")
-        profile = Routes._profile(h, body.get("profile"))
+        profile = Routes._profile(h, body.get("profile"), viewer=viewer)
         if profile is None:
             return
         saved = h.app.progress.save(
@@ -651,10 +1023,13 @@ class Routes:
 
     @staticmethod
     def playback(h, query):
-        profile = Routes._profile(h, query.get("profile", [""])[0])
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = Routes._profile(h, query.get("profile", [""])[0], viewer=viewer)
         if profile is None:
             return
-        video, path = h.app.resolve_video(query)
+        video, path = h.app.resolve_video(query, viewer=viewer)
         if video is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -664,12 +1039,16 @@ class Routes:
 
         app = h.app
         payload = playback.build_payload(app.tools, app.config, video, path, query)
+        visible_videos = (
+            app.library.videos if _viewer_is_unrestricted(viewer)
+            else [v for v in app.library.videos if _user_allows_video(app, viewer, v)]
+        )
         h.send_json({
             **payload,
             "resume": app.progress.get(video.id, profile) or {},
-            "next_id": (following.id if (following := next_episode(app.library.videos, video))
+            "next_id": (following.id if (following := next_episode(visible_videos, video))
                         else ""),
-            "prev_id": (earlier.id if (earlier := previous_episode(app.library.videos, video))
+            "prev_id": (earlier.id if (earlier := previous_episode(visible_videos, video))
                         else ""),
             **playback.skip_payload(*playback.skip_segments(
                 app.tools, app.metadata, app.enricher, video, path, payload["duration"])),
@@ -682,8 +1061,11 @@ class Routes:
         Playback must not wait on a third party, so the first answer can be
         empty while the lookup is still in flight.
         """
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
         app = h.app
-        video, path = app.resolve_video(query)
+        video, path = app.resolve_video(query, viewer=viewer)
         if path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -696,8 +1078,11 @@ class Routes:
     @staticmethod
     def seekpoint(h, query):
         """Where a restarted stream will really begin for a given seek target."""
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
         app = h.app
-        video, path = app.resolve_video(query)
+        video, path = app.resolve_video(query, viewer=viewer)
         if path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -709,7 +1094,10 @@ class Routes:
 
     @staticmethod
     def stream(h, query):
-        video, path = h.app.resolve_video(query)
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        video, path = h.app.resolve_video(query, viewer=viewer)
         if path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -717,12 +1105,15 @@ class Routes:
 
     @staticmethod
     def transcode(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
         app = h.app
         if not app.tools.available:
             h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, "ffmpeg is not available")
             return
 
-        video, path = app.resolve_video(query)
+        video, path = app.resolve_video(query, viewer=viewer)
         if path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -736,7 +1127,10 @@ class Routes:
 
     @staticmethod
     def thumbnail(h, query):
-        video, path = h.app.resolve_video(query)
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        video, path = h.app.resolve_video(query, viewer=viewer)
         if path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -757,8 +1151,11 @@ class Routes:
     @staticmethod
     def trickplay(h, query):
         """Where the scrub previews for a video are, building one if needed."""
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
         app = h.app
-        video, path = app.resolve_video(query)
+        video, path = app.resolve_video(query, viewer=viewer)
         if path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -784,8 +1181,11 @@ class Routes:
 
     @staticmethod
     def trickplay_sheet(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
         app = h.app
-        video, path = app.resolve_video(query)
+        video, path = app.resolve_video(query, viewer=viewer)
         if path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -804,7 +1204,10 @@ class Routes:
     @staticmethod
     def artwork(h, query):
         """Serve a poster or backdrop found next to the media."""
-        video, path = h.app.resolve_video(query)
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        video, path = h.app.resolve_video(query, viewer=viewer)
         if video is None or path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -838,12 +1241,16 @@ class Routes:
         Fetching a plot per episode would mean one request per row, so the
         whole season's text, the cast and the artwork all come back together.
         """
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
         app = h.app
-        profile = Routes._profile(h, query.get("profile", [""])[0])
+        profile = Routes._profile(h, query.get("profile", [""])[0], viewer=viewer)
         if profile is None:
             return
         series_id = query.get("id", [""])[0]
-        episodes = [v for v in app.library.videos if v.series_id == series_id]
+        episodes = [v for v in app.library.videos
+                    if v.series_id == series_id and _user_allows_video(app, viewer, v)]
         if not episodes:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Series not found")
             return
@@ -904,18 +1311,21 @@ class Routes:
     @staticmethod
     def library_search(h, query):
         """Search TMDb/TVmaze/AniList candidates for Identify without exposing API keys."""
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
         app = h.app
         is_admin = h.is_admin()
         if not getattr(app.config, "allow_viewer_identify", True) and not is_admin:
             h.send_api_error(HTTPStatus.FORBIDDEN, "Viewer identification is disabled")
             return
         video_id = (query.get("video_id", [""])[0] or "").strip()
-        if video_id and not is_admin:
+        if video_id:
             video = app.library.get(video_id)
-            if video is None:
+            if video is None or not _user_allows_video(app, viewer, video):
                 h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
                 return
-            if video.category != "unrecognized":
+            if not is_admin and video.category != "unrecognized":
                 h.send_api_error(
                     HTTPStatus.FORBIDDEN,
                     "Only unrecognized items can be searched by viewers",
@@ -960,6 +1370,9 @@ class Routes:
         """Allow viewers to identify unrecognized items (or admins to identify any)."""
         if h.cross_site_write():
             return
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
         app = h.app
         is_admin = h.is_admin()
         if not getattr(app.config, "allow_viewer_identify", True) and not is_admin:
@@ -968,6 +1381,12 @@ class Routes:
         body = h.read_json_body()
         if body is None:
             return
+        video_id = str(body.get("id") or "")
+        if video_id:
+            video = app.library.get(video_id)
+            if video is not None and not _user_allows_video(app, viewer, video):
+                h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
+                return
         status, err, result = apply_library_identify(
             app, body, require_unrecognized=not is_admin)
         if result is None:
@@ -978,6 +1397,9 @@ class Routes:
     @staticmethod
     def image(h, query):
         """Serve a downloaded image by digest, for cast portraits and search previews."""
+        ok, _viewer = h.require_viewer()
+        if not ok:
+            return
         app = h.app
         providers = app.metadata or app.search_providers
         if providers is None:
@@ -992,8 +1414,11 @@ class Routes:
     @staticmethod
     def details(h, query):
         """Everything about one item that is too bulky for the library list."""
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
         app = h.app
-        video, _path = app.resolve_video(query)
+        video, _path = app.resolve_video(query, viewer=viewer)
         if video is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -1024,8 +1449,8 @@ class Routes:
 
         progress = {}
         raw_profile = (query.get("profile", [""])[0] or "").strip()
-        if raw_profile:
-            profile = Routes._profile(h, raw_profile)
+        if raw_profile or viewer is not None:
+            profile = Routes._profile(h, raw_profile, viewer=viewer)
             if profile is None:
                 return
             progress = app.progress.all(profile).get(video.id) or {}
@@ -1056,7 +1481,10 @@ class Routes:
 
     @staticmethod
     def subtitle(h, query):
-        video, path = h.app.resolve_video(query)
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        video, path = h.app.resolve_video(query, viewer=viewer)
         if path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -1097,7 +1525,10 @@ class Routes:
     @staticmethod
     def subtitle_list(h, query):
         """The tracks available now, so adding one need not restart the stream."""
-        video, path = h.app.resolve_video(query)
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        video, path = h.app.resolve_video(query, viewer=viewer)
         if path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -1366,6 +1797,25 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
 
     def is_admin(self) -> bool:
         return self.app.sessions.validate(admin_auth.session_token(self.headers)) is not None
+
+    def current_viewer(self) -> dict | None:
+        token = admin_auth.viewer_session_token(self.headers)
+        if not token:
+            return None
+        return self.app.progress.validate_session(
+            admin_accounts.token_hash(token),
+            lifetime=admin_accounts.VIEWER_SESSION_LIFETIME,
+        )
+
+    def require_viewer(self) -> tuple[bool, dict | None]:
+        """Enforce persistent viewer auth when User Mode is enabled."""
+        viewer = self.current_viewer()
+        if not self.app.viewer_auth_required():
+            return True, viewer
+        if viewer is None:
+            self.send_api_error(HTTPStatus.UNAUTHORIZED, "Sign in to continue.")
+            return False, None
+        return True, viewer
 
     def require_admin(self, query, write: bool = False) -> bool:
         """Gate every admin route. Sends the error response when denied."""
