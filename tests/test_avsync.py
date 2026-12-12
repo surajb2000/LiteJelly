@@ -366,6 +366,51 @@ class ForwardSeekTests(unittest.TestCase):
         self.assertLessEqual(held, KEYFRAME_CACHE_LIMIT + 2)
 
 
+class StartTimeAndTimelineTests(unittest.TestCase):
+    """Non-zero container/stream start_time and MSE t=0 bias compensation."""
+
+    def test_probe_payload_records_container_and_stream_start_times(self):
+        from litejelly.ffmpeg import _parse_probe_payload
+
+        payload = {
+            "format": {"duration": "120.5", "start_time": "0.500", "format_name": "matroska,webm"},
+            "streams": [
+                {"codec_type": "video", "codec_name": "hevc", "width": 1920, "height": 1080, "start_time": "0.750"},
+                {"codec_type": "audio", "codec_name": "ac3", "channels": 6, "start_time": "0.500"},
+                {"codec_type": "subtitle", "codec_name": "ass", "start_time": "0.750"},
+            ],
+        }
+        info = _parse_probe_payload(Path("ep.mkv"), payload)
+        self.assertAlmostEqual(info.start_time, 0.500)
+        self.assertAlmostEqual(info.video_start_time, 0.750)
+        self.assertAlmostEqual(info.audio_start_time, 0.500)
+        self.assertAlmostEqual(info.audios[0].start_time, 0.500)
+        self.assertAlmostEqual(info.subtitles[0].start_time, 0.750)
+
+    def test_seek_payload_rebases_against_video_start_time(self):
+        from litejelly.config import Config
+        from litejelly.playback import seek_payload
+
+        tools = _tools()
+        info = MediaInfo(duration=600.0, container="matroska", video_codec="h264",
+                         audio_codec="aac", video_start_time=1.5, probed=True)
+        with mock.patch.object(tools, "probe", return_value=info), \
+             mock.patch.object(tools, "seek_landing", return_value=31.0) as landing_mock:
+            result = seek_payload(tools, Config(), Path("ep.mkv"), {}, 30.0)
+        landing_mock.assert_called_once_with(Path("ep.mkv"), 31.5, forward=False)
+        self.assertAlmostEqual(result["start"], 29.5)
+        self.assertAlmostEqual(result["video_start_time"], 1.5)
+
+    def test_transport_tracks_timeline_bias_and_larger_header_scan(self):
+        root = Path(__file__).resolve().parent.parent / "static"
+        transport = (root / "transport.js").read_text(encoding="utf-8")
+        app = (root / "app.js").read_text(encoding="utf-8")
+        self.assertIn("timelineBias", transport)
+        self.assertIn("effectiveTime", transport)
+        self.assertIn("MSE_HEADER_MAX", transport)
+        self.assertIn("effectiveTime", app)
+
+
 class MseStreamTests(unittest.TestCase):
     """The piped fMP4 must be something MediaSource can append and describe."""
 

@@ -229,5 +229,66 @@ class FailureTests(unittest.TestCase):
         self.assertIn("node.dataset.trackId === track.id", add)
 
 
+class AssAndSyncTests(unittest.TestCase):
+    """Pure-Python ASS parsing, embedded start-time rebasing, and unbounded cue lookup."""
+
+    SAMPLE_ASS = (
+        "[Script Info]\nPlayResX: 1920\nPlayResY: 1080\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, Bold, Italic, Alignment, MarginV\n"
+        "Style: Default,Arial,54,&H00FFFFFF,0,0,2,30\n\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "Dialogue: 0,0:00:05.00,0:00:08.50,Default,,0,0,0,,{\\an8\\i1\\c&H00FF00&}Top Sign\\NLine 2\n"
+        "Dialogue: 1,0:00:05.00,0:00:08.50,Default,,0,0,0,,{\\pos(960,270)}Centered\n"
+        "Dialogue: 0,0:00:06.00,0:00:07.00,Default,,0,0,0,,{\\p1}m 0 0 l 100 0 100 100{\\p0}\n"
+    )
+
+    def test_parse_ass_cues_extracts_alignment_position_styles_and_drops_drawings(self):
+        parsed = subtitles.parse_ass_cues(self.SAMPLE_ASS)
+        self.assertEqual(parsed["playResX"], 1920)
+        self.assertEqual(parsed["playResY"], 1080)
+        self.assertEqual(len(parsed["cues"]), 2)
+        first, second = parsed["cues"]
+        self.assertEqual(first["align"], 8)
+        self.assertTrue(first["spans"][0]["i"])
+        self.assertEqual(first["spans"][0]["color"], "#00ff00")
+        self.assertEqual(first["text"], "Top Sign\nLine 2")
+        self.assertEqual(second["pos"], [50.0, 25.0])
+        self.assertEqual(second["text"], "Centered")
+
+    def test_ass_to_vtt_converts_without_ffmpeg(self):
+        vtt = subtitles.ass_to_vtt(self.SAMPLE_ASS)
+        self.assertTrue(vtt.startswith("WEBVTT"))
+        self.assertIn("00:00:05.000 --> 00:00:08.500", vtt)
+        self.assertIn("Top Sign", vtt)
+        self.assertNotIn("m 0 0 l 100", vtt)
+
+    def test_embedded_subtitles_normalize_against_video_start_time(self):
+        from unittest import mock
+        import subprocess
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video = root / "Clip.mkv"
+            video.write_bytes(b"x" * 2048)
+            tools = mock.Mock(available=True, ffmpeg="ffmpeg", _stop=None)
+            service = subtitles.SubtitleService(tools, root / "cache")
+            raw_vtt = b"WEBVTT\n\n00:00:02.500 --> 00:00:04.500\nSynced line\n"
+            completed = subprocess.CompletedProcess([], 0, stdout=raw_vtt, stderr=b"")
+            with mock.patch("litejelly.subtitles.run_quiet", return_value=completed):
+                out = service.get_vtt(video, "emb:0", video_start_time=1.5)
+            self.assertIn("00:00:01.000 --> 00:00:03.000\nSynced line", out)
+
+    def test_cues_lookup_has_no_8_cue_cap_and_timing_is_per_video(self):
+        subs = read("subtitles.js")
+        app = read("app.js")
+        self.assertNotIn("index - 8", subs)
+        self.assertIn("maxEnd", subs)
+        self.assertIn("requestVideoFrameCallback", subs)
+        self.assertIn("litejelly_timing_by_id", app)
+        self.assertNotIn("localStorage.getItem('litejelly_subtitle_offset')", app)
+
+
 if __name__ == "__main__":
     unittest.main()

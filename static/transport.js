@@ -7,6 +7,7 @@
   const MSE_BEHIND_KEEP = 30;    // seconds kept behind the playhead for back-seeks
   const MSE_POLL_MS = 500;
   const MSE_QUEUE_MAX = 8;
+  const MSE_HEADER_MAX = 2 * 1024 * 1024;
 
   // A stream that ends right after the last reconnect is failing, not idling.
   const RECONNECT_QUICK_MS = 5000;
@@ -247,7 +248,8 @@
       reconnects: 0, lastReconnectAt: 0,
       stallChecks: 0, lastStallCheckAt: 0,
       lastFallback: '', sampleAt: 0, sampleBytes: 0,
-      appliedOffset: null, videoStartPts: null, audioStartPts: null, avDeltaMs: null
+      appliedOffset: null, timelineBias: 0,
+      videoStartPts: null, audioStartPts: null, avDeltaMs: null
     };
 
     function resetMetrics() {
@@ -262,6 +264,7 @@
       metrics.sampleAt = 0;
       metrics.sampleBytes = 0;
       metrics.appliedOffset = null;
+      metrics.timelineBias = 0;
       metrics.videoStartPts = null;
       metrics.audioStartPts = null;
       metrics.avDeltaMs = null;
@@ -481,7 +484,8 @@
       const headBytes = headChunks.length === 1 ? headChunks[0] : concatBytes(headChunks);
       const parsed = parseMp4Offsets(headBytes);
       const videoStart = parsed.videoStart !== null ? parsed.videoStart : 0;
-      const anchor = Math.max(0, point.landing - videoStart);
+      const rawAnchor = point.landing - videoStart;
+      const anchor = Math.max(0, rawAnchor);
 
       await idle(buffer, operation);
       if (serial !== mse.serial || !active()) return false;
@@ -493,6 +497,7 @@
         return false;
       }
       metrics.appliedOffset = anchor;
+      metrics.timelineBias = anchor - rawAnchor;
       metrics.videoStartPts = parsed.videoStart;
       metrics.audioStartPts = parsed.audioStart;
       metrics.avDeltaMs = (parsed.videoStart !== null && parsed.audioStart !== null)
@@ -593,7 +598,7 @@
           headLen += chunkBytes;
           const probeBytes = headChunks.length === 1 ? headChunks[0] : concatBytes(headChunks);
           const parsed = parseMp4Offsets(probeBytes);
-          if (parsed.complete || headLen >= 262144) {
+          if (parsed.complete || headLen >= MSE_HEADER_MAX) {
             headerDone = true;
             const ok = await stampAndFlushHeader(buffer, operation, serial, point, target, [probeBytes]);
             headChunks = [];
@@ -657,7 +662,7 @@
       metrics.lastStallCheckAt = Date.now();
       const target = deps.displayTime();
       const operation = session.next('source');
-      resolveVerifiedLanding(plan, target, false, operation).then(point => {
+      resolveVerifiedLanding(plan, target, false, operation, mse.serial).then(point => {
         if (!session.current(operation) || !active() || video.paused) return;
         if (!point) {
           watchStall();
@@ -685,6 +690,7 @@
       if (!session.current(operation) || state.playback !== plan) return;
       state.offset = point.landing;
       metrics.appliedOffset = point.landing;
+      metrics.timelineBias = 0;
       metrics.videoStartPts = null;
       metrics.audioStartPts = null;
       metrics.avDeltaMs = null;
@@ -738,6 +744,7 @@
       if (plan.native_seek) {
         state.offset = 0;
         metrics.appliedOffset = 0;
+        metrics.timelineBias = 0;
         metrics.videoStartPts = null;
         metrics.audioStartPts = null;
         metrics.avDeltaMs = null;
@@ -802,10 +809,23 @@
         lastDataAgeMs: mse.lastData ? Math.max(0, Date.now() - mse.lastData) : null,
         lastFallback: metrics.lastFallback,
         appliedOffset: metrics.appliedOffset,
+        timelineBias: metrics.timelineBias,
         videoStartPts: metrics.videoStartPts,
         audioStartPts: metrics.audioStartPts,
         avDeltaMs: metrics.avDeltaMs
       };
+    }
+
+    function effectiveTime(rawTime) {
+      const plan = state.playback;
+      if (!plan) return 0;
+      if (state.restartAt !== null) return state.restartAt;
+      const current = (typeof rawTime === 'number' && isFinite(rawTime))
+        ? rawTime
+        : (video.currentTime || 0);
+      if (plan.native_seek) return Math.max(0, current);
+      if (state.transport === 'mse') return Math.max(0, current - metrics.timelineBias);
+      return Math.max(0, state.offset + current);
     }
 
     return {
@@ -817,6 +837,7 @@
       watchStall: watchStall,
       teardown: teardown,
       load: load,
+      effectiveTime: effectiveTime,
       handleEarlyEnd: handleEarlyEnd,
       handleError: handleError,
       getDiagnostics: getDiagnostics

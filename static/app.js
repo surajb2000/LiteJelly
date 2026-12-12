@@ -691,12 +691,20 @@
   // --- Playback --------------------------------------------------------
   function displayTime() {
     if (!state.playback) return 0;
-    // Restarting tears the element down and rebuilds state.offset, so for a
-    // moment both read 0 (measured at 130ms here, longer on a slow box).
-    // Reporting 0 made a second press restart the film from the beginning.
+    if (transport && typeof transport.effectiveTime === 'function') {
+      return transport.effectiveTime();
+    }
     if (state.restartAt !== null) return state.restartAt;
     const current = el.video.currentTime || 0;
     return state.playback.native_seek ? current : state.offset + current;
+  }
+
+  function frameTime(mediaTime) {
+    if (!state.playback) return 0;
+    if (transport && typeof transport.effectiveTime === 'function') {
+      return transport.effectiveTime(mediaTime);
+    }
+    return displayTime();
   }
 
   /* Rebuilds the plan with one setting changed and resumes where we were.
@@ -762,6 +770,7 @@
 
     if (state.playback) saveProgress(true);
     playerSession.begin(videoId);
+    loadVideoTiming(videoId);
     state.burnSubtitle = '';
     state.autoplayBlocked = false;
     const operation = playerSession.next('plan');
@@ -1608,16 +1617,55 @@
     setTiming(kind, value);
   }
 
+  const TIMING_STORAGE_KEY = 'litejelly_timing_by_id';
+  const TIMING_STORAGE_LIMIT = 100;
+
+  function readTimingMap() {
+    try {
+      const raw = localStorage.getItem(TIMING_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function loadVideoTiming(videoId) {
+    const entry = videoId ? readTimingMap()[videoId] : null;
+    const sub = entry && typeof entry.sub === 'number' && isFinite(entry.sub) ? entry.sub : 0;
+    const audio = entry && typeof entry.audio === 'number' && isFinite(entry.audio) ? entry.audio : 0;
+    state.subtitleOffset = sub;
+    state.audioOffset = audio;
+    state.appliedAudioOffset = audio;
+    updateSyncLabel();
+  }
+
+  function saveVideoTiming(videoId) {
+    if (!videoId) return;
+    const map = readTimingMap();
+    if (!state.subtitleOffset && !state.audioOffset) {
+      delete map[videoId];
+    } else {
+      const keys = Object.keys(map);
+      if (keys.length >= TIMING_STORAGE_LIMIT && !map[videoId]) {
+        delete map[keys[0]];
+      }
+      map[videoId] = { sub: state.subtitleOffset, audio: state.audioOffset };
+    }
+    store(TIMING_STORAGE_KEY, JSON.stringify(map));
+  }
+
   function setTiming(kind, value) {
+    const videoId = (state.playback && state.playback.id) || playerSession.videoId;
     if (kind === 'audio') {
       state.audioOffset = value;
-      store('litejelly_audio_offset', String(value));
+      saveVideoTiming(videoId);
       clearTimeout(state.audioApplyTimer);
       state.audioApplyTimer = setTimeout(applyAudioOffset, AUDIO_APPLY_DELAY);
     } else {
       state.subtitleOffset = value;
-      store('litejelly_subtitle_offset', String(value));
-      // Nothing to refetch: the next poll picks the new cue up.
+      saveVideoTiming(videoId);
+      // Nothing to refetch: the next frame picks the new cue up.
       state.lastCueKey = null;
       renderSubtitleFrame();
     }
@@ -2119,6 +2167,18 @@
       case 'p': playSibling('prev_id'); break;
       case 's': skipCurrentSegment(); break;
       case 'i': if (playerStats) playerStats.toggle(); break;
+      case '[':
+        setTiming('subtitle', Math.max(-TIMING_LIMIT, state.subtitleOffset - 100));
+        showToast('Subtitles ' + formatDelay(state.subtitleOffset), 1400);
+        break;
+      case ']':
+        setTiming('subtitle', Math.min(TIMING_LIMIT, state.subtitleOffset + 100));
+        showToast('Subtitles ' + formatDelay(state.subtitleOffset), 1400);
+        break;
+      case '\\':
+        setTiming('subtitle', 0);
+        showToast('Subtitles 0 ms', 1400);
+        break;
       case '+':
       case '=': nudgeVolume(VOLUME_STEP); break;
       case '-': nudgeVolume(-VOLUME_STEP); break;
@@ -2204,6 +2264,7 @@
     el.player = $('#player');
     el.video = $('#video-player');
     el.subtitleLayer = $('#subtitle-layer');
+    el.subtitleStage = $('#subtitle-stage');
     el.buffering = $('#buffering');
     el.osd = $('#osd');
     el.osdTitle = $('#osd-title');
@@ -2944,6 +3005,7 @@
       api: API,
       $$: $$,
       displayTime: displayTime,
+      frameTime: frameTime,
       postJSON: postJSON,
       restartStream: restartStream,
       closeSubtitleMenu: closeSubtitleMenu,
@@ -3024,13 +3086,11 @@
       if (!isNaN(saved)) storedVolume = saved;
       const savedQuality = localStorage.getItem('litejelly_quality');
       if (savedQuality) state.quality = savedQuality;
-      const savedOffset = parseInt(localStorage.getItem('litejelly_audio_offset'), 10);
-      if (!isNaN(savedOffset)) state.audioOffset = savedOffset;
-      state.appliedAudioOffset = state.audioOffset;
-      const savedSubs = parseInt(localStorage.getItem('litejelly_subtitle_offset'), 10);
-      if (!isNaN(savedSubs)) state.subtitleOffset = savedSubs;
       const savedLevel = localStorage.getItem('litejelly_audio_level');
       if (savedLevel) state.audioLevel = savedLevel;
+      // Retire legacy global sync offsets so one file's drift cannot poison others.
+      localStorage.removeItem('litejelly_audio_offset');
+      localStorage.removeItem('litejelly_subtitle_offset');
     } catch (err) { /* storage unavailable */ }
     applyVolume(storedVolume);
     updateQualityLabel();

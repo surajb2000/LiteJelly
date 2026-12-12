@@ -9,6 +9,7 @@ Bitmap subtitles (PGS/VobSub) cannot be converted and are flagged for burn-in.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -23,14 +24,14 @@ from .paths import is_within
 log = logging.getLogger("litejelly.subtitles")
 
 SUBTITLE_EXTENSIONS = {".srt", ".vtt", ".ass", ".ssa", ".sub", ".sbv", ".smi"}
-# Converted by ffmpeg rather than in-process.
-FFMPEG_ONLY_EXTENSIONS = {".ass", ".ssa", ".sub", ".sbv", ".smi"}
+# Formats converted solely by ffmpeg when served as WebVTT.
+FFMPEG_ONLY_EXTENSIONS = {".sub", ".sbv", ".smi"}
 SUBTITLE_DIR_NAMES = {"subs", "subtitles", "sub"}
 # Converted tracks kept on disk before the oldest are dropped.
 CACHE_LIMIT = 2000
 # Bumped when a past version could have written a bad conversion, so those are
-# never read back. v2 retires the ones written with \r\n doubled into \r\r\n.
-CACHE_VERSION = 2
+# never read back. v3 normalizes embedded tracks against video_start_time.
+CACHE_VERSION = 3
 
 LANGUAGE_NAMES = {
     "en": "English", "eng": "English", "english": "English",
@@ -381,6 +382,16 @@ def shift_vtt(text: str, offset: float) -> str:
     """
     if offset <= 0:
         return text
+    return shift_vtt_signed(text, -offset)
+
+
+def shift_vtt_signed(text: str, delta: float) -> str:
+    """Shift all WebVTT cue timings by ``delta`` seconds (positive or negative).
+
+    Cues that end at or before ``0`` are dropped.
+    """
+    if abs(delta) < 1e-4:
+        return text
 
     blocks_out: list[str] = []
     for block in re.split(r"\n\s*\n", text.strip("\n")):
@@ -396,8 +407,8 @@ def shift_vtt(text: str, offset: float) -> str:
             blocks_out.append(block)
             continue
 
-        start = _cue_seconds(matches[0]) - offset
-        end = _cue_seconds(matches[1]) - offset
+        start = _cue_seconds(matches[0]) + delta
+        end = _cue_seconds(matches[1]) + delta
         if end <= 0:
             continue
 
@@ -408,19 +419,258 @@ def shift_vtt(text: str, offset: float) -> str:
     return "\n\n".join(blocks_out) + "\n"
 
 
+_ASS_TIME = re.compile(r"(\d+):(\d{2}):(\d{2})[.](\d{1,3})")
+_ASS_TAG_BLOCK = re.compile(r"\{([^}]*)\}")
+_ASS_POS = re.compile(r"\\pos\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)")
+_ASS_AN = re.compile(r"\\an([1-9])\b")
+_ASS_A = re.compile(r"\\a(\d{1,2})\b")
+_ASS_COLOR = re.compile(r"\\(?:1?c)(?:&H([0-9a-fA-F]{1,8})&?)")
+_ASS_LEGACY_ALIGN = {
+    1: 1, 2: 2, 3: 3, 5: 7, 6: 8, 7: 9, 9: 4, 10: 5, 11: 6,
+}
+
+
+def _ass_seconds(token: str) -> float | None:
+    match = _ASS_TIME.match((token or "").strip())
+    if not match:
+        return None
+    frac = match.group(4)
+    millis = int(frac.ljust(3, "0")[:3])
+    return (
+        int(match.group(1)) * 3600
+        + int(match.group(2)) * 60
+        + int(match.group(3))
+        + millis / 1000.0
+    )
+
+
+def _ass_color_to_css(raw: str) -> str:
+    """Convert ASS &HAABBGGRR / &HBBGGRR hex to #RRGGBB."""
+    cleaned = re.sub(r"[^0-9a-fA-F]", "", raw or "")
+    if not cleaned:
+        return ""
+    cleaned = cleaned.zfill(6)
+    if len(cleaned) >= 8:
+        cleaned = cleaned[-6:]
+    bb, gg, rr = cleaned[0:2], cleaned[2:4], cleaned[4:6]
+    return f"#{rr}{gg}{bb}".lower()
+
+
+def _parse_ass_spans(raw_text: str, style: dict) -> tuple[list[dict], int, list[float] | None, bool]:
+    """Parse inline ASS override tags into styled spans, alignment, position and drawing flag."""
+    align = style.get("alignment", 2)
+    pos = None
+    drawing = False
+    state = {
+        "i": bool(style.get("italic", False)),
+        "b": bool(style.get("bold", False)),
+        "u": bool(style.get("underline", False)),
+        "s": bool(style.get("strike", False)),
+        "color": style.get("color", ""),
+    }
+    spans: list[dict] = []
+
+    def push_text(chunk: str) -> None:
+        if not chunk or drawing:
+            return
+        clean = chunk.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", "\u00a0")
+        if not clean:
+            return
+        spans.append({
+            "text": clean,
+            "i": state["i"],
+            "b": state["b"],
+            "u": state["u"],
+            "s": state["s"],
+            "color": state["color"],
+        })
+
+    cursor = 0
+    for match in _ASS_TAG_BLOCK.finditer(raw_text):
+        push_text(raw_text[cursor:match.start()])
+        cursor = match.end()
+        tags = match.group(1)
+
+        if "\\p0" in tags:
+            drawing = False
+        elif re.search(r"\\p[1-9]", tags):
+            drawing = True
+
+        pos_m = _ASS_POS.search(tags)
+        if pos_m:
+            pos = [float(pos_m.group(1)), float(pos_m.group(2))]
+
+        an_m = _ASS_AN.search(tags)
+        if an_m:
+            align = int(an_m.group(1))
+        else:
+            a_m = _ASS_A.search(tags)
+            if a_m:
+                align = _ASS_LEGACY_ALIGN.get(int(a_m.group(1)), align)
+
+        if "\\r" in tags:
+            state["i"] = bool(style.get("italic", False))
+            state["b"] = bool(style.get("bold", False))
+            state["u"] = bool(style.get("underline", False))
+            state["s"] = bool(style.get("strike", False))
+            state["color"] = style.get("color", "")
+
+        if "\\i1" in tags:
+            state["i"] = True
+        elif "\\i0" in tags:
+            state["i"] = False
+        if "\\b1" in tags:
+            state["b"] = True
+        elif "\\b0" in tags:
+            state["b"] = False
+        if "\\u1" in tags:
+            state["u"] = True
+        elif "\\u0" in tags:
+            state["u"] = False
+        if "\\s1" in tags:
+            state["s"] = True
+        elif "\\s0" in tags:
+            state["s"] = False
+
+        color_m = _ASS_COLOR.search(tags)
+        if color_m:
+            parsed_color = _ass_color_to_css(color_m.group(1))
+            if parsed_color:
+                state["color"] = parsed_color
+
+    push_text(raw_text[cursor:])
+    return spans, align, pos, drawing
+
+
+def parse_ass_cues(text: str, shift_seconds: float = 0.0) -> dict:
+    """Parse SSA/ASS text into normalized JSON cue data without external tools."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")
+    section = ""
+    play_res_x = 384
+    play_res_y = 288
+    style_fields: list[str] = []
+    event_fields: list[str] = []
+    styles: dict[str, dict] = {}
+    cues: list[dict] = []
+
+    for raw_line in text.split("\n"):
+        line = raw_line.strip()
+        if not line or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip().lower()
+            continue
+
+        if section == "script info":
+            key, _, val = line.partition(":")
+            k = key.strip().lower()
+            v = val.strip()
+            if k == "playresx" and v.isdigit() and int(v) > 0:
+                play_res_x = int(v)
+            elif k == "playresy" and v.isdigit() and int(v) > 0:
+                play_res_y = int(v)
+        elif section in ("v4+ styles", "v4 styles"):
+            if line.lower().startswith("format:"):
+                style_fields = [f.strip().lower() for f in line.split(":", 1)[1].split(",")]
+            elif line.lower().startswith("style:") and style_fields:
+                vals = [v.strip() for v in line.split(":", 1)[1].split(",", len(style_fields) - 1)]
+                row = dict(zip(style_fields, vals))
+                name = row.get("name", "Default")
+                align_val = 2
+                try:
+                    raw_align = int(row.get("alignment", "2"))
+                    align_val = _ASS_LEGACY_ALIGN.get(raw_align, raw_align) if section == "v4 styles" else raw_align
+                except ValueError:
+                    align_val = 2
+                if not 1 <= align_val <= 9:
+                    align_val = 2
+                styles[name] = {
+                    "color": _ass_color_to_css(row.get("primarycolour", "")),
+                    "bold": row.get("bold", "0") not in ("0", "", "false"),
+                    "italic": row.get("italic", "0") not in ("0", "", "false"),
+                    "underline": row.get("underline", "0") not in ("0", "", "false"),
+                    "strike": row.get("strikeout", "0") not in ("0", "", "false"),
+                    "alignment": align_val,
+                }
+        elif section == "events":
+            if line.lower().startswith("format:"):
+                event_fields = [f.strip().lower() for f in line.split(":", 1)[1].split(",")]
+            elif line.lower().startswith("dialogue:") and event_fields:
+                vals = line.split(":", 1)[1].lstrip().split(",", len(event_fields) - 1)
+                row = dict(zip(event_fields, vals))
+                start = _ass_seconds(row.get("start", ""))
+                end = _ass_seconds(row.get("end", ""))
+                if start is None or end is None:
+                    continue
+                start += shift_seconds
+                end += shift_seconds
+                if end <= 0 or end <= start:
+                    continue
+                start = max(0.0, start)
+                style = styles.get(row.get("style", "").strip(), {})
+                raw_text = row.get("text", "")
+                spans, align, pos, drawing = _parse_ass_spans(raw_text, style)
+                if drawing or not spans:
+                    continue
+                pos_pct = None
+                if pos is not None:
+                    pos_pct = [
+                        round(max(0.0, min(100.0, (pos[0] / play_res_x) * 100.0)), 2),
+                        round(max(0.0, min(100.0, (pos[1] / play_res_y) * 100.0)), 2),
+                    ]
+                try:
+                    layer = int(row.get("layer", "0") or 0)
+                except ValueError:
+                    layer = 0
+                cues.append({
+                    "start": round(start, 3),
+                    "end": round(end, 3),
+                    "layer": layer,
+                    "align": align,
+                    "pos": pos_pct,
+                    "spans": spans,
+                    "text": "".join(s["text"] for s in spans),
+                })
+
+    cues.sort(key=lambda item: (item["start"], item["layer"], item["end"]))
+    return {
+        "format": "ass-cues",
+        "playResX": play_res_x,
+        "playResY": play_res_y,
+        "cues": cues,
+    }
+
+
+def ass_to_vtt(text: str, shift_seconds: float = 0.0) -> str:
+    """Convert SSA/ASS text to WebVTT in pure Python as a fallback."""
+    parsed = parse_ass_cues(text, shift_seconds=shift_seconds)
+    lines_out: list[str] = ["WEBVTT", ""]
+    for cue in parsed["cues"]:
+        body = cue["text"].strip()
+        if not body:
+            continue
+        lines_out.append(f"{_format_cue_time(cue['start'])} --> {_format_cue_time(cue['end'])}")
+        lines_out.append(body)
+        lines_out.append("")
+    return "\n".join(lines_out)
+
+
 class SubtitleService:
-    """Resolves track ids to WebVTT payloads, with an on-disk conversion cache."""
+    """Resolves track ids to WebVTT or structured ASS cue payloads, with an on-disk cache."""
 
     def __init__(self, tools, cache_dir: Path):
         self.tools = tools
         self.cache_dir = cache_dir / "subtitles"
 
-    def _cache_path(self, video_path: Path, track_id: str) -> Path | None:
+    def _cache_path(self, video_path: Path, track_id: str, ext: str = ".vtt",
+                    video_start_time: float = 0.0) -> Path | None:
         try:
             stat = video_path.stat()
         except OSError:
             return None
         key = f"v{CACHE_VERSION}|{video_path}|{stat.st_mtime_ns}|{track_id}"
+        if track_id.startswith("emb:") and abs(video_start_time) > 0.005:
+            key += f"|vst={video_start_time:.3f}"
         # "ext:0" only means "the first sidecar", and which file that is
         # changes the moment one is added or replaced. The video's own mtime
         # does not move when that happens, so the sidecar has to be named in
@@ -428,7 +678,7 @@ class SubtitleService:
         if track_id.startswith("ext:"):
             key += f"|{self._sidecar_fingerprint(video_path, track_id)}"
         digest = hashlib.sha1(key.encode("utf-8")).hexdigest()
-        return self.cache_dir / f"{digest}.vtt"
+        return self.cache_dir / f"{digest}{ext}"
 
     @staticmethod
     def _sidecar_fingerprint(video_path: Path, track_id: str) -> str:
@@ -446,21 +696,79 @@ class SubtitleService:
         except OSError:
             return sub_path.name
 
-    def get_vtt(self, video_path: Path, track_id: str, offset: float = 0.0) -> str | None:
-        base = self._get_base_vtt(video_path, track_id)
+    def get_vtt(self, video_path: Path, track_id: str, offset: float = 0.0,
+                video_start_time: float = 0.0) -> str | None:
+        base = self._get_base_vtt(video_path, track_id, video_start_time=video_start_time)
         if base is None:
             return None
         return shift_vtt(base, offset)
 
-    def _get_base_vtt(self, video_path: Path, track_id: str) -> str | None:
-        cache_path = self._cache_path(video_path, track_id)
+    def get_ass_json(self, video_path: Path, track_id: str,
+                     video_start_time: float = 0.0) -> str | None:
+        """Return serialized structured cue JSON for ASS/SSA tracks, or None."""
+        cache_path = self._cache_path(video_path, track_id, ext=".json",
+                                      video_start_time=video_start_time)
         if cache_path and cache_path.is_file():
             try:
                 return cache_path.read_text(encoding="utf-8")
             except OSError:
                 pass
 
-        vtt = self._build_vtt(video_path, track_id)
+        raw_ass = self._load_raw_ass(video_path, track_id)
+        if raw_ass is None:
+            return None
+        shift = -video_start_time if (track_id.startswith("emb:") and abs(video_start_time) > 0.005) else 0.0
+        payload = json.dumps(parse_ass_cues(raw_ass, shift_seconds=shift), ensure_ascii=False)
+        if cache_path:
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text(payload, encoding="utf-8", newline="")
+                self._prune_cache()
+            except OSError as exc:
+                log.debug("Could not cache subtitle JSON: %s", exc)
+        return payload
+
+    def _load_raw_ass(self, video_path: Path, track_id: str) -> str | None:
+        kind, _, raw_index = track_id.partition(":")
+        if not raw_index.isdigit():
+            return None
+        index = int(raw_index)
+        if kind == "ext":
+            candidates = _sidecar_candidates(video_path)
+            if index >= len(candidates):
+                return None
+            sub_path = candidates[index]
+            if sub_path.suffix.lower() not in (".ass", ".ssa"):
+                return None
+            try:
+                return _decode_text(sub_path.read_bytes())
+            except OSError:
+                return None
+        if kind == "emb":
+            if not self.tools or not self.tools.available:
+                return None
+            cmd = [self.tools.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+                   "-i", str(video_path), "-map", f"0:s:{index}", "-f", "ass", "pipe:1"]
+            try:
+                result = run_quiet(cmd, timeout=60, cancel_event=getattr(self.tools, "_stop", None))
+            except (subprocess.SubprocessError, OSError):
+                return None
+            if result.returncode != 0 or not result.stdout:
+                return None
+            return _decode_text(result.stdout)
+        return None
+
+    def _get_base_vtt(self, video_path: Path, track_id: str,
+                      video_start_time: float = 0.0) -> str | None:
+        cache_path = self._cache_path(video_path, track_id, ext=".vtt",
+                                      video_start_time=video_start_time)
+        if cache_path and cache_path.is_file():
+            try:
+                return cache_path.read_text(encoding="utf-8")
+            except OSError:
+                pass
+
+        vtt = self._build_vtt(video_path, track_id, video_start_time=video_start_time)
         if vtt and cache_path:
             try:
                 cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -480,7 +788,8 @@ class SubtitleService:
         conversions behind for ever.
         """
         try:
-            files = list(self.cache_dir.glob("*.vtt"))
+            files = [p for p in self.cache_dir.iterdir()
+                     if p.suffix.lower() in (".vtt", ".json")]
         except OSError:
             return
         if len(files) <= CACHE_LIMIT:
@@ -495,7 +804,8 @@ class SubtitleService:
             except OSError:
                 pass
 
-    def _build_vtt(self, video_path: Path, track_id: str) -> str | None:
+    def _build_vtt(self, video_path: Path, track_id: str,
+                   video_start_time: float = 0.0) -> str | None:
         kind, _, raw_index = track_id.partition(":")
         if not raw_index.isdigit():
             return None
@@ -507,7 +817,7 @@ class SubtitleService:
                 return None
             return self._convert_file(candidates[index])
         if kind == "emb":
-            return self._extract_embedded(video_path, index)
+            return self._extract_embedded(video_path, index, video_start_time=video_start_time)
         return None
 
     def _convert_file(self, sub_path: Path) -> str | None:
@@ -519,14 +829,20 @@ class SubtitleService:
         except OSError as exc:
             log.warning("Could not read %s: %s", sub_path.name, exc)
             return None
+        if suffix in (".ass", ".ssa"):
+            return ass_to_vtt(text)
         if suffix == ".vtt":
             return _ensure_vtt_header(text)
         return srt_to_vtt(text)
 
-    def _extract_embedded(self, video_path: Path, index: int) -> str | None:
-        if not self.tools.available:
+    def _extract_embedded(self, video_path: Path, index: int,
+                          video_start_time: float = 0.0) -> str | None:
+        if not self.tools or not self.tools.available:
             return None
-        return self._ffmpeg_to_vtt(["-i", str(video_path), "-map", f"0:s:{index}"])
+        vtt = self._ffmpeg_to_vtt(["-i", str(video_path), "-map", f"0:s:{index}"])
+        if vtt and abs(video_start_time) > 0.005:
+            return shift_vtt_signed(vtt, -video_start_time)
+        return vtt
 
     def _ffmpeg_to_vtt(self, middle: list[str]) -> str | None:
         if not self.tools.available:

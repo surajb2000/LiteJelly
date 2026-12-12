@@ -470,6 +470,9 @@
       if (net.appliedOffset !== null && state.transport === 'mse') {
         syncParts.push('MSE offset ' + formatTime(net.appliedOffset));
       }
+      if (net.timelineBias) {
+        syncParts.push('bias ' + formatOffsetMs(-Math.round(net.timelineBias * 1000)));
+      }
       if (subInfo.clockSec !== null && !state.burnSubtitle) {
         syncParts.push('sub offset ' + formatOffsetMs(state.subtitleOffset));
       }

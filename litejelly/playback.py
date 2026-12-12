@@ -130,6 +130,9 @@ def build_payload(tools: FFmpegTools, config: Config, video: Video, path: Path,
         "audio_action": plan.audio_action,
         "audio_delay_ms": round(_audio_delay_ms(info, plan, query), 1),
         "reorder_delay_ms": round(info.reorder_delay * 1000.0, 1),
+        "start_time": round(info.start_time, 4),
+        "video_start_time": round(info.video_start_time, 4),
+        "audio_start_time": round(chosen.start_time if chosen else info.audio_start_time, 4),
         "target_video_codec": config.transcode.video_codec,
         "target_audio_codec": config.transcode.audio_codec,
         "quality": quality.id,
@@ -149,16 +152,21 @@ def build_payload(tools: FFmpegTools, config: Config, video: Video, path: Path,
 def seek_payload(tools: FFmpegTools, config: Config, path: Path, query: dict,
                  target: float) -> dict:
     """Find a restart point for an already-validated target in media seconds."""
-    _info, _quality, _audio_index_value, _audio_mode_value, plan = _selection(tools, config, path, query)
+    info, _quality, _audio_index_value, _audio_mode_value, plan = _selection(tools, config, path, query)
     forward = query.get("dir", [""])[0] == "forward"
     start = target
     if plan.video_action == "copy" and target > 0:
-        start = tools.seek_landing(path, target, forward=forward)
+        # ffprobe reports container PTS; subtract video_start_time so landing
+        # stays aligned with the 0-based media timeline and subtitle cues.
+        container_target = target + max(0.0, info.video_start_time)
+        landed = tools.seek_landing(path, container_target, forward=forward)
+        start = max(0.0, landed - max(0.0, info.video_start_time))
     return {
         "requested": target,
         "start": start,
         "exact": plan.video_action != "copy",
         "direction": "forward" if forward else "backward",
+        "video_start_time": round(info.video_start_time, 4),
     }
 
 

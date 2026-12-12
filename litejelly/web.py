@@ -897,7 +897,26 @@ class Routes:
         if offset is None:
             return
 
-        vtt = h.app.subtitles.get_vtt(path, track_id, offset)
+        fmt = (query.get("format", ["vtt"])[0] or "vtt").strip().lower()
+        video_start_time = 0.0
+        if track_id.startswith("emb:") and h.app.tools.can_probe:
+            video_start_time = h.app.tools.probe(path).video_start_time
+
+        if fmt == "json":
+            payload = h.app.subtitles.get_ass_json(
+                path, track_id, video_start_time=video_start_time)
+            if payload is None:
+                h.send_api_error(HTTPStatus.NOT_FOUND, "Structured subtitle unavailable")
+                return
+            h.send_bytes(
+                payload.encode("utf-8"),
+                content_type="application/json; charset=utf-8",
+                cache_control="no-cache",
+            )
+            return
+
+        vtt = h.app.subtitles.get_vtt(
+            path, track_id, offset, video_start_time=video_start_time)
         if vtt is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Subtitle track unavailable")
             return

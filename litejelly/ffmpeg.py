@@ -592,14 +592,22 @@ class FFmpegTools:
         return args
 
 
+def _safe_float(value, default: float = 0.0) -> float:
+    """Return a finite float or ``default``."""
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    return num if math.isfinite(num) else default
+
+
 def _parse_probe_payload(path: Path, payload: dict) -> MediaInfo:
     """Convert raw ffprobe JSON into a MediaInfo DTO."""
     info = MediaInfo(probed=True)
     fmt = payload.get("format") or {}
-    try:
-        info.duration = float(fmt.get("duration") or 0.0)
-    except (TypeError, ValueError):
-        info.duration = 0.0
+    info.duration = max(0.0, _safe_float(fmt.get("duration"), 0.0))
+    info.start_time = _safe_float(fmt.get("start_time"), 0.0)
+    info.video_start_time = info.start_time
 
     names = str(fmt.get("format_name") or "").split(",")
     info.container = path.suffix.lstrip(".").lower() or (names[0] if names else "")
@@ -620,6 +628,7 @@ def _parse_probe_payload(path: Path, payload: dict) -> MediaInfo:
                 title=str(tags.get("title") or ""),
                 channels=int(stream.get("channels") or 0),
                 default=bool(disp.get("default")),
+                start_time=_safe_float(stream.get("start_time"), info.start_time),
             ))
         elif kind == "subtitle":
             tags = stream.get("tags") or {}
@@ -631,12 +640,16 @@ def _parse_probe_payload(path: Path, payload: dict) -> MediaInfo:
                 title=str(tags.get("title") or ""),
                 forced=bool(disp.get("forced")),
                 default=bool(disp.get("default")),
+                start_time=_safe_float(stream.get("start_time"), info.start_time),
             ))
 
     chosen = info.audio()
     if chosen is not None:
         info.audio_codec = chosen.codec
         info.audio_profile = chosen.profile
+        info.audio_start_time = chosen.start_time
+    else:
+        info.audio_start_time = info.start_time
     return info
 
 
@@ -647,6 +660,7 @@ def _apply_video_stream(info: MediaInfo, stream: dict, codec: str) -> None:
     info.width = int(stream.get("width") or 0)
     info.height = int(stream.get("height") or 0)
     info.has_b_frames = int(stream.get("has_b_frames") or 0)
+    info.video_start_time = _safe_float(stream.get("start_time"), info.start_time)
     info.profile = str(stream.get("profile") or "")
     try:
         info.level = int(stream.get("level") or 0)

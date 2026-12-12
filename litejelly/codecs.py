@@ -196,6 +196,7 @@ class AudioStream:
     title: str = ""
     channels: int = 0
     default: bool = False
+    start_time: float = 0.0
 
 
 @dataclass
@@ -206,6 +207,7 @@ class SubtitleStream:
     title: str = ""
     forced: bool = False
     default: bool = False
+    start_time: float = 0.0
 
     @property
     def is_text(self) -> bool:
@@ -219,6 +221,9 @@ class SubtitleStream:
 @dataclass
 class MediaInfo:
     duration: float = 0.0
+    start_time: float = 0.0
+    video_start_time: float = 0.0
+    audio_start_time: float = 0.0
     container: str = ""
     video_codec: str = ""
     audio_codec: str = ""
