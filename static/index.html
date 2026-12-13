@@ -14,613 +14,330 @@
   <div class="ambient-glow" aria-hidden="true"></div>
 
   <!-- Top Glass Bar -->
-  <header id="topbar">
-    <div class="topbar-left">
-      <button type="button" id="brand-home" class="brand" aria-label="LiteJelly Home">
-        <span class="logo-icon" aria-hidden="true">▶</span>
-        <span id="server-name" class="logo-text">LiteJelly</span>
-      </button>
-      <nav id="main-nav" class="main-nav" aria-label="Library sections">
-        <button type="button" class="nav-link active" data-category="all" aria-current="page">Home</button>
-        <button type="button" class="nav-link" data-category="shows">Shows</button>
-        <button type="button" class="nav-link" data-category="anime">Anime</button>
-        <button type="button" class="nav-link" data-category="movies">Films</button>
-        <button type="button" class="nav-link hidden" data-category="unrecognized">Unrecognized</button>
-      </nav>
-    </div>
-    <div class="topbar-right">
-      <div id="search-box" class="search-box">
-        <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="search" id="search-input" placeholder="Search" autocomplete="off" spellcheck="false" aria-label="Search videos">
-        <span id="search-badge" class="search-badge hidden" aria-hidden="true"></span>
-      </div>
-      <button id="viewer-btn" type="button" class="viewer-btn hidden" title="Switch profile" aria-label="Switch profile" aria-haspopup="dialog"></button>
-      <button id="account-btn" type="button" class="viewer-btn account-chip hidden" title="Account &amp; TV Link" aria-label="Account" aria-haspopup="dialog"></button>
-      <button id="theme-btn" type="button" class="icon-btn" title="Theme &amp; colors" aria-label="Theme and colors" aria-haspopup="dialog">
-        <svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
-      </button>
-      <button id="rescan-btn" class="icon-btn" title="Rescan library" aria-label="Rescan library">
-        <svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-      </button>
-      <a id="settings-link" class="icon-btn" href="/admin" title="Settings" aria-label="Settings">
-        <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-      </a>
-      <button id="fullscreen-btn" class="icon-btn" title="Toggle fullscreen" aria-label="Toggle fullscreen">
-        <svg class="fs-icon-enter" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-        <svg class="fs-icon-exit hidden" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>
-      </button>
-      <span id="media-count" class="sr-only">0 videos</span>
-    </div>
-  </header>
+<header id="topbar">
+<div class="topbar-left">
+<button type="button" id="brand-home" class="brand" aria-label="LiteJelly Home"><span class="logo-icon" aria-hidden="true">▶</span><span id="server-name" class="logo-text">LiteJelly</span></button>
+<nav id="main-nav" class="main-nav" aria-label="Library sections">
+<button type="button" class="nav-link active" data-category="all" aria-current="page">Home</button>
+<button type="button" class="nav-link" data-category="shows">Shows</button>
+<button type="button" class="nav-link" data-category="anime">Anime</button>
+<button type="button" class="nav-link" data-category="movies">Films</button>
+<button type="button" class="nav-link hidden" data-category="unrecognized">Unrecognized</button>
+</nav>
+</div>
+<div class="topbar-right">
+<div id="search-box" class="search-box"><svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" id="search-input" placeholder="Search" autocomplete="off" spellcheck="false" aria-label="Search videos"><span id="search-badge" class="search-badge hidden" aria-hidden="true"></span></div>
+<button id="viewer-btn" type="button" class="viewer-btn hidden" title="Switch profile" aria-label="Switch profile" aria-haspopup="dialog"></button>
+<button id="account-btn" type="button" class="viewer-btn account-chip hidden" title="Account &amp; TV Link" aria-label="Account" aria-haspopup="dialog"></button>
+<button id="theme-btn" type="button" class="icon-btn" title="Theme &amp; colors" aria-label="Theme and colors" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg></button>
+<button id="rescan-btn" class="icon-btn" title="Rescan library" aria-label="Rescan library"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></button>
+<a id="settings-link" class="icon-btn" href="/admin" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></a>
+<button id="fullscreen-btn" class="icon-btn" title="Toggle fullscreen" aria-label="Toggle fullscreen"><svg class="fs-icon-enter" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><svg class="fs-icon-exit hidden" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg></button>
+<span id="media-count" class="sr-only">0 videos</span>
+</div>
+</header>
+<!-- Library View -->
+<main id="library">
+<section id="hero" class="hero hidden" aria-labelledby="hero-title">
+<div class="hero-art"><img id="hero-image" class="hero-image" alt="" decoding="async"></div>
+<div class="hero-body">
+<div class="hero-poster"><img id="hero-poster-img" class="hero-poster-img" alt="" decoding="async"></div>
+<div class="hero-copy">
+<p id="hero-eyebrow" class="hero-eyebrow"></p><h1 id="hero-title" class="hero-title"></h1><p id="hero-meta" class="hero-meta"></p><p id="hero-plot" class="hero-plot"></p>
+<div class="hero-actions"><button type="button" id="hero-play" class="btn-primary hero-play"></button><button type="button" id="hero-browse" class="btn-secondary hero-browse">Episodes</button></div>
+</div>
+</div>
+</section>
+<div class="library-header">
+<div class="section-title-wrap"><h1 id="section-title" class="section-title">Media Library</h1><p id="section-subtitle" class="section-subtitle">Local streaming optimized for TV &amp; mobile</p><p id="series-plot" class="series-plot hidden"></p></div>
+<div class="library-tools">
+<div id="category-chips" class="filter-chips hidden" role="group" aria-label="Filter by type"><button class="chip active" data-category="all" aria-pressed="true">All</button><button class="chip" data-category="shows" aria-pressed="false">Shows</button><button class="chip" data-category="anime" aria-pressed="false">Anime</button><button class="chip" data-category="movies" aria-pressed="false">Movies</button><button class="chip hidden" data-category="unrecognized" aria-pressed="false">Unrecognized</button></div>
+<div id="watch-chips" class="filter-chips" role="group" aria-label="Filter by what you have watched"><button class="chip active" data-watch="all" aria-pressed="true">All</button><button class="chip" data-watch="unwatched" aria-pressed="false">Unwatched</button><button class="chip" data-watch="started" aria-pressed="false">In progress</button><button class="chip" data-watch="watched" aria-pressed="false">Watched</button></div>
+<label class="sort-control genre-control hidden" id="genre-control"><span class="sr-only">Filter by genre</span><select id="genre-select"></select></label>
+<label class="sort-control"><span class="sr-only">Sort by</span><select id="sort-select"><option value="recent">Recently added</option><option value="name">Name (A–Z)</option><option value="size">Largest first</option><option value="folder">Folder</option></select></label>
+</div>
+</div>
+<section id="series-hero" class="series-hero hidden">
+<div class="hero-art"><img id="series-backdrop" class="hero-image" alt="" decoding="async"></div>
+<div class="series-hero-body">
+<div class="series-poster"><img id="series-poster-img" class="series-poster-img" alt="" decoding="async"></div>
+<div class="series-info">
+<button id="series-back" class="series-back" type="button"><span aria-hidden="true">‹</span> Back</button>
+<h1 id="series-title" class="series-title"></h1><p id="series-meta" class="series-meta"></p><p id="series-summary" class="series-summary"></p>
+<div class="series-actions"><button type="button" id="series-play" class="hero-play"></button><button type="button" id="series-tracker-btn" class="hero-browse hidden">Trackers</button></div>
+</div>
+</div>
+</section>
+<div id="season-chips" class="filter-chips season-chips hidden" role="group" aria-label="Filter by season"></div>
+<section id="episode-list-section" class="episode-section hidden"><h2 class="rail-title">Episodes</h2><div id="episode-list" class="episode-list"></div></section>
 
-  <!-- Library View -->
-  <main id="library">
-    <section id="hero" class="hero hidden" aria-labelledby="hero-title">
-      <div class="hero-art">
-        <img id="hero-image" class="hero-image" alt="" decoding="async">
-      </div>
-      <div class="hero-body">
-        <div class="hero-poster">
-          <img id="hero-poster-img" class="hero-poster-img" alt="" decoding="async">
-        </div>
-        <div class="hero-copy">
-          <p id="hero-eyebrow" class="hero-eyebrow"></p>
-          <h1 id="hero-title" class="hero-title"></h1>
-          <p id="hero-meta" class="hero-meta"></p>
-          <p id="hero-plot" class="hero-plot"></p>
-          <div class="hero-actions">
-            <button type="button" id="hero-play" class="btn-primary hero-play"></button>
-            <button type="button" id="hero-browse" class="btn-secondary hero-browse">Episodes</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <div class="library-header">
-      <div class="section-title-wrap">
-        <h1 id="section-title" class="section-title">Media Library</h1>
-        <p id="section-subtitle" class="section-subtitle">Local streaming optimized for TV &amp; mobile</p>
-        <p id="series-plot" class="series-plot hidden"></p>
-      </div>
-      <div class="library-tools">
-        <div id="category-chips" class="filter-chips hidden" role="group" aria-label="Filter by type">
-          <button class="chip active" data-category="all" aria-pressed="true">All</button>
-          <button class="chip" data-category="shows" aria-pressed="false">Shows</button>
-          <button class="chip" data-category="anime" aria-pressed="false">Anime</button>
-          <button class="chip" data-category="movies" aria-pressed="false">Movies</button>
-          <button class="chip hidden" data-category="unrecognized" aria-pressed="false">Unrecognized</button>
-        </div>
-        <div id="watch-chips" class="filter-chips" role="group" aria-label="Filter by what you have watched">
-          <button class="chip active" data-watch="all" aria-pressed="true">All</button>
-          <button class="chip" data-watch="unwatched" aria-pressed="false">Unwatched</button>
-          <button class="chip" data-watch="started" aria-pressed="false">In progress</button>
-          <button class="chip" data-watch="watched" aria-pressed="false">Watched</button>
-        </div>
-        <label class="sort-control genre-control hidden" id="genre-control">
-          <span class="sr-only">Filter by genre</span>
-          <select id="genre-select"></select>
-        </label>
-        <label class="sort-control">
-          <span class="sr-only">Sort by</span>
-          <select id="sort-select">
-            <option value="recent">Recently added</option>
-            <option value="name">Name (A–Z)</option>
-            <option value="size">Largest first</option>
-            <option value="folder">Folder</option>
-          </select>
-        </label>
-      </div>
-    </div>
-
-    <section id="series-hero" class="series-hero hidden">
-      <div class="hero-art">
-        <img id="series-backdrop" class="hero-image" alt="" decoding="async">
-      </div>
-      <div class="series-hero-body">
-        <div class="series-poster">
-          <img id="series-poster-img" class="series-poster-img" alt="" decoding="async">
-        </div>
-        <div class="series-info">
-          <button id="series-back" class="series-back" type="button">
-            <span aria-hidden="true">‹</span> Back
-          </button>
-          <h1 id="series-title" class="series-title"></h1>
-          <p id="series-meta" class="series-meta"></p>
-          <p id="series-summary" class="series-summary"></p>
-          <div class="series-actions">
-            <button type="button" id="series-play" class="hero-play"></button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <div id="season-chips" class="filter-chips season-chips hidden" role="group" aria-label="Filter by season"></div>
-
-    <section id="episode-list-section" class="episode-section hidden">
-      <h2 class="rail-title">Episodes</h2>
-      <div id="episode-list" class="episode-list"></div>
-    </section>
-
-    <section id="cast-section" class="rail-section hidden" aria-labelledby="cast-heading">
-      <h2 id="cast-heading" class="rail-title">Cast</h2>
-      <div id="cast-row" class="rail cast-rail" role="list"></div>
-    </section>
-
-    <section id="continue-section" class="rail-section hidden" aria-labelledby="continue-heading">
-      <h2 id="continue-heading" class="rail-title">Continue watching</h2>
-      <div id="continue-row" class="rail" role="list"></div>
-    </section>
-
-    <div id="rails"></div>
-
-    <div id="loading" class="loading-container">
-      <div class="spinner" aria-hidden="true"></div>
-      <span>Scanning library...</span>
-    </div>
-
-    <div id="video-grid" class="grid" role="list"></div>
-
-    <div id="empty-state" class="empty-container hidden">
-      <div class="empty-icon" aria-hidden="true">🎬</div>
-      <h2 id="empty-title">No videos found</h2>
-      <p id="empty-hint" class="hint">Drop video files into your media folder and rescan.</p>
-    </div>
-  </main>
-
-  <!-- Player View -->
-  <div id="player" class="player-container hidden" role="region" aria-label="Video player">
-    <video id="video-player" playsinline webkit-playsinline></video>
-
-    <div id="subtitle-layer" class="subtitle-layer" aria-hidden="true"></div>
-    <div id="subtitle-stage" class="subtitle-stage" aria-hidden="true"></div>
-
-    <div id="buffering" class="buffering hidden" aria-hidden="true">
-      <div class="spinner"></div>
-    </div>
-
-    <div id="player-touch-area" class="player-touch-area"></div>
-
-    <button type="button" id="skip-segment" class="skip-segment hidden"></button>
-
-    <aside id="player-stats" class="player-stats hidden" aria-label="Playback diagnostics">
-      <div class="stats-head">
-        <span id="stats-verdict" class="stats-verdict is-ok">Healthy</span>
-        <button type="button" id="stats-close" class="stats-close" aria-label="Close playback diagnostics">&#10005;</button>
-      </div>
-      <p id="stats-hint" class="stats-hint"></p>
-      <dl id="stats-grid" class="stats-grid"></dl>
-    </aside>
-
-    <!-- Sits in the corner while the episode finishes, rather than covering it. -->
-    <div id="up-next" class="up-next hidden" role="region" aria-labelledby="up-next-heading">
-      <div class="up-next-card">
-        <div class="up-next-still">
-          <img id="up-next-still" alt="" decoding="async">
-        </div>
-        <div class="up-next-body">
-          <p class="up-next-label">Up next <span id="up-next-countdown" class="up-next-countdown"></span></p>
-          <h2 id="up-next-heading" class="up-next-title"></h2>
-          <p id="up-next-sub" class="up-next-sub"></p>
-          <div class="up-next-actions">
-            <button type="button" class="btn-primary" id="up-next-play">Play now</button>
-            <button type="button" class="btn-secondary" id="up-next-cancel">Dismiss</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- On-Screen Display -->
-    <div id="osd" class="osd hidden">
-      <div class="osd-top">
-        <button id="player-back-btn" class="osd-btn back-btn" title="Back to library" aria-label="Back to library">
-          <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.5" fill="none" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-        </button>
-        <div class="osd-title-group">
-          <h2 id="osd-title" class="osd-movie-title"></h2>
-          <span id="osd-badge" class="osd-meta-badge"></span>
-        </div>
-      </div>
-
-      <div class="osd-transport">
-        <button id="btn-rewind" class="transport-btn" title="Rewind 10 seconds" aria-label="Rewind 10 seconds">
-          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg>
-          <span class="btn-subtext">10</span>
-        </button>
-        <button id="btn-play-pause" class="transport-btn transport-main" title="Play/Pause" aria-label="Play or pause">
-          <svg id="icon-play" class="hidden" viewBox="0 0 24 24" width="40" height="40" fill="currentColor" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-          <svg id="icon-pause" viewBox="0 0 24 24" width="40" height="40" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-        </button>
-        <button id="btn-forward" class="transport-btn" title="Forward 10 seconds" aria-label="Forward 10 seconds">
-          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M13 17l5-5-5-5M6 17l5-5-5-5"/></svg>
-          <span class="btn-subtext">10</span>
-        </button>
-      </div>
-
-      <div class="osd-bottom">
-        <div class="progress-wrap" id="progress-container">
-          <div class="progress-bar">
-            <div id="progress-buffered" class="progress-buffered"></div>
-            <div id="progress-fill" class="progress-fill"></div>
-            <div id="segment-markers" class="segment-markers" aria-hidden="true"></div>
-          </div>
-          <input id="seek-range" class="seek-range" type="range" min="0" max="1000" value="0" step="1"
-                 aria-label="Seek" aria-valuetext="0:00">
-          <div id="scrub-preview" class="scrub-preview hidden">
-            <div id="scrub-thumb" class="scrub-thumb hidden" aria-hidden="true"></div>
-            <span id="scrub-time">0:00</span>
-          </div>
-        </div>
-
-        <div class="osd-controls-row">
-          <div class="controls-left">
-            <button id="btn-prev-episode" class="control-icon-btn hidden" title="Previous episode" aria-label="Previous episode">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><polygon points="19 20 9 12 19 4 19 20"/><rect x="5" y="4" width="2" height="16"/></svg>
-            </button>
-            <button id="btn-next-episode" class="control-icon-btn hidden" title="Next episode" aria-label="Next episode">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><rect x="17" y="4" width="2" height="16"/></svg>
-            </button>
-            <div class="volume-control">
-              <button id="btn-mute" class="control-icon-btn" title="Mute" aria-label="Mute">
-                <svg id="icon-volume" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
-                <svg id="icon-muted" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
-              </button>
-              <input id="volume-range" class="volume-range" type="range" min="0" max="100" value="100" step="1" aria-label="Volume">
-            </div>
-            <div class="osd-time">
-              <span id="current-time">0:00</span>
-              <span class="time-sep" aria-hidden="true">/</span>
-              <span id="total-time">0:00</span>
-            </div>
-          </div>
-
-          <div class="controls-right">
-            <button id="btn-quality" class="control-icon-btn quality-btn" title="Quality" aria-label="Video quality"
-                    aria-haspopup="menu" aria-expanded="false">
-              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M8 9.5h8M8 14.5h5" stroke-linecap="round"/></svg>
-              <span id="quality-label" class="btn-label">Auto</span>
-            </button>
-            <button id="btn-audio" class="control-icon-btn hidden" title="Audio" aria-label="Audio track"
-                    aria-haspopup="menu" aria-expanded="false">
-              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" stroke-linecap="round"><path d="M4 9v6M8 6v12M12 4v16M16 8v8M20 10.5v3"/></svg>
-              <span id="audio-label" class="btn-label">Audio</span>
-            </button>
-            <button id="btn-subtitles" class="control-icon-btn" title="Subtitles" aria-label="Subtitles"
-                    aria-haspopup="menu" aria-expanded="false">
-              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M6.5 13.5h4M13.5 13.5h4" stroke-linecap="round"/></svg>
-              <span id="subtitle-label" class="btn-label">Off</span>
-            </button>
-            <button id="btn-options" class="control-icon-btn" title="Options" aria-label="Playback options"
-                    aria-haspopup="menu" aria-expanded="false">
-              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            </button>
-            <button id="player-fs-btn" class="control-icon-btn" title="Fullscreen" aria-label="Toggle fullscreen">
-              <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div id="subtitle-menu" class="popup-menu hidden" role="menu" aria-label="Subtitle tracks"></div>
-      <!-- Opened by the Subtitles menu; never shown in the layout itself. -->
-      <input type="file" id="subtitle-file" class="hidden"
-             accept=".srt,.vtt,.ass,.ssa,text/plain" aria-hidden="true" tabindex="-1">
-
-      <div id="search-panel" class="search-panel hidden" role="dialog"
-           aria-modal="true" aria-labelledby="search-heading">
-        <div class="search-head">
-          <h2 id="search-heading">Search OpenSubtitles</h2>
-          <button type="button" id="search-close" class="icon-btn" aria-label="Close search">&#10005;</button>
-        </div>
-        <p id="search-title" class="search-title"></p>
-        <div class="search-controls">
-          <input type="search" id="search-query" class="search-query"
-                 aria-label="Title to search for" autocomplete="off">
-          <select id="search-language" class="search-language" aria-label="Subtitle language"></select>
-          <button type="button" id="search-go" class="btn-primary">Search</button>
-        </div>
-        <p id="search-status" class="search-status" role="status"></p>
-        <div id="search-results" class="search-results"></div>
-      </div>
-      <div id="audio-menu" class="popup-menu hidden" role="menu" aria-label="Audio tracks"></div>
-      <div id="quality-menu" class="popup-menu hidden" role="menu" aria-label="Video quality"></div>
-
-      <!-- Fine timing for both streams. Subtitles shift instantly in the
-           browser; audio is re-muxed by ffmpeg, so it is applied once the
-           nudging stops. -->
-      <div id="timing-menu" class="popup-menu timing-menu hidden" role="dialog" aria-label="Timing">
-        <p class="popup-heading">Timing</p>
-
-        <div class="timing-row" data-track="subtitle">
-          <div class="timing-head">
-            <span class="timing-name">Subtitles</span>
-            <span class="timing-value" data-role="value">0 ms</span>
-          </div>
-          <div class="timing-controls">
-            <button type="button" class="timing-btn" data-delta="-1"
-                    aria-label="Subtitles earlier">&#8722;</button>
-            <button type="button" class="timing-step" data-role="step"
-                    aria-label="Subtitle step size">10 ms</button>
-            <button type="button" class="timing-btn" data-delta="1"
-                    aria-label="Subtitles later">+</button>
-            <button type="button" class="timing-reset" data-role="reset">Reset</button>
-          </div>
-          <p class="timing-hint">Minus shows them earlier.</p>
-        </div>
-
-        <div class="timing-row" data-track="audio">
-          <div class="timing-head">
-            <span class="timing-name">Audio</span>
-            <span class="timing-value" data-role="value">0 ms</span>
-          </div>
-          <div class="timing-controls">
-            <button type="button" class="timing-btn" data-delta="-1"
-                    aria-label="Audio earlier">&#8722;</button>
-            <button type="button" class="timing-step" data-role="step"
-                    aria-label="Audio step size">50 ms</button>
-            <button type="button" class="timing-btn" data-delta="1"
-                    aria-label="Audio later">+</button>
-            <button type="button" class="timing-reset" data-role="reset">Reset</button>
-          </div>
-          <p class="timing-hint" data-role="audio-hint">Restarts the stream.</p>
-        </div>
-      </div>
-
-      <!-- Rescue controls for a difficult file, not everyday viewing. -->
-      <div id="options-menu" class="popup-menu hidden" role="menu" aria-label="Playback options">
-        <p class="popup-heading">Advanced</p>
-        <button id="btn-speed" class="popup-item speed-btn" type="button" role="menuitem">
-          <span class="popup-item-label">Speed</span>
-          <span class="popup-item-hint"><span>1x</span></span>
-        </button>
-        <button id="btn-aspect" class="popup-item aspect-btn" type="button" role="menuitem">
-          <span class="popup-item-label">Picture</span>
-          <span class="popup-item-hint"><span>FIT</span></span>
-        </button>
-        <button id="btn-level" class="popup-item stream-btn" type="button" role="menuitem">
-          <span class="popup-item-label">Dialogue</span>
-          <span class="popup-item-hint"><span>Off</span></span>
-        </button>
-        <button id="btn-transport" class="popup-item stream-btn" type="button" role="menuitem">
-          <span class="popup-item-label">Streaming</span>
-          <span class="popup-item-hint"><span>Auto</span></span>
-        </button>
-        <button id="btn-timing" class="popup-item timing-btn-open" type="button" role="menuitem"
-                aria-haspopup="dialog" aria-expanded="false">
-          <span class="popup-item-label">Timing</span>
-          <span class="popup-item-hint"><span id="timing-summary">In sync</span></span>
-        </button>
-        <button id="btn-stats" class="popup-item stats-btn" type="button" role="menuitem">
-          <span class="popup-item-label">Stats</span>
-          <span class="popup-item-hint"><span>Off</span></span>
-        </button>
-      </div>
-    </div>
-  </div>
+<section id="cast-section" class="rail-section hidden" aria-labelledby="cast-heading"><h2 id="cast-heading" class="rail-title">Cast</h2><div id="cast-row" class="rail cast-rail" role="list"></div></section>
+<section id="continue-section" class="rail-section hidden" aria-labelledby="continue-heading"><h2 id="continue-heading" class="rail-title">Continue watching</h2><div id="continue-row" class="rail" role="list"></div></section>
+<div id="rails"></div>
+<div id="loading" class="loading-container"><div class="spinner" aria-hidden="true"></div><span>Scanning library...</span></div>
+<div id="video-grid" class="grid" role="list"></div>
+<div id="empty-state" class="empty-container hidden"><div class="empty-icon" aria-hidden="true">🎬</div><h2 id="empty-title">No videos found</h2><p id="empty-hint" class="hint">Drop video files into your media folder and rescan.</p></div>
+</main>
+<!-- Player View -->
+<div id="player" class="player-container hidden" role="region" aria-label="Video player">
+<video id="video-player" playsinline webkit-playsinline></video>
+<div id="subtitle-layer" class="subtitle-layer" aria-hidden="true"></div>
+<div id="subtitle-stage" class="subtitle-stage" aria-hidden="true"></div>
+<div id="buffering" class="buffering hidden" aria-hidden="true"><div class="spinner"></div></div>
+<div id="player-touch-area" class="player-touch-area"></div>
+<button type="button" id="skip-segment" class="skip-segment hidden"></button>
+<aside id="player-stats" class="player-stats hidden" aria-label="Playback diagnostics">
+<div class="stats-head"><span id="stats-verdict" class="stats-verdict is-ok">Healthy</span><button type="button" id="stats-close" class="stats-close" aria-label="Close playback diagnostics">&#10005;</button></div>
+<p id="stats-hint" class="stats-hint"></p><dl id="stats-grid" class="stats-grid"></dl>
+</aside>
+<!-- Sits in the corner while the episode finishes, rather than covering it. -->
+<div id="up-next" class="up-next hidden" role="region" aria-labelledby="up-next-heading">
+<div class="up-next-card">
+<div class="up-next-still"><img id="up-next-still" alt="" decoding="async"></div>
+<div class="up-next-body">
+<p class="up-next-label">Up next <span id="up-next-countdown" class="up-next-countdown"></span></p>
+<h2 id="up-next-heading" class="up-next-title"></h2><p id="up-next-sub" class="up-next-sub"></p>
+<div class="up-next-actions"><button type="button" class="btn-primary" id="up-next-play">Play now</button><button type="button" class="btn-secondary" id="up-next-cancel">Dismiss</button></div>
+</div>
+</div>
+</div>
+<!-- On-Screen Display -->
+<div id="osd" class="osd hidden">
+<div class="osd-top">
+<button id="player-back-btn" class="osd-btn back-btn" title="Back to library" aria-label="Back to library"><svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.5" fill="none" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+<div class="osd-title-group"><h2 id="osd-title" class="osd-movie-title"></h2><span id="osd-badge" class="osd-meta-badge"></span></div>
+</div>
+<div class="osd-transport">
+<button id="btn-rewind" class="transport-btn" title="Rewind 10 seconds" aria-label="Rewind 10 seconds"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg><span class="btn-subtext">10</span></button>
+<button id="btn-play-pause" class="transport-btn transport-main" title="Play/Pause" aria-label="Play or pause"><svg id="icon-play" class="hidden" viewBox="0 0 24 24" width="40" height="40" fill="currentColor" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg><svg id="icon-pause" viewBox="0 0 24 24" width="40" height="40" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg></button>
+<button id="btn-forward" class="transport-btn" title="Forward 10 seconds" aria-label="Forward 10 seconds"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M13 17l5-5-5-5M6 17l5-5-5-5"/></svg><span class="btn-subtext">10</span></button>
+</div>
+<div class="osd-bottom">
+<div class="progress-wrap" id="progress-container">
+<div class="progress-bar"><div id="progress-buffered" class="progress-buffered"></div><div id="progress-fill" class="progress-fill"></div><div id="segment-markers" class="segment-markers" aria-hidden="true"></div></div>
+<input id="seek-range" class="seek-range" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek" aria-valuetext="0:00">
+<div id="scrub-preview" class="scrub-preview hidden"><div id="scrub-thumb" class="scrub-thumb hidden" aria-hidden="true"></div><span id="scrub-time">0:00</span></div>
+</div>
+<div class="osd-controls-row">
+<div class="controls-left">
+<button id="btn-prev-episode" class="control-icon-btn hidden" title="Previous episode" aria-label="Previous episode"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><polygon points="19 20 9 12 19 4 19 20"/><rect x="5" y="4" width="2" height="16"/></svg></button>
+<button id="btn-next-episode" class="control-icon-btn hidden" title="Next episode" aria-label="Next episode"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><rect x="17" y="4" width="2" height="16"/></svg></button>
+<div class="volume-control">
+<button id="btn-mute" class="control-icon-btn" title="Mute" aria-label="Mute"><svg id="icon-volume" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg><svg id="icon-muted" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg></button>
+<input id="volume-range" class="volume-range" type="range" min="0" max="100" value="100" step="1" aria-label="Volume">
+</div>
+<div class="osd-time"><span id="current-time">0:00</span><span class="time-sep" aria-hidden="true">/</span><span id="total-time">0:00</span></div>
+</div>
+<div class="controls-right">
+<button id="btn-quality" class="control-icon-btn quality-btn" title="Quality" aria-label="Video quality" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M8 9.5h8M8 14.5h5" stroke-linecap="round"/></svg><span id="quality-label" class="btn-label">Auto</span></button>
+<button id="btn-audio" class="control-icon-btn hidden" title="Audio" aria-label="Audio track" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" stroke-linecap="round"><path d="M4 9v6M8 6v12M12 4v16M16 8v8M20 10.5v3"/></svg><span id="audio-label" class="btn-label">Audio</span></button>
+<button id="btn-subtitles" class="control-icon-btn" title="Subtitles" aria-label="Subtitles" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M6.5 13.5h4M13.5 13.5h4" stroke-linecap="round"/></svg><span id="subtitle-label" class="btn-label">Off</span></button>
+<button id="btn-options" class="control-icon-btn" title="Options" aria-label="Playback options" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+<button id="player-fs-btn" class="control-icon-btn" title="Fullscreen" aria-label="Toggle fullscreen"><svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
+</div>
+</div>
+</div>
+<div id="subtitle-menu" class="popup-menu hidden" role="menu" aria-label="Subtitle tracks"></div>
+<!-- Opened by the Subtitles menu; never shown in the layout itself. -->
+<input type="file" id="subtitle-file" class="hidden" accept=".srt,.vtt,.ass,.ssa,text/plain" aria-hidden="true" tabindex="-1">
+<div id="search-panel" class="search-panel hidden" role="dialog" aria-modal="true" aria-labelledby="search-heading">
+<div class="search-head"><h2 id="search-heading">Search OpenSubtitles</h2><button type="button" id="search-close" class="icon-btn" aria-label="Close search">&#10005;</button></div>
+<p id="search-title" class="search-title"></p>
+<div class="search-controls"><input type="search" id="search-query" class="search-query" aria-label="Title to search for" autocomplete="off"><select id="search-language" class="search-language" aria-label="Subtitle language"></select><button type="button" id="search-go" class="btn-primary">Search</button></div>
+<p id="search-status" class="search-status" role="status"></p>
+<div id="search-results" class="search-results"></div>
+</div>
+<div id="audio-menu" class="popup-menu hidden" role="menu" aria-label="Audio tracks"></div>
+<div id="quality-menu" class="popup-menu hidden" role="menu" aria-label="Video quality"></div>
+<!-- Fine timing for both streams. Subtitles shift instantly in the
+     browser; audio is re-muxed by ffmpeg, so it is applied once the
+     nudging stops. -->
+<div id="timing-menu" class="popup-menu timing-menu hidden" role="dialog" aria-label="Timing">
+<p class="popup-heading">Timing</p>
+<div class="timing-row" data-track="subtitle"><div class="timing-head"><span class="timing-name">Subtitles</span><span class="timing-value" data-role="value">0 ms</span></div><div class="timing-controls"><button type="button" class="timing-btn" data-delta="-1" aria-label="Subtitles earlier">&#8722;</button><button type="button" class="timing-step" data-role="step" aria-label="Subtitle step size">10 ms</button><button type="button" class="timing-btn" data-delta="1" aria-label="Subtitles later">+</button><button type="button" class="timing-reset" data-role="reset">Reset</button></div><p class="timing-hint">Minus shows them earlier.</p></div>
+<div class="timing-row" data-track="audio"><div class="timing-head"><span class="timing-name">Audio</span><span class="timing-value" data-role="value">0 ms</span></div><div class="timing-controls"><button type="button" class="timing-btn" data-delta="-1" aria-label="Audio earlier">&#8722;</button><button type="button" class="timing-step" data-role="step" aria-label="Audio step size">50 ms</button><button type="button" class="timing-btn" data-delta="1" aria-label="Audio later">+</button><button type="button" class="timing-reset" data-role="reset">Reset</button></div><p class="timing-hint" data-role="audio-hint">Restarts the stream.</p></div>
+</div>
+<!-- Rescue controls for a difficult file, not everyday viewing. -->
+<div id="options-menu" class="popup-menu hidden" role="menu" aria-label="Playback options">
+<p class="popup-heading">Advanced</p>
+<button id="btn-speed" class="popup-item speed-btn" type="button" role="menuitem"><span class="popup-item-label">Speed</span><span class="popup-item-hint"><span>1x</span></span></button>
+<button id="btn-aspect" class="popup-item aspect-btn" type="button" role="menuitem"><span class="popup-item-label">Picture</span><span class="popup-item-hint"><span>FIT</span></span></button>
+<button id="btn-level" class="popup-item stream-btn" type="button" role="menuitem"><span class="popup-item-label">Dialogue</span><span class="popup-item-hint"><span>Off</span></span></button>
+<button id="btn-transport" class="popup-item stream-btn" type="button" role="menuitem"><span class="popup-item-label">Streaming</span><span class="popup-item-hint"><span>Auto</span></span></button>
+<button id="btn-timing" class="popup-item timing-btn-open" type="button" role="menuitem" aria-haspopup="dialog" aria-expanded="false"><span class="popup-item-label">Timing</span><span class="popup-item-hint"><span id="timing-summary">In sync</span></span></button>
+<button id="btn-stats" class="popup-item stats-btn" type="button" role="menuitem"><span class="popup-item-label">Stats</span><span class="popup-item-hint"><span>Off</span></span></button>
+</div>
+</div>
+</div>
 
   <!-- Toast notifications & live announcements -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="sr-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <section id="auth-gate" class="auth-gate hidden" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
-    <div class="auth-topbar">
-      <div class="auth-brand">
-        <span class="logo-icon" aria-hidden="true">▶</span>
-        <span class="logo-text">LiteJelly</span>
-      </div>
-      <div class="auth-topbar-actions">
-        <a href="/admin" class="identify-btn identify-btn-secondary auth-admin-link">Admin Settings</a>
-        <button id="auth-back-library" class="identify-btn identify-btn-secondary hidden" type="button">Back to library</button>
-      </div>
-    </div>
-
-    <div class="auth-stage">
-      <div id="auth-profiles-view" class="auth-profiles-view hidden">
-        <h1 id="auth-profiles-title" class="auth-heading">Who's watching?</h1>
-        <p class="auth-sub">Select a signed-in account, add another account, or sign one out.</p>
-        <div id="auth-account-grid" class="auth-account-grid" role="list"></div>
-        <div class="auth-profile-footer">
-          <button id="auth-add-account" class="identify-btn identify-btn-primary" type="button">+ Add account</button>
-          <button id="auth-link-tv-btn" class="identify-btn identify-btn-secondary hidden" type="button">Link a TV</button>
-          <button id="auth-logout-all" class="identify-btn identify-btn-secondary hidden" type="button">Sign out all</button>
-        </div>
-      </div>
-
-      <div id="auth-signin-view" class="auth-signin-view hidden">
-        <div class="auth-signin-card">
-          <button id="auth-show-profiles" class="series-back hidden" type="button">‹ Saved accounts</button>
-          <h1 id="auth-gate-title" class="auth-heading">Sign in</h1>
-          <p id="auth-signin-sub" class="auth-sub">Enter your viewer account credentials to continue.</p>
-          <p id="auth-no-users-note" class="auth-notice hidden">
-            No viewer accounts exist yet. Create one in <a href="/admin">Admin Settings</a> (the server admin account cannot be used to watch).
-          </p>
-          <div class="auth-columns">
-            <form id="auth-login-form" class="auth-form">
-              <label class="identify-input-wrap">
-                <span>Username</span>
-                <input id="auth-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-              </label>
-              <label class="identify-input-wrap">
-                <span>Password</span>
-                <input id="auth-password" type="password" autocomplete="current-password" required>
-              </label>
-              <p id="auth-error" class="auth-error hidden" role="alert"></p>
-              <button id="auth-submit" class="identify-btn identify-btn-primary auth-submit" type="submit">Sign in</button>
-            </form>
-            <div id="auth-qc-box" class="auth-qc-box">
-              <span class="identify-label">Quick Connect (TV)</span>
-              <div id="auth-qc-qr" class="auth-qc-qr" aria-label="Quick Connect QR code"></div>
-              <div id="auth-qc-code" class="auth-qc-code" aria-live="polite">------</div>
-              <p id="auth-qc-status" class="auth-qc-status">Generating code...</p>
-              <button id="auth-qc-refresh" class="identify-btn identify-btn-secondary" type="button">New code</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <div id="account-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
-    <div class="identify-panel account-panel">
-      <div class="identify-head">
-        <div class="identify-head-text">
-          <h2 id="account-modal-title">Account</h2>
-          <p id="account-modal-sub" class="identify-sub"></p>
-        </div>
-        <button id="account-close" class="icon-btn identify-close" type="button" aria-label="Close account dialog">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
-          </svg>
-        </button>
-      </div>
-      <form id="qc-approve-form" class="identify-search-form">
-        <label class="sr-only" for="qc-approve-code">TV Quick Connect code</label>
-        <input id="qc-approve-code" type="text" placeholder="Enter 6-char TV code (e.g. AB12CD)" autocomplete="off" autocapitalize="characters" maxlength="12">
-        <button id="qc-approve-btn" class="identify-btn identify-btn-primary" type="submit">Link TV</button>
-      </form>
-      <p id="qc-approve-status" class="identify-status" aria-live="polite"></p>
-      <div class="identify-actions">
-        <button id="account-logout" class="identify-btn identify-btn-secondary" type="button">Sign out</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="theme-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="theme-modal-title">
-    <div class="identify-panel account-panel">
-      <div class="identify-head">
-        <div class="identify-head-text">
-          <h2 id="theme-modal-title">Theme &amp; Colors</h2>
-          <p class="identify-sub">Material You surface and accent colors. Saved per user.</p>
-        </div>
-        <button id="theme-close" class="icon-btn identify-close" type="button" aria-label="Close theme dialog">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
-          </svg>
-        </button>
-      </div>
-      <div class="identify-controls">
-        <div class="identify-field">
-          <span class="identify-label">Surface</span>
-          <div id="theme-surface-group" class="identify-chip-group" role="radiogroup" aria-label="Surface style">
-            <button type="button" class="chip active" data-surface="obsidian" aria-checked="true">Obsidian</button>
-            <button type="button" class="chip" data-surface="oled" aria-checked="false">OLED Black</button>
-            <button type="button" class="chip" data-surface="slate" aria-checked="false">Cinema Slate</button>
-            <button type="button" class="chip" data-surface="daylight" aria-checked="false">Daylight</button>
-          </div>
-        </div>
-        <div class="identify-field">
-          <span class="identify-label">Material You Seed</span>
-          <div id="theme-seed-group" class="theme-swatches" role="radiogroup" aria-label="Accent color preset">
-            <button type="button" class="theme-swatch active" data-seed="sky" title="Glacier Sky" aria-label="Glacier Sky" style="background:#38bdf8"></button>
-            <button type="button" class="theme-swatch" data-seed="amber" title="Cinema Amber" aria-label="Cinema Amber" style="background:#f59e0b"></button>
-            <button type="button" class="theme-swatch" data-seed="rose" title="Sakura Rose" aria-label="Sakura Rose" style="background:#fb7185"></button>
-            <button type="button" class="theme-swatch" data-seed="emerald" title="Sage Mint" aria-label="Sage Mint" style="background:#34d399"></button>
-            <button type="button" class="theme-swatch" data-seed="violet" title="Twilight Violet" aria-label="Twilight Violet" style="background:#a78bfa"></button>
-            <button type="button" class="theme-swatch" data-seed="cobalt" title="Cobalt" aria-label="Cobalt" style="background:#60a5fa"></button>
-            <label class="theme-custom-wrap" title="Pick custom seed color">
-              <span class="sr-only">Custom accent color</span>
-              <input id="theme-custom-color" type="color" value="#38bdf8">
-            </label>
-          </div>
-        </div>
-      </div>
-      <div class="identify-actions">
-        <button id="theme-reset" class="identify-btn identify-btn-secondary" type="button">Reset default</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="viewer-picker" class="viewer-picker hidden" role="dialog" aria-modal="true" aria-labelledby="viewer-picker-title">
-    <div class="viewer-panel">
-      <h2 id="viewer-picker-title">Who's watching?</h2>
-      <div id="viewer-list" class="viewer-list"></div>
-      <p class="viewer-hint">Profiles are added and renamed in Settings.</p>
-    </div>
-  </div>
-
-  <div id="identify-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="identify-modal-title">
-    <div class="identify-panel">
-      <div class="identify-head">
-        <div class="identify-head-text">
-          <h2 id="identify-modal-title">Identify media</h2>
-          <p id="identify-modal-sub" class="identify-sub"></p>
-        </div>
-        <button id="identify-close" class="icon-btn identify-close" type="button" aria-label="Close identify dialog">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
-          </svg>
-        </button>
-      </div>
-
-      <div class="identify-controls">
-        <div class="identify-field">
-          <span class="identify-label">Type</span>
-          <div id="identify-kind-group" class="identify-chip-group" role="radiogroup" aria-label="Media type">
-            <button type="button" class="chip active" data-kind="movies" aria-checked="true">Film</button>
-            <button type="button" class="chip" data-kind="shows" aria-checked="false">Show</button>
-            <button type="button" class="chip" data-kind="anime" aria-checked="false">Anime</button>
-          </div>
-        </div>
-
-        <div id="identify-scope-row" class="identify-field hidden">
-          <span class="identify-label">Apply to</span>
-          <div id="identify-scope-group" class="identify-chip-group" role="radiogroup" aria-label="Identify scope">
-            <button type="button" class="chip active" data-scope="folder" aria-checked="true">This folder</button>
-            <button type="button" class="chip" data-scope="file" aria-checked="false">Just this file</button>
-          </div>
-        </div>
-      </div>
-
-      <form id="identify-search-form" class="identify-search-form">
-        <label class="sr-only" for="identify-query">Search title</label>
-        <input id="identify-query" type="text" placeholder="Search title online..." autocomplete="off">
-        <button id="identify-search-btn" class="identify-btn identify-btn-secondary" type="submit">Search</button>
-      </form>
-
-      <p id="identify-search-status" class="identify-status" aria-live="polite"></p>
-      <div id="identify-results" class="identify-results" role="list"></div>
-
-      <div class="identify-manual">
-        <label class="identify-input-wrap identify-title-wrap">
-          <span>Title to save</span>
-          <input id="identify-title" type="text" placeholder="Enter title">
-        </label>
-        <label class="identify-input-wrap identify-year-wrap">
-          <span>Year</span>
-          <input id="identify-year" type="number" min="1800" max="2200" placeholder="Optional">
-        </label>
-      </div>
-
-      <div class="identify-actions">
-        <button id="identify-cancel" class="identify-btn identify-btn-secondary" type="button">Cancel</button>
-        <button id="identify-save" class="identify-btn identify-btn-primary" type="button">Save match</button>
-      </div>
-    </div>
-  </div>
-
-  <template id="card-template">
-    <button class="card" type="button" role="listitem">
-      <span class="card-thumb">
-        <img class="thumb-img" alt="" decoding="async">
-        <span class="card-letter"></span>
-        <span class="card-badge"></span>
-        <span class="card-play-overlay" aria-hidden="true">
-          <span class="card-play-icon">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-          </span>
-        </span>
-        <span class="card-progress hidden"><span class="card-progress-fill"></span></span>
-      </span>
-      <span class="card-info">
-        <span class="card-title"></span>
-        <span class="card-subtitle hidden"></span>
-        <span class="card-meta">
-          <span class="card-size"></span>
-          <span class="meta-dot" aria-hidden="true">•</span>
-          <span class="card-date"></span>
-        </span>
-      </span>
-    </button>
-  </template>
+<section id="auth-gate" class="auth-gate hidden" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
+<div class="auth-topbar">
+<div class="auth-brand"><span class="logo-icon" aria-hidden="true">▶</span><span class="logo-text">LiteJelly</span></div>
+<div class="auth-topbar-actions"><a href="/admin" class="identify-btn identify-btn-secondary auth-admin-link">Admin Settings</a><button id="auth-back-library" class="identify-btn identify-btn-secondary hidden" type="button">Back to library</button></div>
+</div>
+<div class="auth-stage">
+<div id="auth-profiles-view" class="auth-profiles-view hidden">
+<h1 id="auth-profiles-title" class="auth-heading">Who's watching?</h1>
+<p class="auth-sub">Select a signed-in account, add another account, or sign one out.</p>
+<div id="auth-account-grid" class="auth-account-grid" role="list"></div>
+<div class="auth-profile-footer">
+<button id="auth-add-account" class="identify-btn identify-btn-primary" type="button">+ Add account</button>
+<button id="auth-trackers-btn" class="identify-btn identify-btn-secondary hidden" type="button">Trackers</button>
+<button id="auth-link-tv-btn" class="identify-btn identify-btn-secondary hidden" type="button">Link a TV</button>
+<button id="auth-logout-all" class="identify-btn identify-btn-secondary hidden" type="button">Sign out all</button>
+</div>
+</div>
+<div id="auth-signin-view" class="auth-signin-view hidden">
+<div class="auth-signin-card">
+<button id="auth-show-profiles" class="series-back hidden" type="button">‹ Saved accounts</button>
+<h1 id="auth-gate-title" class="auth-heading">Sign in</h1>
+<p id="auth-signin-sub" class="auth-sub">Enter your viewer account credentials to continue.</p>
+<p id="auth-no-users-note" class="auth-notice hidden">No viewer accounts exist yet. Create one in <a href="/admin">Admin Settings</a> (the server admin account cannot be used to watch).</p>
+<div class="auth-columns">
+<form id="auth-login-form" class="auth-form">
+<label class="identify-input-wrap"><span>Username</span><input id="auth-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+<label class="identify-input-wrap"><span>Password</span><input id="auth-password" type="password" autocomplete="current-password" required></label>
+<p id="auth-error" class="auth-error hidden" role="alert"></p>
+<button id="auth-submit" class="identify-btn identify-btn-primary auth-submit" type="submit">Sign in</button>
+</form>
+<div id="auth-qc-box" class="auth-qc-box">
+<span class="identify-label">Quick Connect (TV)</span>
+<div id="auth-qc-qr" class="auth-qc-qr" aria-label="Quick Connect QR code"></div>
+<div id="auth-qc-code" class="auth-qc-code" aria-live="polite">------</div>
+<p id="auth-qc-status" class="auth-qc-status">Generating code...</p>
+<button id="auth-qc-refresh" class="identify-btn identify-btn-secondary" type="button">New code</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<div id="account-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
+<div class="identify-panel account-panel">
+<div class="identify-head">
+<div class="identify-head-text"><h2 id="account-modal-title">Account</h2><p id="account-modal-sub" class="identify-sub"></p></div>
+<button id="account-close" class="icon-btn identify-close" type="button" aria-label="Close account dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+</div>
+<form id="qc-approve-form" class="identify-search-form">
+<label class="sr-only" for="qc-approve-code">TV Quick Connect code</label>
+<input id="qc-approve-code" type="text" placeholder="Enter 6-char TV code (e.g. AB12CD)" autocomplete="off" autocapitalize="characters" maxlength="12">
+<button id="qc-approve-btn" class="identify-btn identify-btn-primary" type="submit">Link TV</button>
+</form>
+<p id="qc-approve-status" class="identify-status" aria-live="polite"></p>
+<div class="identify-actions">
+<button id="account-trackers-btn" class="identify-btn identify-btn-secondary" type="button">Trackers</button>
+<button id="account-logout" class="identify-btn identify-btn-secondary" type="button">Sign out</button>
+</div>
+</div>
+</div>
+<div id="trackers-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="trackers-modal-title">
+<div class="identify-panel">
+<div class="identify-head">
+<div class="identify-head-text"><h2 id="trackers-modal-title">Watch-Progress Trackers</h2><p id="trackers-modal-sub" class="identify-sub">AniList, MyAnimeList &amp; Trakt.tv sync per user</p></div>
+<button id="trackers-close" class="icon-btn identify-close" type="button" aria-label="Close trackers dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+</div>
+<div id="tracker-item-section" class="tracker-section hidden">
+<p id="tracker-item-summary" class="identify-status"></p>
+<div id="tracker-provider-group" class="identify-chip-group" role="radiogroup" aria-label="Tracker provider">
+<button type="button" class="chip active" data-tracker-provider="anilist">AniList</button>
+<button type="button" class="chip" data-tracker-provider="mal">MyAnimeList</button>
+<button type="button" class="chip" data-tracker-provider="trakt">Trakt.tv</button>
+</div>
+<form id="tracker-search-form" class="identify-search-form">
+<label class="sr-only" for="tracker-search-input">Search tracker title</label>
+<input id="tracker-search-input" type="text" placeholder="Search title to link..." autocomplete="off">
+<button class="identify-btn identify-btn-secondary" type="submit">Find match</button>
+</form>
+<div id="tracker-results" class="identify-results" role="list"></div>
+<div class="identify-actions">
+<button id="tracker-match-clear" class="identify-btn identify-btn-secondary" type="button">Clear match</button>
+<button id="tracker-sync-now" class="identify-btn identify-btn-primary" type="button">Sync now</button>
+</div>
+</div>
+<div id="tracker-accounts-section" class="tracker-section">
+<p id="tracker-queue-note" class="identify-status"></p>
+<div id="tracker-accounts-list" class="tracker-accounts-list"></div>
+<form id="anilist-token-form" class="identify-search-form hidden">
+<label class="sr-only" for="anilist-token-input">AniList personal token</label>
+<input id="anilist-token-input" type="password" placeholder="Paste AniList token" autocomplete="off">
+<button class="identify-btn identify-btn-primary" type="submit">Save</button>
+<button id="anilist-token-cancel" class="identify-btn identify-btn-secondary" type="button">Cancel</button>
+</form>
+<div id="trakt-device-box" class="auth-qc-box hidden">
+<span class="identify-label">Activate Trakt.tv</span>
+<div id="trakt-device-qr" class="auth-qc-qr" aria-label="Trakt activation QR"></div>
+<div id="trakt-device-code" class="auth-qc-code" aria-live="polite">----</div>
+<p id="trakt-device-status" class="auth-qc-status"></p>
+<button id="trakt-device-cancel" class="identify-btn identify-btn-secondary" type="button">Cancel</button>
+</div>
+</div>
+</div>
+</div>
+<div id="theme-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="theme-modal-title">
+<div class="identify-panel account-panel">
+<div class="identify-head">
+<div class="identify-head-text"><h2 id="theme-modal-title">Theme &amp; Colors</h2><p class="identify-sub">Material You surface and accent colors. Saved per user.</p></div>
+<button id="theme-close" class="icon-btn identify-close" type="button" aria-label="Close theme dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+</div>
+<div class="identify-controls">
+<div class="identify-field"><span class="identify-label">Surface</span>
+<div id="theme-surface-group" class="identify-chip-group" role="radiogroup" aria-label="Surface style">
+<button type="button" class="chip active" data-surface="obsidian" aria-checked="true">Obsidian</button>
+<button type="button" class="chip" data-surface="oled" aria-checked="false">OLED Black</button>
+<button type="button" class="chip" data-surface="slate" aria-checked="false">Cinema Slate</button>
+<button type="button" class="chip" data-surface="daylight" aria-checked="false">Daylight</button>
+</div></div>
+<div class="identify-field"><span class="identify-label">Material You Seed</span>
+<div id="theme-seed-group" class="theme-swatches" role="radiogroup" aria-label="Accent color preset">
+<button type="button" class="theme-swatch active" data-seed="sky" title="Glacier Sky" aria-label="Glacier Sky" style="background:#38bdf8"></button>
+<button type="button" class="theme-swatch" data-seed="amber" title="Cinema Amber" aria-label="Cinema Amber" style="background:#f59e0b"></button>
+<button type="button" class="theme-swatch" data-seed="rose" title="Sakura Rose" aria-label="Sakura Rose" style="background:#fb7185"></button>
+<button type="button" class="theme-swatch" data-seed="emerald" title="Sage Mint" aria-label="Sage Mint" style="background:#34d399"></button>
+<button type="button" class="theme-swatch" data-seed="violet" title="Twilight Violet" aria-label="Twilight Violet" style="background:#a78bfa"></button>
+<button type="button" class="theme-swatch" data-seed="cobalt" title="Cobalt" aria-label="Cobalt" style="background:#60a5fa"></button>
+<label class="theme-custom-wrap" title="Pick custom seed color"><span class="sr-only">Custom accent color</span><input id="theme-custom-color" type="color" value="#38bdf8"></label>
+</div></div>
+</div>
+<div class="identify-actions"><button id="theme-reset" class="identify-btn identify-btn-secondary" type="button">Reset default</button></div>
+</div>
+</div>
+<div id="viewer-picker" class="viewer-picker hidden" role="dialog" aria-modal="true" aria-labelledby="viewer-picker-title">
+<div class="viewer-panel"><h2 id="viewer-picker-title">Who's watching?</h2><div id="viewer-list" class="viewer-list"></div><p class="viewer-hint">Profiles are added and renamed in Settings.</p></div>
+</div>
+<div id="identify-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="identify-modal-title">
+<div class="identify-panel">
+<div class="identify-head">
+<div class="identify-head-text"><h2 id="identify-modal-title">Identify media</h2><p id="identify-modal-sub" class="identify-sub"></p></div>
+<button id="identify-close" class="icon-btn identify-close" type="button" aria-label="Close identify dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+</div>
+<div class="identify-controls">
+<div class="identify-field"><span class="identify-label">Type</span>
+<div id="identify-kind-group" class="identify-chip-group" role="radiogroup" aria-label="Media type">
+<button type="button" class="chip active" data-kind="movies" aria-checked="true">Film</button>
+<button type="button" class="chip" data-kind="shows" aria-checked="false">Show</button>
+<button type="button" class="chip" data-kind="anime" aria-checked="false">Anime</button>
+</div></div>
+<div id="identify-scope-row" class="identify-field hidden"><span class="identify-label">Apply to</span>
+<div id="identify-scope-group" class="identify-chip-group" role="radiogroup" aria-label="Identify scope">
+<button type="button" class="chip active" data-scope="folder" aria-checked="true">This folder</button>
+<button type="button" class="chip" data-scope="file" aria-checked="false">Just this file</button>
+</div></div>
+</div>
+<form id="identify-search-form" class="identify-search-form"><label class="sr-only" for="identify-query">Search title</label><input id="identify-query" type="text" placeholder="Search title online..." autocomplete="off"><button id="identify-search-btn" class="identify-btn identify-btn-secondary" type="submit">Search</button></form>
+<p id="identify-search-status" class="identify-status" aria-live="polite"></p>
+<div id="identify-results" class="identify-results" role="list"></div>
+<div class="identify-manual">
+<label class="identify-input-wrap identify-title-wrap"><span>Title to save</span><input id="identify-title" type="text" placeholder="Enter title"></label>
+<label class="identify-input-wrap identify-year-wrap"><span>Year</span><input id="identify-year" type="number" min="1800" max="2200" placeholder="Optional"></label>
+</div>
+<div class="identify-actions"><button id="identify-cancel" class="identify-btn identify-btn-secondary" type="button">Cancel</button><button id="identify-save" class="identify-btn identify-btn-primary" type="button">Save match</button></div>
+</div>
+</div>
+<template id="card-template"><button class="card" type="button" role="listitem"><span class="card-thumb"><img class="thumb-img" alt="" decoding="async"><span class="card-letter"></span><span class="card-badge"></span><span class="card-play-overlay" aria-hidden="true"><span class="card-play-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg></span></span><span class="card-progress hidden"><span class="card-progress-fill"></span></span></span><span class="card-info"><span class="card-title"></span><span class="card-subtitle hidden"></span><span class="card-meta"><span class="card-size"></span><span class="meta-dot" aria-hidden="true">•</span><span class="card-date"></span></span></span></button></template>
 
   <script src="/static/player-session.js"></script>
   <script src="/static/transport.js"></script>

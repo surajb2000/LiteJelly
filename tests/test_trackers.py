@@ -288,6 +288,7 @@ class TrackerSyncWorkerTests(unittest.TestCase):
 
         with mock.patch("litejelly.trackers.open_remote", side_effect=fake_open):
             handled = self.worker.process_due_once()
+            self.worker.stop()
         self.assertEqual(handled, 2)
         self.assertEqual(self.store.count_tracker_queue(self.profile_id), 0)
         # Verify refreshed MAL token was persisted & AniList mapping cached.
@@ -488,10 +489,12 @@ class TrackerHttpRoutesTests(unittest.TestCase):
             st, bob_acc, _ = self._req("GET", "/api/trackers", cookie=bob_cookie)
             self.assertEqual(bob_acc["accounts"], [])
 
-            # Manual sync queues AniList and drains cleanly
+            # Manual sync queues AniList and drains cleanly inside the mock
             st, synced, _ = self._req("POST", "/api/trackers/sync", {"id": anime_vid.id}, cookie=alice_cookie)
             self.assertEqual(st, 200)
             self.assertEqual(synced["queued"], ["anilist"])
+            self.app.trackers.process_due_once()
+            self.app.trackers.stop()
 
             # Trakt search works
             st, hits, _ = self._req("GET", "/api/trackers/search?provider=trakt&kind=movie&q=Perfect+Days", cookie=alice_cookie)

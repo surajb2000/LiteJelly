@@ -582,6 +582,7 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         for target in (
             "trapFocus(el.authGate, event)",
             "trapFocus(el.accountModal, event)",
+            "trapFocus(el.trackersModal, event)",
             "trapFocus(el.themeModal, event)",
             "trapFocus(el.viewerPicker, event)",
             "trapFocus(el.identifyModal, event)",
@@ -638,6 +639,16 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         self.assertIn("transport.markStall()", app)
         self.assertIn("transport.onPlaying()", app)
         self.assertIn("subtitles.realign", app)
+
+    def test_trackers_modal_and_item_triggers_exist(self):
+        html = read("index.html")
+        app = read("app.js")
+        lib_view = read("library-view.js")
+        for el_id in ("trackers-modal", "series-tracker-btn", "trakt-device-box", "anilist-token-form"):
+            self.assertIn(f'id="{el_id}"', html)
+        self.assertIn("openTrackersModal", app)
+        self.assertIn("API.trackers", app)
+        self.assertIn("el.seriesTrackerBtn", lib_view)
 
 
 if __name__ == "__main__":
