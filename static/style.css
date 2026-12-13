@@ -997,6 +997,8 @@ body.auth-screen #topbar,body.auth-screen #library{display:none;}
 .auth-qc-code{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:1.5rem;font-weight:700;letter-spacing:.18em;color:var(--accent);margin:4px 0;}
 .auth-qc-status{margin:2px 0 12px;font-size:var(--fs-meta);color:var(--text-secondary);}
 .account-panel{max-width:540px;}
+.account-actions{flex-wrap:wrap;justify-content:flex-start;margin:-4px;}
+.account-actions > *{margin:4px;}
 .theme-swatches{display:flex;flex-wrap:wrap;align-items:center;}
 .theme-swatches > *{margin-right:10px;margin-bottom:8px;}
 .theme-swatch{width:34px;height:34px;border-radius:50%;border:2px solid rgba(255,255,255,.25);cursor:pointer;transition:transform .14s ease,border-color .14s ease;}

@@ -28,10 +28,10 @@
 <div class="topbar-right">
 <div id="search-box" class="search-box"><svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" id="search-input" placeholder="Search" autocomplete="off" spellcheck="false" aria-label="Search videos"><span id="search-badge" class="search-badge hidden" aria-hidden="true"></span></div>
 <button id="viewer-btn" type="button" class="viewer-btn hidden" title="Switch profile" aria-label="Switch profile" aria-haspopup="dialog"></button>
-<button id="account-btn" type="button" class="viewer-btn account-chip hidden" title="Account &amp; TV Link" aria-label="Account" aria-haspopup="dialog"></button>
+<button id="account-btn" type="button" class="viewer-btn account-chip hidden" title="User Settings" aria-label="User Settings" aria-haspopup="dialog"></button>
 <button id="theme-btn" type="button" class="icon-btn" title="Theme &amp; colors" aria-label="Theme and colors" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg></button>
 <button id="rescan-btn" class="icon-btn" title="Rescan library" aria-label="Rescan library"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></button>
-<a id="settings-link" class="icon-btn" href="/admin" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></a>
+<a id="settings-link" class="icon-btn" href="/admin" title="Admin Settings" aria-label="Admin Settings"><svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></a>
 <button id="fullscreen-btn" class="icon-btn" title="Toggle fullscreen" aria-label="Toggle fullscreen"><svg class="fs-icon-enter" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><svg class="fs-icon-exit hidden" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg></button>
 <span id="media-count" class="sr-only">0 videos</span>
 </div>
@@ -186,8 +186,6 @@
 <div id="auth-account-grid" class="auth-account-grid" role="list"></div>
 <div class="auth-profile-footer">
 <button id="auth-add-account" class="identify-btn identify-btn-primary" type="button">+ Add account</button>
-<button id="auth-trackers-btn" class="identify-btn identify-btn-secondary hidden" type="button">Trackers</button>
-<button id="auth-link-tv-btn" class="identify-btn identify-btn-secondary hidden" type="button">Link a TV</button>
 <button id="auth-logout-all" class="identify-btn identify-btn-secondary hidden" type="button">Sign out all</button>
 </div>
 </div>
@@ -219,8 +217,8 @@
 <div id="account-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
 <div class="identify-panel account-panel">
 <div class="identify-head">
-<div class="identify-head-text"><h2 id="account-modal-title">Account</h2><p id="account-modal-sub" class="identify-sub"></p></div>
-<button id="account-close" class="icon-btn identify-close" type="button" aria-label="Close account dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+<div class="identify-head-text"><h2 id="account-modal-title">User Settings</h2><p id="account-modal-sub" class="identify-sub"></p></div>
+<button id="account-close" class="icon-btn identify-close" type="button" aria-label="Close user settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
 </div>
 <form id="qc-approve-form" class="identify-search-form">
 <label class="sr-only" for="qc-approve-code">TV Quick Connect code</label>
@@ -228,8 +226,10 @@
 <button id="qc-approve-btn" class="identify-btn identify-btn-primary" type="submit">Link TV</button>
 </form>
 <p id="qc-approve-status" class="identify-status" aria-live="polite"></p>
-<div class="identify-actions">
+<div class="identify-actions account-actions">
 <button id="account-trackers-btn" class="identify-btn identify-btn-secondary" type="button">Trackers</button>
+<button id="account-theme-btn" class="identify-btn identify-btn-secondary" type="button">Theme</button>
+<button id="account-switch-btn" class="identify-btn identify-btn-secondary" type="button">Switch user</button>
 <button id="account-logout" class="identify-btn identify-btn-secondary" type="button">Sign out</button>
 </div>
 </div>

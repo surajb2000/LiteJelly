@@ -850,8 +850,6 @@
    el.authAccountGrid.appendChild(tile);
    });
    if (el.authLogoutAll) el.authLogoutAll.classList.toggle('hidden', list.length < 2);
-   if (el.authTrackersBtn) el.authTrackersBtn.classList.toggle('hidden', !state.authUser);
-   if (el.authLinkTvBtn) el.authLinkTvBtn.classList.toggle('hidden', !state.authUser);
   }
 
  function setAuthView(mode) {
@@ -3133,8 +3131,6 @@
    el.authProfilesView = $('#auth-profiles-view');
    el.authAccountGrid = $('#auth-account-grid');
    el.authAddAccount = $('#auth-add-account');
-   el.authTrackersBtn = $('#auth-trackers-btn');
-   el.authLinkTvBtn = $('#auth-link-tv-btn');
    el.authLogoutAll = $('#auth-logout-all');
    el.authSigninView = $('#auth-signin-view');
    el.authShowProfiles = $('#auth-show-profiles');
@@ -3157,6 +3153,8 @@
    el.qcApproveBtn = $('#qc-approve-btn');
    el.qcApproveStatus = $('#qc-approve-status');
    el.accountTrackersBtn = $('#account-trackers-btn');
+   el.accountThemeBtn = $('#account-theme-btn');
+   el.accountSwitchBtn = $('#account-switch-btn');
    el.accountLogout = $('#account-logout');
    el.trackersModal = $('#trackers-modal');
    el.trackersClose = $('#trackers-close');
@@ -3689,26 +3687,26 @@
 
    $('#fullscreen-btn').addEventListener('click', toggleFullscreen);
    el.viewerBtn.addEventListener('click', openViewerPicker);
-   if (el.accountBtn) el.accountBtn.addEventListener('click', () => openAuthGate('profiles'));
+   if (el.accountBtn) el.accountBtn.addEventListener('click', () => openAccountModal(''));
    if (el.authBackLibrary) el.authBackLibrary.addEventListener('click', () => closeAuthGate(true));
    if (el.authAddAccount) el.authAddAccount.addEventListener('click', () => setAuthView('signin'));
    if (el.authShowProfiles) el.authShowProfiles.addEventListener('click', () => setAuthView('profiles'));
-   if (el.authLinkTvBtn) {
-   el.authLinkTvBtn.addEventListener('click', () => {
-    closeAuthGate();
-    openAccountModal('');
-   });
-  }
-   if (el.authTrackersBtn) {
-   el.authTrackersBtn.addEventListener('click', () => {
-    closeAuthGate();
-    openTrackersModal('', '', '');
-   });
-  }
    if (el.accountTrackersBtn) {
    el.accountTrackersBtn.addEventListener('click', () => {
     closeAccountModal();
     openTrackersModal('', '', '');
+   });
+  }
+   if (el.accountThemeBtn) {
+   el.accountThemeBtn.addEventListener('click', () => {
+    closeAccountModal();
+    openThemeModal();
+   });
+  }
+   if (el.accountSwitchBtn) {
+   el.accountSwitchBtn.addEventListener('click', () => {
+    closeAccountModal();
+    openAuthGate('profiles');
    });
   }
    if (el.trackersClose) el.trackersClose.addEventListener('click', closeTrackersModal);

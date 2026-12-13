@@ -649,6 +649,11 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         self.assertIn("openTrackersModal", app)
         self.assertIn("API.trackers", app)
         self.assertIn("el.seriesTrackerBtn", lib_view)
+        self.assertNotIn("auth-trackers-btn", html)
+        self.assertIn('id="account-trackers-btn"', html)
+        self.assertIn('id="account-switch-btn"', html)
+        self.assertIn('id="account-theme-btn"', html)
+        self.assertIn("User Settings", html)
 
     def test_batch1_ui_polish_rules(self):
         css = read("style.css")
