@@ -945,6 +945,7 @@ class Library:
     def _walk(self, dirs) -> list[Video]:
         drafts: list[dict] = []
         artwork = ArtworkIndex()
+        folder_nfo_cache: dict[tuple[str, Path], object] = {}
         for index, entry in enumerate(dirs):
             root_dir = entry.path
             base = Path(root_dir)
@@ -982,7 +983,10 @@ class Library:
                                 anonymous_title = True
 
                         # Sidecar & folder .nfo metadata beats filename heuristics.
-                        folder_nfo = read_folder_nfo(full, base)
+                        nfo_cache_key = (root_key, full.parent)
+                        if nfo_cache_key not in folder_nfo_cache:
+                            folder_nfo_cache[nfo_cache_key] = read_folder_nfo(full, base)
+                        folder_nfo = folder_nfo_cache[nfo_cache_key]
                         nfo = read_nfo(full)
                         combined_nfo = _combine_nfo_meta(folder_nfo, nfo)
                         has_explicit_show = bool(

@@ -241,6 +241,34 @@ class CatalogCacheAndEvictionTests(unittest.TestCase):
         broker.close()
         self.assertIsNone(q1.get_nowait())
 
+    def test_walk_memoizes_folder_nfo_reads_per_directory(self):
+        from litejelly.config import MediaDir
+        from litejelly.library import Library
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            show = root / "Shows" / "Example"
+            show.mkdir(parents=True)
+            (show / "tvshow.nfo").write_text("<tvshow><title>Example</title></tvshow>", encoding="utf-8")
+            for ep in range(1, 6):
+                (show / f"Example - S01E0{ep}.mkv").write_bytes(b"video" * 64)
+            lib = Library([MediaDir(str(root / "Shows"), "shows")])
+            with mock.patch("litejelly.library.read_folder_nfo",
+                            wraps=__import__("litejelly.library", fromlist=["read_folder_nfo"]).read_folder_nfo) as spy:
+                lib.scan(force=True)
+            self.assertEqual(len(lib.videos), 5)
+            self.assertEqual(spy.call_count, 1)
+
+    def test_tracker_and_auth_routes_extracted_from_web(self):
+        from litejelly.auth_routes import AuthRoutes
+        from litejelly.tracker_routes import TrackerRoutes
+        from litejelly.web import Routes
+
+        self.assertTrue(hasattr(TrackerRoutes, "trackers_list"))
+        self.assertTrue(hasattr(AuthRoutes, "auth_session"))
+        self.assertFalse(hasattr(Routes, "trackers_list"))
+        self.assertFalse(hasattr(Routes, "auth_session"))
+
 
 if __name__ == "__main__":
     unittest.main()

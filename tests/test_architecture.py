@@ -74,6 +74,8 @@ MODULE_TIERS: dict[str, int] = {
     # Tier 3: HTTP delivery & route handlers
     "admin": 3,
     "admin_routes": 3,
+    "auth_routes": 3,
+    "tracker_routes": 3,
     "web": 3,
 }
 
@@ -168,7 +170,7 @@ def _find_handler_ast(module_name: str, class_name: str, method_name: str) -> as
 class ArchitectureLayerTests(unittest.TestCase):
     """Enforce HTTP-layer boundaries, acyclic imports, and Python hygiene."""
 
-    HTTP_LAYER_MODULES = {"admin", "admin_routes", "web"}
+    HTTP_LAYER_MODULES = {"admin", "admin_routes", "auth_routes", "tracker_routes", "web"}
 
     def test_no_upward_or_circular_imports(self):
         modules = sorted(p.stem for p in PACKAGE_DIR.glob("*.py"))
@@ -188,9 +190,11 @@ class ArchitectureLayerTests(unittest.TestCase):
                         f"must not import {dep} (tier {MODULE_TIERS[dep]})",
                     )
 
-        # HTTP sub-rule: admin_routes and admin must never import web.
+        # HTTP sub-rule: handler modules must never import web.
         self.assertNotIn("web", graph["admin_routes"])
         self.assertNotIn("web", graph["admin"])
+        self.assertNotIn("web", graph["auth_routes"])
+        self.assertNotIn("web", graph["tracker_routes"])
 
         # DFS cycle detection across the package.
         visiting: set[str] = set()

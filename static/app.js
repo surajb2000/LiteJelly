@@ -299,6 +299,13 @@
    });
   }
 
+ async function postJSONData(url, payload, signal) {
+   const resp = await postJSON(url, payload, signal);
+   let data = {};
+   try { data = await resp.json(); } catch (err) { data = {}; }
+   return { ok: resp.ok, status: resp.status, data: data || {} };
+  }
+
  function cancelRetry(timerKey) {
    if (state[timerKey]) clearTimeout(state[timerKey]);
    state[timerKey] = null;
@@ -931,10 +938,9 @@
  async function switchAccount(sid) {
    if (!sid) return;
    try {
-   const resp = await postJSON(API.authSwitch, { sid: sid });
-   const data = await resp.json();
-   if (!resp.ok || !data || !data.ok) {
-    showToast((data && data.error) || 'Please sign in again.', 3000);
+   const { ok, data } = await postJSONData(API.authSwitch, { sid: sid });
+   if (!ok || !data.ok) {
+    showToast(data.error || 'Please sign in again.', 3000);
     state.accounts = (state.accounts || []).filter(a => a.sid !== sid);
     setAuthView(state.accounts.length ? 'profiles' : 'signin');
     return;
@@ -957,10 +963,9 @@
    el.authError.classList.add('hidden');
   }
    try {
-   const resp = await postJSON(API.authLogin, { username: username, password: password });
-   const data = await resp.json();
-   if (!resp.ok || !data || !data.ok) {
-    const msg = (data && data.errors && data.errors[0]) || (data && data.error) || 'Sign-in failed';
+   const { ok, data } = await postJSONData(API.authLogin, { username: username, password: password });
+   if (!ok || !data.ok) {
+    const msg = (data.errors && data.errors[0]) || data.error || 'Sign-in failed';
     if (el.authError) {
      el.authError.textContent = msg;
      el.authError.classList.remove('hidden');
@@ -1118,9 +1123,8 @@
 
  async function postTrackerAction(endpoint, payload) {
    try {
-   const resp = await postJSON(endpoint, viewerPayload(payload));
-   const data = await resp.json();
-   if (!resp.ok) throw new Error((data && data.error) || 'Tracker action failed');
+   const { ok, data } = await postJSONData(endpoint, viewerPayload(payload));
+   if (!ok) throw new Error(data.error || 'Tracker action failed');
    await refreshTrackersState();
    return data;
    } catch (err) {
@@ -1245,11 +1249,10 @@
    if (!code) return;
    if (el.qcApproveBtn) el.qcApproveBtn.disabled = true;
    try {
-   const resp = await postJSON(API.quickConnectApprove, { code: code });
-   const data = await resp.json();
-   if (!resp.ok || !data || !data.ok) {
+   const { ok, data } = await postJSONData(API.quickConnectApprove, { code: code });
+   if (!ok || !data.ok) {
     if (el.qcApproveStatus) {
-     el.qcApproveStatus.textContent = (data && data.error) || 'Code expired or not found';
+     el.qcApproveStatus.textContent = data.error || 'Code expired or not found';
     }
     return;
    }
