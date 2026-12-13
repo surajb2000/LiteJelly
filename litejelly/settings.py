@@ -24,7 +24,7 @@ SETTINGS_FILE = "settings.json"
 CONTENT_TYPES = ("mixed", "movies", "shows", "anime")
 
 # Changing these needs a restart, so they are saved but not applied live.
-RESTART_REQUIRED = ("port", "host")
+RESTART_REQUIRED = ("port", "host", "log_to_file", "log_max_mb", "log_backups")
 
 PRESETS = (
     "ultrafast", "superfast", "veryfast", "faster", "fast",

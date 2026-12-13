@@ -469,3 +469,23 @@ class UserAuthHttpTests(unittest.TestCase):
         )
         self.assertEqual(st, 429)
         self.assertFalse(body["ok"])
+
+    def test_delete_profile_blocks_user_owned_profile(self):
+        from litejelly.store import ProfileError
+        user = self.app.progress.create_user(
+            "carol",
+            auth.hash_password("CarolPass123!", iterations=1000),
+            display_name="Carol",
+        )
+        with self.assertRaises(ProfileError):
+            self.app.progress.delete_profile(user["profile_id"])
+        self.assertIsNotNone(self.app.progress.get_user(user["id"]))
+
+        cookie = self._admin_login()
+        st, body, _ = self._req(
+            "POST", "/api/admin/profiles/delete",
+            {"id": user["profile_id"]},
+            cookie=cookie, extra=WRITE_HEADERS,
+        )
+        self.assertEqual(st, 409)
+        self.assertIn("Delete the user instead", body.get("error", ""))

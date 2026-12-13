@@ -318,6 +318,14 @@ class ProgressStore:
             if self._conn.execute("SELECT 1 FROM profiles WHERE id = ?",
                                   (profile_id,)).fetchone() is None:
                 raise UnknownProfile(profile_id)
+            owner = self._conn.execute(
+                "SELECT username FROM users WHERE profile_id = ? LIMIT 1",
+                (profile_id,),
+            ).fetchone()
+            if owner is not None:
+                raise ProfileError(
+                    f"Profile belongs to user '{owner['username']}'. Delete the user instead"
+                )
             if self._conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] <= 1:
                 raise ProfileError("The last profile cannot be deleted")
             removed = self._conn.execute("DELETE FROM progress WHERE profile_id = ?",

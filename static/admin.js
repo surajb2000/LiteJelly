@@ -16,6 +16,7 @@
     restartFields: [],
     localIp: '',
     port: 0,
+    userCount: 0,
     keyChecks: {}
   };
 
@@ -360,6 +361,7 @@
 
     state.port = settings.port || state.port;
     $('setup').hidden = dirs.length > 0;
+    syncProfilesCard();
   }
 
   // The select only lists common rungs; keep a custom value from config.json.
@@ -809,7 +811,16 @@
     }
   }
 
+  function syncProfilesCard() {
+    var card = $('card-profiles');
+    var req = $('require_viewer_login');
+    if (!card || !req) { return; }
+    card.hidden = req.checked && state.userCount > 0;
+  }
+
   function renderUsers(users, sessions) {
+    state.userCount = (users || []).length;
+    syncProfilesCard();
     var host = $('users-list');
     if (host) {
       clear(host);
@@ -1428,6 +1439,9 @@
     $('os-test').addEventListener('click', testOpenSubtitles);
     $('os-forget').addEventListener('click', forgetOpenSubtitles);
     $('profile-add').addEventListener('click', addProfile);
+    if ($('require_viewer_login')) {
+      $('require_viewer_login').addEventListener('change', syncProfilesCard);
+    }
     if ($('user-add')) { $('user-add').addEventListener('click', createUser); }
     if ($('user-new-all-dirs')) {
       $('user-new-all-dirs').addEventListener('change', function () {

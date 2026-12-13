@@ -235,6 +235,21 @@ class RestartRequiredTests(unittest.TestCase):
             {"port": 9000, "host": "127.0.0.1"})
         self.assertEqual(sorted(changed), ["host", "port"])
 
+    def test_log_file_fields_require_restart(self):
+        changed = settings.restart_required(
+            {"log_to_file": True, "log_max_mb": 2, "log_backups": 3},
+            {"log_to_file": False, "log_max_mb": 5, "log_backups": 3},
+        )
+        self.assertEqual(sorted(changed), ["log_max_mb", "log_to_file"])
+
+    def test_admin_ui_separates_trackers_card_and_profile_sync(self):
+        static_dir = Path(__file__).resolve().parent.parent / "static"
+        admin_html = (static_dir / "admin.html").read_text(encoding="utf-8")
+        admin_js = (static_dir / "admin.js").read_text(encoding="utf-8")
+        self.assertIn('id="card-trackers"', admin_html)
+        self.assertIn('id="card-profiles"', admin_html)
+        self.assertIn("function syncProfilesCard()", admin_js)
+
 
 class SettingsFileTests(unittest.TestCase):
     def setUp(self):

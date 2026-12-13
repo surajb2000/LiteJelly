@@ -522,7 +522,13 @@ class AdminRoutes:
         # Compare the restart-required ones against what is actually running so
         # a no-op save neither persists a temporary CLI override nor claims a
         # restart is needed.
-        running = {"port": h.app.config.port, "host": h.app.config.host}
+        running = {
+            "port": h.app.config.port,
+            "host": h.app.config.host,
+            "log_to_file": h.app.config.log_to_file,
+            "log_max_mb": h.app.config.log_max_mb,
+            "log_backups": h.app.config.log_backups,
+        }
         for key, current in running.items():
             if key in clean and clean[key] == current and key not in existing:
                 del clean[key]

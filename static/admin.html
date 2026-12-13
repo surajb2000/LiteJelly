@@ -231,8 +231,14 @@
             emailed by omdbapi.com.
           </p>
         </div>
+      </section>
 
-        <h3 class="provider-group-title">Watch-progress trackers (OAuth apps &amp; scrobble)</h3>
+      <section class="card" id="card-trackers">
+        <h2>Watch-progress trackers</h2>
+        <p class="hint">
+          AniList, MyAnimeList &amp; Trakt.tv sync per viewer account and work
+          even when online metadata lookups are off.
+        </p>
         <div class="field">
           <label for="tracker_scrobble_percent">Auto-scrobble threshold (%)</label>
           <input type="number" id="tracker_scrobble_percent" name="tracker_scrobble_percent"
@@ -544,7 +550,7 @@
         <ul class="profiles" id="sessions-list"></ul>
       </section>
 
-      <section class="card">
+      <section class="card" id="card-profiles">
         <h2>Profiles</h2>
         <p class="hint">
           Each profile keeps its own watch history and Continue Watching. With
