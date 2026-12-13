@@ -155,6 +155,35 @@ class UserAuthHttpTests(unittest.TestCase):
             parsed = raw
         return resp.status, parsed, set_cookie
 
+    def _req_jar(self, jar: dict[str, str], method: str, path: str, body=None, extra=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        headers = dict(extra or {})
+        if jar:
+            headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in jar.items())
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            headers.setdefault("Origin", f"http://127.0.0.1:{self.port}")
+            raw_body = json.dumps(body)
+        else:
+            raw_body = None
+        conn.request(method, path, body=raw_body, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        for sc in resp.headers.get_all("Set-Cookie") or []:
+            nv = sc.split(";", 1)[0]
+            if "=" in nv:
+                k, v = nv.split("=", 1)
+                if "Max-Age=0" in sc or v == "":
+                    jar.pop(k, None)
+                else:
+                    jar[k] = v
+        conn.close()
+        try:
+            parsed = json.loads(raw.decode("utf-8")) if raw else {}
+        except ValueError:
+            parsed = raw
+        return resp.status, parsed
+
     def _admin_login(self):
         status, _, cookie = self._req(
             "POST", "/api/admin/login",
@@ -165,11 +194,30 @@ class UserAuthHttpTests(unittest.TestCase):
         return cookie.split(";")[0]
 
     def test_default_user_mode_isolation_persistence_and_quick_connect(self):
-        # 1. User Mode is ON by default once an account exists.
+        # 1. User Mode is ON by default once an account exists, and reports has_users=False.
         status, sess, _ = self._req("GET", "/api/auth/session")
         self.assertEqual(status, 200)
         self.assertFalse(sess["authenticated"])
         self.assertTrue(sess["auth_required"])
+        self.assertFalse(sess["has_users"])
+
+        # Master admin account cannot sign in on the viewer login endpoint.
+        st, _, _ = self._req(
+            "POST", "/api/auth/login",
+            {"username": ADMIN_USER, "password": ADMIN_PASS},
+        )
+        self.assertEqual(st, 401)
+        self.app.viewer_throttle.record_success("127.0.0.1")
+
+        # Master admin cannot approve a viewer TV Quick-Connect without a viewer account.
+        st, qc_pre, _ = self._req("POST", "/api/auth/quick-connect", {})
+        self.assertEqual(st, 200)
+        admin_cookie = self._admin_login()
+        st, _, _ = self._req(
+            "POST", "/api/auth/quick-connect/approve",
+            {"code": qc_pre["code"]}, cookie=admin_cookie,
+        )
+        self.assertEqual(st, 401)
 
         for route in (
             "/api/library",
@@ -344,6 +392,69 @@ class UserAuthHttpTests(unittest.TestCase):
         self.assertFalse(self.app.viewer_auth_required())
         st, _, _ = self._req("GET", "/api/library")
         self.assertEqual(st, 200)
+
+    def test_multi_account_vault_switch_and_selective_logout(self):
+        admin_cookie = self._admin_login()
+        self._req(
+            "POST", "/api/admin/users",
+            {
+                "username": "alice", "display_name": "Alice",
+                "password": "alice-password-1", "role": "member",
+                "allow_all_dirs": False, "allowed_roots": [str(self.anime_dir)],
+                "allowed_categories": ["anime"],
+            },
+            cookie=admin_cookie, extra=WRITE_HEADERS,
+        )
+        self._req(
+            "POST", "/api/admin/users",
+            {
+                "username": "bob", "display_name": "Bob",
+                "password": "bob-password-1", "role": "member",
+                "allow_all_dirs": True, "allowed_categories": ["movies", "shows", "anime", "unrecognized"],
+            },
+            cookie=admin_cookie, extra=WRITE_HEADERS,
+        )
+
+        jar: dict[str, str] = {}
+        st, res_a = self._req_jar(jar, "POST", "/api/auth/login",
+                                   {"username": "alice", "password": "alice-password-1"})
+        self.assertEqual(st, 200)
+        self.assertEqual(len(res_a["accounts"]), 1)
+        alice_sid = res_a["accounts"][0]["sid"]
+
+        st, res_b = self._req_jar(jar, "POST", "/api/auth/login",
+                                   {"username": "bob", "password": "bob-password-1"})
+        self.assertEqual(st, 200)
+        self.assertEqual({a["username"] for a in res_b["accounts"]}, {"alice", "bob"})
+        bob_sid = next(a["sid"] for a in res_b["accounts"] if a["username"] == "bob")
+
+        # Bob sees both videos; switching to Alice returns only Anime without re-entering password.
+        st, lib_b = self._req_jar(jar, "GET", "/api/library")
+        self.assertEqual(st, 200)
+        self.assertEqual(len(lib_b["videos"]), 2)
+
+        st, sw = self._req_jar(jar, "POST", "/api/auth/switch", {"sid": alice_sid})
+        self.assertEqual(st, 200)
+        self.assertEqual(sw["user"]["username"], "alice")
+        st, lib_a = self._req_jar(jar, "GET", "/api/library")
+        self.assertEqual(st, 200)
+        self.assertEqual([v["id"] for v in lib_a["videos"]], [self.anime_video.id])
+
+        # Logging out only Bob leaves Alice active on the same browser.
+        st, out_b = self._req_jar(jar, "POST", "/api/auth/logout", {"sid": bob_sid})
+        self.assertEqual(st, 200)
+        self.assertFalse(out_b["signed_out_active"])
+        self.assertEqual([a["username"] for a in out_b["accounts"]], ["alice"])
+        st, sess = self._req_jar(jar, "GET", "/api/auth/session")
+        self.assertTrue(sess["authenticated"])
+        self.assertEqual(sess["user"]["username"], "alice")
+
+        # Sign out all clears both active and vault cookies.
+        st, out_all = self._req_jar(jar, "POST", "/api/auth/logout", {"all": True})
+        self.assertEqual(st, 200)
+        self.assertEqual(out_all["accounts"], [])
+        st, _ = self._req_jar(jar, "GET", "/api/library")
+        self.assertEqual(st, 401)
 
     def test_viewer_login_throttle(self):
         for _ in range(auth.MAX_FAILURES):

@@ -194,6 +194,68 @@ def _public_user(viewer: dict | None) -> dict | None:
     }
 
 
+_DUMMY_PW_HASH = admin_accounts.hash_password("litejelly-timing-pad", iterations=1000)
+
+
+def _remembered_accounts(h, *, override_tokens: list[str] | None = None,
+                         active_token: str | None = None) -> tuple[list[dict], list[str]]:
+    app = h.app
+    active_tok = admin_auth.viewer_session_token(h.headers) if active_token is None else active_token
+    if override_tokens is not None:
+        candidates = list(override_tokens)
+    else:
+        candidates = admin_auth.viewer_vault_tokens(h.headers)
+        if active_tok and active_tok not in candidates:
+            candidates.append(active_tok)
+    accounts: list[dict] = []
+    valid_tokens: list[str] = []
+    seen_users: set[int] = set()
+    lifetime = admin_accounts.VIEWER_SESSION_LIFETIME
+    for tok in candidates:
+        if not tok:
+            continue
+        info = app.progress.validate_session(admin_accounts.token_hash(tok), lifetime=lifetime)
+        if info is None or int(info.get("id", 0)) <= 0:
+            continue
+        uid = int(info["id"])
+        if uid in seen_users:
+            continue
+        seen_users.add(uid)
+        valid_tokens.append(tok)
+        prefs = app.progress.get_preferences(int(info["profile_id"]))
+        accounts.append({
+            "sid": admin_accounts.token_hash(tok)[:12],
+            "username": info["username"],
+            "display_name": info["display_name"],
+            "role": info["role"],
+            "active": bool(active_tok and tok == active_tok),
+            "theme": prefs.get("theme"),
+        })
+    return accounts, valid_tokens
+
+
+def _vault_add_token(h, new_tok: str, new_user_id: int) -> list[str]:
+    app = h.app
+    existing = admin_auth.viewer_vault_tokens(h.headers)
+    active_tok = admin_auth.viewer_session_token(h.headers)
+    if active_tok and active_tok not in existing:
+        existing.append(active_tok)
+    kept: list[str] = []
+    lifetime = admin_accounts.VIEWER_SESSION_LIFETIME
+    for tok in existing:
+        if not tok or tok == new_tok:
+            continue
+        info = app.progress.validate_session(admin_accounts.token_hash(tok), lifetime=lifetime)
+        if info is None or int(info.get("id", 0)) <= 0:
+            continue
+        if int(info["id"]) == int(new_user_id):
+            app.progress.revoke_session(admin_accounts.token_hash(tok))
+            continue
+        kept.append(tok)
+    kept.append(new_tok)
+    return kept[-admin_accounts.MAX_VAULT_TOKENS:]
+
+
 def _viewer_is_unrestricted(viewer: dict | None) -> bool:
     if viewer is None:
         return True
@@ -337,6 +399,7 @@ class Application:
             ("GET", "/api/config"): Routes.config,
             ("GET", "/api/auth/session"): Routes.auth_session,
             ("POST", "/api/auth/login"): Routes.auth_login,
+            ("POST", "/api/auth/switch"): Routes.auth_switch,
             ("POST", "/api/auth/logout"): Routes.auth_logout,
             ("POST", "/api/auth/quick-connect"): Routes.quick_connect_start,
             ("GET", "/api/auth/quick-connect"): Routes.quick_connect_status,
@@ -598,12 +661,17 @@ class Routes:
     def auth_session(h, query):
         app = h.app
         viewer = h.current_viewer()
+        if viewer is not None and int(viewer.get("id", 0)) <= 0:
+            viewer = None
         prefs = app.progress.get_preferences(int(viewer["profile_id"])) if viewer is not None else {}
+        accounts, _tokens = _remembered_accounts(h)
         h.send_json({
             "authenticated": viewer is not None,
             "auth_required": app.viewer_auth_required(),
+            "has_users": app.progress.has_users(),
             "user": _public_user(viewer),
             "preferences": prefs,
+            "accounts": accounts,
         })
 
     @staticmethod
@@ -632,19 +700,9 @@ class Routes:
         if user_record is not None and not user_record.get("disabled"):
             if admin_accounts.verify_password(password, user_record.get("password_hash", "")):
                 matched_user = user_record
-        elif app.credentials is not None:
-            name_ok = hmac.compare_digest(username, app.credentials.username)
-            pw_ok = admin_accounts.verify_password(password, app.credentials.password_hash)
-            if name_ok and pw_ok:
-                matched_user = {
-                    "id": 0,
-                    "username": app.credentials.username,
-                    "display_name": app.credentials.username,
-                    "profile_id": app.progress.default_profile(),
-                    "role": "admin",
-                    "allow_all_dirs": True,
-                    "allowed_categories": list(ALL_USER_CATEGORIES),
-                }
+        else:
+            # Spend the same verification cost even when unknown or master admin.
+            admin_accounts.verify_password(password, _DUMMY_PW_HASH)
 
         if matched_user is None:
             app.viewer_throttle.record_failure(client)
@@ -670,21 +728,129 @@ class Routes:
             lifetime=lifetime,
             device_label=device_label,
         )
-        cookie = admin_auth.build_viewer_cookie(raw_token, lifetime)
+        vault_tokens = _vault_add_token(h, raw_token, int(matched_user["id"]))
+        cookies = [
+            admin_auth.build_viewer_cookie(raw_token, lifetime),
+            admin_auth.build_vault_cookie(vault_tokens, lifetime),
+        ]
         prefs = app.progress.get_preferences(int(matched_user["profile_id"]))
+        accounts, _ = _remembered_accounts(h, override_tokens=vault_tokens, active_token=raw_token)
         h.send_json(
-            {"ok": True, "user": _public_user(matched_user), "preferences": prefs},
-            extra_headers={"Set-Cookie": cookie},
+            {
+                "ok": True,
+                "user": _public_user(matched_user),
+                "preferences": prefs,
+                "accounts": accounts,
+            },
+            extra_headers={"Set-Cookie": cookies},
+        )
+
+    @staticmethod
+    def auth_switch(h, query):
+        if h.cross_site_write():
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        sid = str(body.get("sid") or "").strip()
+        if not sid:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Account sid is required")
+            return
+        _, valid_tokens = _remembered_accounts(h)
+        target_tok = next(
+            (tok for tok in valid_tokens if admin_accounts.token_hash(tok)[:12] == sid),
+            None,
+        )
+        if target_tok is None:
+            h.send_api_error(HTTPStatus.UNAUTHORIZED, "Session expired. Please sign in again.")
+            return
+        lifetime = int(admin_accounts.VIEWER_SESSION_LIFETIME)
+        target_viewer = h.app.progress.validate_session(
+            admin_accounts.token_hash(target_tok),
+            lifetime=lifetime,
+        )
+        if target_viewer is None:
+            h.send_api_error(HTTPStatus.UNAUTHORIZED, "Session expired. Please sign in again.")
+            return
+        cookies = [
+            admin_auth.build_viewer_cookie(target_tok, lifetime),
+            admin_auth.build_vault_cookie(valid_tokens, lifetime),
+        ]
+        prefs = h.app.progress.get_preferences(int(target_viewer["profile_id"]))
+        accounts, _ = _remembered_accounts(h, override_tokens=valid_tokens, active_token=target_tok)
+        h.send_json(
+            {
+                "ok": True,
+                "user": _public_user(target_viewer),
+                "preferences": prefs,
+                "accounts": accounts,
+            },
+            extra_headers={"Set-Cookie": cookies},
         )
 
     @staticmethod
     def auth_logout(h, query):
         if h.cross_site_write():
             return
-        tok = admin_auth.viewer_session_token(h.headers)
-        if tok:
-            h.app.progress.revoke_session(admin_accounts.token_hash(tok))
-        h.send_json({"ok": True}, extra_headers={"Set-Cookie": admin_auth.clear_viewer_cookie()})
+        try:
+            length = int(h.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        body = h.read_json_body() if length > 0 else {}
+        if body is None:
+            return
+
+        app = h.app
+        active_tok = admin_auth.viewer_session_token(h.headers)
+        vault_toks = admin_auth.viewer_vault_tokens(h.headers)
+        if active_tok and active_tok not in vault_toks:
+            vault_toks.append(active_tok)
+
+        logout_all = bool(body.get("all"))
+        target_sid = str(body.get("sid") or "").strip()
+        lifetime = int(admin_accounts.VIEWER_SESSION_LIFETIME)
+        cookies: list[str] = []
+
+        if logout_all:
+            for tok in vault_toks:
+                app.progress.revoke_session(admin_accounts.token_hash(tok))
+            cookies = [admin_auth.clear_viewer_cookie(), admin_auth.clear_vault_cookie()]
+            h.send_json({"ok": True, "accounts": []}, extra_headers={"Set-Cookie": cookies})
+            return
+
+        if target_sid:
+            remaining_toks = []
+            removed_active = False
+            for tok in vault_toks:
+                if admin_accounts.token_hash(tok)[:12] == target_sid:
+                    app.progress.revoke_session(admin_accounts.token_hash(tok))
+                    if tok == active_tok:
+                        removed_active = True
+                else:
+                    remaining_toks.append(tok)
+            if removed_active:
+                cookies.append(admin_auth.clear_viewer_cookie())
+                next_active = ""
+            else:
+                next_active = active_tok
+            cookies.append(admin_auth.build_vault_cookie(remaining_toks, lifetime))
+            accounts, _ = _remembered_accounts(
+                h, override_tokens=remaining_toks, active_token=next_active)
+            h.send_json(
+                {"ok": True, "accounts": accounts, "signed_out_active": removed_active},
+                extra_headers={"Set-Cookie": cookies},
+            )
+            return
+
+        if active_tok:
+            app.progress.revoke_session(admin_accounts.token_hash(active_tok))
+        remaining_toks = [t for t in vault_toks if t != active_tok]
+        cookies = [
+            admin_auth.clear_viewer_cookie(),
+            admin_auth.build_vault_cookie(remaining_toks, lifetime),
+        ]
+        accounts, _ = _remembered_accounts(h, override_tokens=remaining_toks, active_token="")
+        h.send_json({"ok": True, "accounts": accounts}, extra_headers={"Set-Cookie": cookies})
 
     @staticmethod
     def quick_connect_start(h, query):
@@ -730,7 +896,11 @@ class Routes:
             lifetime=lifetime,
             device_label="TV Quick-Connect",
         )
-        cookie = admin_auth.build_viewer_cookie(raw_token, lifetime)
+        vault_tokens = _vault_add_token(h, raw_token, int(approval["user_id"]))
+        cookies = [
+            admin_auth.build_viewer_cookie(raw_token, lifetime),
+            admin_auth.build_vault_cookie(vault_tokens, lifetime),
+        ]
         user_obj = (
             app.progress.get_user(int(approval["user_id"]))
             if int(approval["user_id"]) > 0
@@ -745,14 +915,16 @@ class Routes:
             }
         )
         prefs = app.progress.get_preferences(int(approval["profile_id"]))
+        accounts, _ = _remembered_accounts(h, override_tokens=vault_tokens, active_token=raw_token)
         h.send_json(
             {
                 "status": "approved",
                 "authenticated": True,
                 "user": _public_user(user_obj),
                 "preferences": prefs,
+                "accounts": accounts,
             },
-            extra_headers={"Set-Cookie": cookie},
+            extra_headers={"Set-Cookie": cookies},
         )
 
     @staticmethod
@@ -761,16 +933,8 @@ class Routes:
             return
         app = h.app
         viewer = h.current_viewer()
-        if viewer is None and h.is_admin() and app.credentials is not None:
-            viewer = {
-                "id": 0,
-                "username": app.credentials.username,
-                "display_name": app.credentials.username,
-                "profile_id": app.progress.default_profile(),
-                "role": "admin",
-            }
-        if viewer is None:
-            h.send_api_error(HTTPStatus.UNAUTHORIZED, "Sign in before linking another device.")
+        if viewer is None or int(viewer.get("id", 0)) <= 0:
+            h.send_api_error(HTTPStatus.UNAUTHORIZED, "Sign in with a viewer account before linking a TV.")
             return
         body = h.read_json_body()
         if body is None:
@@ -1734,7 +1898,13 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
         for key, value in SECURITY_HEADERS.items():
             self.send_header(key, value)
         for key, value in headers.items():
-            if value is not None:
+            if value is None:
+                continue
+            if isinstance(value, (list, tuple)):
+                for item in value:
+                    if item is not None:
+                        self.send_header(key, str(item))
+            else:
                 self.send_header(key, str(value))
         self.end_headers()
 
@@ -1808,10 +1978,13 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
         token = admin_auth.viewer_session_token(self.headers)
         if not token:
             return None
-        return self.app.progress.validate_session(
+        info = self.app.progress.validate_session(
             admin_accounts.token_hash(token),
             lifetime=admin_accounts.VIEWER_SESSION_LIFETIME,
         )
+        if info is None or int(info.get("id", 0)) <= 0:
+            return None
+        return info
 
     def require_viewer(self) -> tuple[bool, dict | None]:
         """Enforce persistent viewer auth when User Mode is enabled."""

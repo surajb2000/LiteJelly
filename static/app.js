@@ -126,6 +126,7 @@
     profiles: '/api/profiles',
     authSession: '/api/auth/session',
     authLogin: '/api/auth/login',
+    authSwitch: '/api/auth/switch',
     authLogout: '/api/auth/logout',
     quickConnect: '/api/auth/quick-connect',
     quickConnectApprove: '/api/auth/quick-connect/approve',
@@ -148,6 +149,8 @@
     viewers: [],
     authRequired: false,
     authUser: null,
+    accounts: [],
+    hasUsers: true,
     preferences: {},
     pendingPairCode: '',
     qcState: null,
@@ -657,6 +660,7 @@
 
   async function refreshQuickConnect() {
     stopQuickConnect();
+    if (state.profile !== 'tv') return;
     if (el.authQcStatus) el.authQcStatus.textContent = 'Generating code...';
     try {
       const resp = await postJSON(API.quickConnect, {});
@@ -685,7 +689,7 @@
           '&secret=' + encodeURIComponent(current.secret);
         const data = await getJSON(url);
         if (data && data.status === 'approved' && data.user) {
-          completeSignedIn(data.user, data.preferences || {});
+          completeSignedIn(data.user, data.preferences || {}, data.accounts || []);
           return;
         }
         pollQuickConnect();
@@ -703,27 +707,116 @@
     return !!el.authGate && !el.authGate.classList.contains('hidden');
   }
 
-  function openAuthGate() {
+  function tileAccentColor(acct) {
+    const theme = acct && acct.theme;
+    if (theme && theme.seed === 'custom' && parseHexRgb(theme.custom)) return theme.custom;
+    if (theme && SEED_HEX[theme.seed]) return SEED_HEX[theme.seed];
+    return '#38bdf8';
+  }
+
+  function renderAuthProfiles() {
+    if (!el.authAccountGrid) return;
+    el.authAccountGrid.replaceChildren();
+    const list = Array.isArray(state.accounts) ? state.accounts : [];
+    list.forEach(acct => {
+      const tile = document.createElement('div');
+      tile.className = 'auth-account-tile' + (acct.active ? ' is-active' : '');
+      tile.setAttribute('role', 'listitem');
+
+      const pick = document.createElement('button');
+      pick.type = 'button';
+      pick.className = 'auth-account-pick';
+      const label = acct.display_name || acct.username || 'User';
+      pick.setAttribute('aria-label', 'Switch to ' + label);
+
+      const avatar = document.createElement('span');
+      avatar.className = 'auth-tile-avatar';
+      avatar.setAttribute('aria-hidden', 'true');
+      const bg = tileAccentColor(acct);
+      avatar.style.background = bg;
+      const rgb = parseHexRgb(bg);
+      if (rgb) {
+        const luma = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
+        avatar.style.color = luma > 0.55 ? '#04121f' : '#ffffff';
+      }
+      avatar.textContent = label.slice(0, 1).toUpperCase();
+
+      const name = document.createElement('span');
+      name.className = 'auth-tile-name';
+      name.textContent = label;
+
+      const user = document.createElement('span');
+      user.className = 'auth-tile-user';
+      user.textContent = '@' + acct.username + (acct.active ? ' \u2022 Active' : '');
+
+      pick.appendChild(avatar);
+      pick.appendChild(name);
+      pick.appendChild(user);
+      pick.addEventListener('click', () => switchAccount(acct.sid));
+
+      const out = document.createElement('button');
+      out.type = 'button';
+      out.className = 'auth-tile-logout';
+      out.textContent = 'Sign out';
+      out.setAttribute('aria-label', 'Sign out ' + label);
+      out.addEventListener('click', event => {
+        event.stopPropagation();
+        signOutAccount(acct.sid);
+      });
+
+      tile.appendChild(pick);
+      tile.appendChild(out);
+      el.authAccountGrid.appendChild(tile);
+    });
+    if (el.authLogoutAll) el.authLogoutAll.classList.toggle('hidden', list.length < 2);
+    if (el.authLinkTvBtn) el.authLinkTvBtn.classList.toggle('hidden', !state.authUser);
+  }
+
+  function setAuthView(mode) {
+    const accounts = Array.isArray(state.accounts) ? state.accounts : [];
+    const target = mode || (accounts.length ? 'profiles' : 'signin');
+    const showProfiles = target === 'profiles' && accounts.length > 0;
+    if (el.authProfilesView) el.authProfilesView.classList.toggle('hidden', !showProfiles);
+    if (el.authSigninView) el.authSigninView.classList.toggle('hidden', showProfiles);
+    if (el.authBackLibrary) el.authBackLibrary.classList.toggle('hidden', !state.authUser);
+    if (showProfiles) {
+      stopQuickConnect();
+      renderAuthProfiles();
+      const firstTile = el.authAccountGrid && el.authAccountGrid.querySelector('.auth-account-pick');
+      if (firstTile) firstTile.focus();
+      else if (el.authAddAccount) el.authAddAccount.focus();
+    } else {
+      if (el.authShowProfiles) el.authShowProfiles.classList.toggle('hidden', !accounts.length);
+      if (el.authNoUsersNote) el.authNoUsersNote.classList.toggle('hidden', !!state.hasUsers);
+      if (el.authUsername) el.authUsername.focus();
+      refreshQuickConnect();
+    }
+  }
+
+  function openAuthGate(mode) {
     if (!el.authGate) return;
     el.loading.classList.add('hidden');
     if (el.authError) {
       el.authError.textContent = '';
       el.authError.classList.add('hidden');
     }
+    document.body.classList.add('auth-screen');
     el.authGate.classList.remove('hidden');
-    if (el.authUsername) el.authUsername.focus();
-    refreshQuickConnect();
+    setAuthView(mode);
   }
 
   function closeAuthGate() {
     stopQuickConnect();
+    document.body.classList.remove('auth-screen');
     if (el.authGate) el.authGate.classList.add('hidden');
     if (el.authPassword) el.authPassword.value = '';
   }
 
-  function completeSignedIn(user, prefs) {
+  function completeSignedIn(user, prefs, accounts) {
     closeAuthGate();
     state.authUser = user;
+    state.hasUsers = true;
+    if (Array.isArray(accounts)) state.accounts = accounts;
     const profileId = user.profile_id || 1;
     const label = user.display_name || user.username || 'Account';
     state.viewer = { id: profileId, name: label };
@@ -750,6 +843,23 @@
     }
   }
 
+  async function switchAccount(sid) {
+    if (!sid) return;
+    try {
+      const resp = await postJSON(API.authSwitch, { sid: sid });
+      const data = await resp.json();
+      if (!resp.ok || !data || !data.ok) {
+        showToast((data && data.error) || 'Please sign in again.', 3000);
+        state.accounts = (state.accounts || []).filter(a => a.sid !== sid);
+        setAuthView(state.accounts.length ? 'profiles' : 'signin');
+        return;
+      }
+      completeSignedIn(data.user, data.preferences || {}, data.accounts || state.accounts);
+    } catch (err) {
+      showToast('Could not switch account', 3000);
+    }
+  }
+
   async function submitAuthLogin(event) {
     event.preventDefault();
     if (!el.authUsername || !el.authPassword) return;
@@ -772,7 +882,8 @@
         }
         return;
       }
-      completeSignedIn(data.user, data.preferences || {});
+      el.authUsername.value = '';
+      completeSignedIn(data.user, data.preferences || {}, data.accounts || []);
     } catch (err) {
       if (el.authError) {
         el.authError.textContent = 'Could not reach server';
@@ -831,10 +942,7 @@
     }
   }
 
-  async function signOutViewer() {
-    try {
-      await postJSON(API.authLogout, {});
-    } catch (err) { /* ignore network errors during sign-out */ }
+  function clearActiveViewerState() {
     if (state.eventSource) {
       state.eventSource.close();
       state.eventSource = null;
@@ -847,19 +955,49 @@
     applyTheme(DEFAULT_THEME, false);
     if (el.accountBtn) el.accountBtn.classList.add('hidden');
     closeAccountModal();
-    startViewer();
+  }
+
+  async function signOutAccount(sid) {
+    let data = {};
+    try {
+      const resp = await postJSON(API.authLogout, sid ? { sid: sid } : {});
+      if (resp.ok) data = await resp.json();
+    } catch (err) { /* ignore network errors during sign-out */ }
+    state.accounts = Array.isArray(data.accounts) ? data.accounts : [];
+    const loggedOutCurrent = !sid || data.signed_out_active;
+    if (loggedOutCurrent) {
+      clearActiveViewerState();
+      openAuthGate(state.accounts.length ? 'profiles' : 'signin');
+    } else if (authGateOpen()) {
+      setAuthView(state.accounts.length ? 'profiles' : 'signin');
+    }
+  }
+
+  async function signOutAllAccounts() {
+    try {
+      await postJSON(API.authLogout, { all: true });
+    } catch (err) { /* ignore network errors */ }
+    state.accounts = [];
+    clearActiveViewerState();
+    openAuthGate('signin');
+  }
+
+  function signOutViewer() {
+    signOutAccount('');
   }
 
   async function startViewer() {
     try {
       const session = await getJSON(API.authSession);
       state.authRequired = !!session.auth_required;
+      state.hasUsers = session.has_users !== false;
+      state.accounts = Array.isArray(session.accounts) ? session.accounts : [];
       if (session.authenticated && session.user) {
-        completeSignedIn(session.user, session.preferences || {});
+        completeSignedIn(session.user, session.preferences || {}, state.accounts);
         return;
       }
       if (session.auth_required) {
-        openAuthGate();
+        openAuthGate(state.accounts.length ? 'profiles' : 'signin');
         return;
       }
     } catch (err) { /* fall back to profile picker on older servers */ }
@@ -2419,7 +2557,17 @@
   function handleLibraryKeys(event) {
     const active = document.activeElement;
 
-    if (authGateOpen()) return;
+    if (authGateOpen()) {
+      if (state.authUser && !isTypingTarget(active)) {
+        const isBack = event.key === 'Escape' || event.key === 'BrowserBack' ||
+                       event.keyCode === 10009 || event.keyCode === 461;
+        if (isBack) {
+          event.preventDefault();
+          closeAuthGate();
+        }
+      }
+      return;
+    }
     if (accountModalOpen()) {
       const isBack = event.key === 'Escape' || event.key === 'BrowserBack' ||
                      event.keyCode === 10009 || event.keyCode === 461;
@@ -2637,11 +2785,21 @@
     el.themeSeedGroup = $('#theme-seed-group');
     el.themeCustomColor = $('#theme-custom-color');
     el.authGate = $('#auth-gate');
+    el.authBackLibrary = $('#auth-back-library');
+    el.authProfilesView = $('#auth-profiles-view');
+    el.authAccountGrid = $('#auth-account-grid');
+    el.authAddAccount = $('#auth-add-account');
+    el.authLinkTvBtn = $('#auth-link-tv-btn');
+    el.authLogoutAll = $('#auth-logout-all');
+    el.authSigninView = $('#auth-signin-view');
+    el.authShowProfiles = $('#auth-show-profiles');
+    el.authNoUsersNote = $('#auth-no-users-note');
     el.authLoginForm = $('#auth-login-form');
     el.authUsername = $('#auth-username');
     el.authPassword = $('#auth-password');
     el.authError = $('#auth-error');
     el.authSubmit = $('#auth-submit');
+    el.authQcBox = $('#auth-qc-box');
     el.authQcQr = $('#auth-qc-qr');
     el.authQcCode = $('#auth-qc-code');
     el.authQcStatus = $('#auth-qc-status');
@@ -3159,7 +3317,17 @@
 
     $('#fullscreen-btn').addEventListener('click', toggleFullscreen);
     el.viewerBtn.addEventListener('click', openViewerPicker);
-    if (el.accountBtn) el.accountBtn.addEventListener('click', () => openAccountModal(''));
+    if (el.accountBtn) el.accountBtn.addEventListener('click', () => openAuthGate('profiles'));
+    if (el.authBackLibrary) el.authBackLibrary.addEventListener('click', closeAuthGate);
+    if (el.authAddAccount) el.authAddAccount.addEventListener('click', () => setAuthView('signin'));
+    if (el.authShowProfiles) el.authShowProfiles.addEventListener('click', () => setAuthView('profiles'));
+    if (el.authLinkTvBtn) {
+      el.authLinkTvBtn.addEventListener('click', () => {
+        closeAuthGate();
+        openAccountModal('');
+      });
+    }
+    if (el.authLogoutAll) el.authLogoutAll.addEventListener('click', signOutAllAccounts);
     if (el.themeBtn) el.themeBtn.addEventListener('click', openThemeModal);
     if (el.themeClose) el.themeClose.addEventListener('click', closeThemeModal);
     if (el.themeModal) {
@@ -3578,10 +3746,12 @@
 
   function init() {
     pendingRoute = parseRoute();
-    state.pendingPairCode = parseQueryParams(window.location.search).pair || '';
-    applyProfile(storedProfile() || detectProfile(), false);
+    const initialQuery = parseQueryParams(window.location.search);
+    state.pendingPairCode = initialQuery.pair || '';
+    const uiOverride = PROFILES.indexOf(initialQuery.ui) !== -1 ? initialQuery.ui : '';
+    applyProfile(uiOverride || storedProfile() || detectProfile(), false);
     applyTheme(loadStoredTheme(), false);
-    watchInputModality();
+    if (!uiOverride) watchInputModality();
     cacheElements();
     initModules();
     detectFlexGap();

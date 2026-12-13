@@ -12,7 +12,7 @@ import http.cookies
 import ipaddress
 import logging
 
-from .auth import COOKIE_NAME, VIEWER_COOKIE_NAME
+from .auth import COOKIE_NAME, MAX_VAULT_TOKENS, VAULT_COOKIE_NAME, VIEWER_COOKIE_NAME
 
 log = logging.getLogger("litejelly.admin")
 
@@ -58,6 +58,21 @@ def viewer_session_token(headers) -> str:
     return _read_cookie(headers, VIEWER_COOKIE_NAME)
 
 
+def viewer_vault_tokens(headers) -> list[str]:
+    """Return remembered viewer session tokens from the HttpOnly vault cookie."""
+    raw = _read_cookie(headers, VAULT_COOKIE_NAME)
+    if not raw:
+        return []
+    out: list[str] = []
+    for part in raw.split("."):
+        tok = part.strip()
+        if tok and tok not in out:
+            out.append(tok)
+            if len(out) >= MAX_VAULT_TOKENS:
+                break
+    return out
+
+
 def _cookie_string(name: str, token: str, max_age: int) -> str:
     # No Secure flag: this serves plain HTTP on a LAN, and setting it would
     # stop the cookie being sent at all. SameSite=Strict is the CSRF defence.
@@ -84,6 +99,23 @@ def build_viewer_cookie(token: str, max_age: int) -> str:
 
 def clear_viewer_cookie() -> str:
     return _cookie_string(VIEWER_COOKIE_NAME, "", 0)
+
+
+def build_vault_cookie(tokens: list[str], max_age: int) -> str:
+    clean: list[str] = []
+    for tok in tokens:
+        t = str(tok or "").strip()
+        if t and "." not in t and t not in clean:
+            clean.append(t)
+            if len(clean) >= MAX_VAULT_TOKENS:
+                break
+    if not clean:
+        return clear_vault_cookie()
+    return _cookie_string(VAULT_COOKIE_NAME, ".".join(clean), max_age)
+
+
+def clear_vault_cookie() -> str:
+    return _cookie_string(VAULT_COOKIE_NAME, "", 0)
 
 
 def foreign_origin(headers, host: str) -> bool:

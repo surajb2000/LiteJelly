@@ -25,6 +25,8 @@ log = logging.getLogger("litejelly.auth")
 CREDENTIALS_FILE = "credentials.json"
 COOKIE_NAME = "litejelly_admin"
 VIEWER_COOKIE_NAME = "litejelly_session"
+VAULT_COOKIE_NAME = "litejelly_vault"
+MAX_VAULT_TOKENS = 8
 
 HASH_NAME = "sha256"
 # Deliberately lower than OWASP's 600k for SHA-256. The target hardware is a

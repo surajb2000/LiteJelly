@@ -399,37 +399,63 @@
   <!-- Toast notifications -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <div id="auth-gate" class="auth-gate hidden" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
-    <div class="auth-panel">
+  <section id="auth-gate" class="auth-gate hidden" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
+    <div class="auth-topbar">
       <div class="auth-brand">
         <span class="logo-icon" aria-hidden="true">▶</span>
         <span class="logo-text">LiteJelly</span>
       </div>
-      <h2 id="auth-gate-title">Sign in</h2>
-      <p class="auth-sub">Enter your account credentials or link from a signed-in device.</p>
-      <div class="auth-columns">
-        <form id="auth-login-form" class="auth-form">
-          <label class="identify-input-wrap">
-            <span>Username</span>
-            <input id="auth-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-          </label>
-          <label class="identify-input-wrap">
-            <span>Password</span>
-            <input id="auth-password" type="password" autocomplete="current-password" required>
-          </label>
-          <p id="auth-error" class="auth-error hidden" role="alert"></p>
-          <button id="auth-submit" class="identify-btn identify-btn-primary auth-submit" type="submit">Sign in</button>
-        </form>
-        <div class="auth-qc-box">
-          <span class="identify-label">Quick Connect (TV / Mobile)</span>
-          <div id="auth-qc-qr" class="auth-qc-qr" aria-label="Quick Connect QR code"></div>
-          <div id="auth-qc-code" class="auth-qc-code" aria-live="polite">------</div>
-          <p id="auth-qc-status" class="auth-qc-status">Generating code...</p>
-          <button id="auth-qc-refresh" class="identify-btn identify-btn-secondary" type="button">New code</button>
+      <div class="auth-topbar-actions">
+        <a href="/admin" class="identify-btn identify-btn-secondary auth-admin-link">Admin Settings</a>
+        <button id="auth-back-library" class="identify-btn identify-btn-secondary hidden" type="button">Back to library</button>
+      </div>
+    </div>
+
+    <div class="auth-stage">
+      <div id="auth-profiles-view" class="auth-profiles-view hidden">
+        <h1 id="auth-profiles-title" class="auth-heading">Who's watching?</h1>
+        <p class="auth-sub">Select a signed-in account, add another account, or sign one out.</p>
+        <div id="auth-account-grid" class="auth-account-grid" role="list"></div>
+        <div class="auth-profile-footer">
+          <button id="auth-add-account" class="identify-btn identify-btn-primary" type="button">+ Add account</button>
+          <button id="auth-link-tv-btn" class="identify-btn identify-btn-secondary hidden" type="button">Link a TV</button>
+          <button id="auth-logout-all" class="identify-btn identify-btn-secondary hidden" type="button">Sign out all</button>
+        </div>
+      </div>
+
+      <div id="auth-signin-view" class="auth-signin-view hidden">
+        <div class="auth-signin-card">
+          <button id="auth-show-profiles" class="series-back hidden" type="button">‹ Saved accounts</button>
+          <h1 id="auth-gate-title" class="auth-heading">Sign in</h1>
+          <p id="auth-signin-sub" class="auth-sub">Enter your viewer account credentials to continue.</p>
+          <p id="auth-no-users-note" class="auth-notice hidden">
+            No viewer accounts exist yet. Create one in <a href="/admin">Admin Settings</a> (the server admin account cannot be used to watch).
+          </p>
+          <div class="auth-columns">
+            <form id="auth-login-form" class="auth-form">
+              <label class="identify-input-wrap">
+                <span>Username</span>
+                <input id="auth-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+              </label>
+              <label class="identify-input-wrap">
+                <span>Password</span>
+                <input id="auth-password" type="password" autocomplete="current-password" required>
+              </label>
+              <p id="auth-error" class="auth-error hidden" role="alert"></p>
+              <button id="auth-submit" class="identify-btn identify-btn-primary auth-submit" type="submit">Sign in</button>
+            </form>
+            <div id="auth-qc-box" class="auth-qc-box">
+              <span class="identify-label">Quick Connect (TV)</span>
+              <div id="auth-qc-qr" class="auth-qc-qr" aria-label="Quick Connect QR code"></div>
+              <div id="auth-qc-code" class="auth-qc-code" aria-live="polite">------</div>
+              <p id="auth-qc-status" class="auth-qc-status">Generating code...</p>
+              <button id="auth-qc-refresh" class="identify-btn identify-btn-secondary" type="button">New code</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
-  </div>
+  </section>
 
   <div id="account-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
     <div class="identify-panel account-panel">

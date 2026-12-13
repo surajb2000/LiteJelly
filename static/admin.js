@@ -810,7 +810,7 @@
       if (!users || !users.length) {
         var none = document.createElement('li');
         none.className = 'hint';
-        none.textContent = 'No viewer accounts yet. Admin login still works in User Mode.';
+        none.textContent = 'No viewer accounts yet. Create one below so people can sign in and watch (the server Admin account is only for Settings).';
         host.appendChild(none);
       } else {
         for (var i = 0; i < users.length; i++) {
