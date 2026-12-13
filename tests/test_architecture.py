@@ -65,6 +65,8 @@ MODULE_TIERS: dict[str, int] = {
     "opensubtitles": 1,
     "providers": 1,
     "enrich": 1,
+    "trackers": 1,
+    "tracker_sync": 1,
     "library": 1,
     # Tier 2: domain orchestration & stream transport (never imports HTTP layer)
     "playback": 2,

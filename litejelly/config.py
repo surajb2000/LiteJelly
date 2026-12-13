@@ -70,6 +70,12 @@ class Config:
     require_viewer_login: bool = True
     tmdb_api_key: str = ""
     omdb_api_key: str = ""
+    anilist_client_id: str = ""
+    anilist_client_secret: str = ""
+    mal_client_id: str = ""
+    trakt_client_id: str = ""
+    trakt_client_secret: str = ""
+    tracker_scrobble_percent: int = 85
     stream_buffer_mb: int = 8
     ffmpeg_path: str = ""
     ffprobe_path: str = ""
@@ -136,6 +142,12 @@ class Config:
             "require_viewer_login": self.require_viewer_login,
             "tmdb_api_key": self.tmdb_api_key,
             "omdb_api_key": self.omdb_api_key,
+            "anilist_client_id": self.anilist_client_id,
+            "anilist_client_secret": self.anilist_client_secret,
+            "mal_client_id": self.mal_client_id,
+            "trakt_client_id": self.trakt_client_id,
+            "trakt_client_secret": self.trakt_client_secret,
+            "tracker_scrobble_percent": self.tracker_scrobble_percent,
             "stream_buffer_mb": self.stream_buffer_mb,
             "ffmpeg_path": self.ffmpeg_path,
             "ffprobe_path": self.ffprobe_path,
@@ -260,6 +272,12 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
         require_viewer_login=bool(raw.get("require_viewer_login", True)),
         tmdb_api_key=str(raw.get("tmdb_api_key") or "").strip(),
         omdb_api_key=str(raw.get("omdb_api_key") or "").strip(),
+        anilist_client_id=str(raw.get("anilist_client_id") or "").strip(),
+        anilist_client_secret=str(raw.get("anilist_client_secret") or "").strip(),
+        mal_client_id=str(raw.get("mal_client_id") or "").strip(),
+        trakt_client_id=str(raw.get("trakt_client_id") or "").strip(),
+        trakt_client_secret=str(raw.get("trakt_client_secret") or "").strip(),
+        tracker_scrobble_percent=min(100, max(50, _coerce_int(raw.get("tracker_scrobble_percent"), 85))),
         stream_buffer_mb=max(1, _coerce_int(raw.get("stream_buffer_mb"), 8)),
         ffmpeg_path=str(raw.get("ffmpeg_path") or ""),
         ffprobe_path=str(raw.get("ffprobe_path") or ""),

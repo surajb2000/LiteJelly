@@ -132,6 +132,7 @@ _INT_BOUNDS: dict[str, tuple[int, int]] = {
     "port": (1, 65535),
     "log_max_mb": (1, 512),
     "log_backups": (0, 20),
+    "tracker_scrobble_percent": (50, 100),
 }
 _BOOL_FIELDS = (
     "auto_scan", "allow_hevc_direct", "trickplay", "online_metadata",
@@ -253,7 +254,11 @@ def validate(payload: dict) -> tuple[dict, list[str]]:
         if key in payload:
             clean[key] = bool(payload[key])
 
-    for key in ("tmdb_api_key", "omdb_api_key"):
+    for key in (
+        "tmdb_api_key", "omdb_api_key",
+        "anilist_client_id", "anilist_client_secret",
+        "mal_client_id", "trakt_client_id", "trakt_client_secret",
+    ):
         if key in payload:
             cleaned = _clean_api_key(payload[key], key, errors)
             if cleaned is not None:

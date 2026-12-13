@@ -160,6 +160,59 @@ class ProgressStore:
                 PRIMARY KEY (profile_id, pref_key)
             )
         """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS tracker_accounts (
+                id                INTEGER PRIMARY KEY,
+                profile_id        INTEGER NOT NULL,
+                provider          TEXT NOT NULL,
+                external_user_id  TEXT NOT NULL DEFAULT '',
+                external_username TEXT NOT NULL DEFAULT '',
+                access_token      TEXT NOT NULL DEFAULT '',
+                refresh_token     TEXT NOT NULL DEFAULT '',
+                expires_at        REAL NOT NULL DEFAULT 0,
+                meta_json         TEXT NOT NULL DEFAULT '{}',
+                enabled           INTEGER NOT NULL DEFAULT 1,
+                updated_at        REAL NOT NULL,
+                UNIQUE(profile_id, provider)
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS tracker_mappings (
+                item_key    TEXT NOT NULL,
+                provider    TEXT NOT NULL,
+                external_id TEXT NOT NULL,
+                media_type  TEXT NOT NULL DEFAULT '',
+                title       TEXT NOT NULL DEFAULT '',
+                year        INTEGER,
+                updated_at  REAL NOT NULL,
+                PRIMARY KEY (item_key, provider)
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS tracker_queue (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                profile_id    INTEGER NOT NULL,
+                provider      TEXT NOT NULL,
+                video_id      TEXT NOT NULL,
+                action        TEXT NOT NULL,
+                payload_json  TEXT NOT NULL,
+                attempts      INTEGER NOT NULL DEFAULT 0,
+                next_retry_at REAL NOT NULL DEFAULT 0,
+                last_error    TEXT NOT NULL DEFAULT '',
+                created_at    REAL NOT NULL,
+                UNIQUE(profile_id, provider, video_id)
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS tracker_state (
+                profile_id      INTEGER NOT NULL,
+                provider        TEXT NOT NULL,
+                video_id        TEXT NOT NULL,
+                synced_progress INTEGER NOT NULL DEFAULT 0,
+                synced_at       REAL NOT NULL,
+                PRIMARY KEY (profile_id, provider, video_id)
+            )
+        """)
         self._conn.commit()
 
     def _prepare_profiles(self) -> None:
@@ -269,6 +322,8 @@ class ProgressStore:
                 raise ProfileError("The last profile cannot be deleted")
             removed = self._conn.execute("DELETE FROM progress WHERE profile_id = ?",
                                          (profile_id,)).rowcount
+            for table in ("tracker_accounts", "tracker_queue", "tracker_state", "user_preferences"):
+                self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
             self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
             self._progress_version += 1
         return removed
@@ -595,7 +650,8 @@ class ProgressStore:
             self._conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
             if self._conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] > 1:
                 self._conn.execute("DELETE FROM progress WHERE profile_id = ?", (profile_id,))
-                self._conn.execute("DELETE FROM user_preferences WHERE profile_id = ?", (profile_id,))
+                for table in ("tracker_accounts", "tracker_queue", "tracker_state", "user_preferences"):
+                    self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
                 self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
                 self._progress_version += 1
 
@@ -740,6 +796,303 @@ class ProgressStore:
                 """,
                 (profile_id, clean_key, encoded, time.time()),
             )
+
+    # --- tracker accounts, mappings, queue & synced state ---------------
+    @staticmethod
+    def _tracker_account_dict(row: sqlite3.Row, include_secrets: bool = False) -> dict:
+        try:
+            meta = json.loads(row["meta_json"] or "{}")
+            if not isinstance(meta, dict):
+                meta = {}
+        except (TypeError, ValueError):
+            meta = {}
+        out = {
+            "id": row["id"],
+            "profile_id": row["profile_id"],
+            "provider": row["provider"],
+            "external_user_id": row["external_user_id"],
+            "external_username": row["external_username"],
+            "has_token": bool(row["access_token"]),
+            "has_refresh_token": bool(row["refresh_token"]),
+            "expires_at": row["expires_at"],
+            "meta": meta,
+            "enabled": bool(row["enabled"]),
+            "updated_at": row["updated_at"],
+        }
+        if include_secrets:
+            out["access_token"] = row["access_token"]
+            out["refresh_token"] = row["refresh_token"]
+        return out
+
+    def list_tracker_accounts(self, profile_id: int, include_secrets: bool = False) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM tracker_accounts WHERE profile_id = ? ORDER BY provider",
+                (profile_id,),
+            ).fetchall()
+        return [self._tracker_account_dict(r, include_secrets=include_secrets) for r in rows]
+
+    def get_tracker_account(self, profile_id: int, provider: str,
+                            include_secrets: bool = False) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM tracker_accounts WHERE profile_id = ? AND provider = ?",
+                (profile_id, str(provider or "").strip().lower()),
+            ).fetchone()
+        return self._tracker_account_dict(row, include_secrets=include_secrets) if row else None
+
+    def upsert_tracker_account(
+        self,
+        profile_id: int,
+        provider: str,
+        *,
+        external_user_id: str = "",
+        external_username: str = "",
+        access_token: str = "",
+        refresh_token: str = "",
+        expires_at: float = 0.0,
+        meta: dict | None = None,
+        enabled: bool = True,
+    ) -> dict:
+        clean_provider = str(provider or "").strip().lower()
+        now = time.time()
+        encoded_meta = json.dumps(meta if isinstance(meta, dict) else {}, ensure_ascii=False)
+        with self._lock, self._conn:
+            profile_id = self._profile_or_default(profile_id)
+            self._conn.execute(
+                """
+                INSERT INTO tracker_accounts (
+                    profile_id, provider, external_user_id, external_username,
+                    access_token, refresh_token, expires_at, meta_json, enabled, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(profile_id, provider) DO UPDATE SET
+                    external_user_id=excluded.external_user_id,
+                    external_username=excluded.external_username,
+                    access_token=excluded.access_token,
+                    refresh_token=CASE WHEN excluded.refresh_token != ''
+                                       THEN excluded.refresh_token
+                                       ELSE tracker_accounts.refresh_token END,
+                    expires_at=excluded.expires_at,
+                    meta_json=excluded.meta_json,
+                    enabled=excluded.enabled,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    profile_id, clean_provider, str(external_user_id or ""),
+                    str(external_username or ""), str(access_token or ""),
+                    str(refresh_token or ""), float(expires_at or 0.0),
+                    encoded_meta, 1 if enabled else 0, now,
+                ),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM tracker_accounts WHERE profile_id = ? AND provider = ?",
+                (profile_id, clean_provider),
+            ).fetchone()
+        return self._tracker_account_dict(row, include_secrets=False)
+
+    def delete_tracker_account(self, profile_id: int, provider: str) -> bool:
+        clean_provider = str(provider or "").strip().lower()
+        with self._lock, self._conn:
+            removed = self._conn.execute(
+                "DELETE FROM tracker_accounts WHERE profile_id = ? AND provider = ?",
+                (profile_id, clean_provider),
+            ).rowcount
+            self._conn.execute(
+                "DELETE FROM tracker_queue WHERE profile_id = ? AND provider = ?",
+                (profile_id, clean_provider),
+            )
+            self._conn.execute(
+                "DELETE FROM tracker_state WHERE profile_id = ? AND provider = ?",
+                (profile_id, clean_provider),
+            )
+        return removed > 0
+
+    def get_tracker_mapping(self, item_key: str, provider: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM tracker_mappings WHERE item_key = ? AND provider = ?",
+                (str(item_key or ""), str(provider or "").strip().lower()),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_tracker_mappings(self, item_key: str) -> dict[str, dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM tracker_mappings WHERE item_key = ? ORDER BY provider",
+                (str(item_key or ""),),
+            ).fetchall()
+        return {row["provider"]: dict(row) for row in rows}
+
+    def set_tracker_mapping(self, item_key: str, provider: str, external_id: str,
+                            media_type: str = "", title: str = "", year: int | None = None) -> dict:
+        clean_provider = str(provider or "").strip().lower()
+        now = time.time()
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO tracker_mappings (
+                    item_key, provider, external_id, media_type, title, year, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(item_key, provider) DO UPDATE SET
+                    external_id=excluded.external_id,
+                    media_type=excluded.media_type,
+                    title=excluded.title,
+                    year=excluded.year,
+                    updated_at=excluded.updated_at
+                """,
+                (str(item_key), clean_provider, str(external_id or "").strip(),
+                 str(media_type or ""), str(title or ""), year, now),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM tracker_mappings WHERE item_key = ? AND provider = ?",
+                (str(item_key), clean_provider),
+            ).fetchone()
+        return dict(row)
+
+    def delete_tracker_mapping(self, item_key: str, provider: str) -> bool:
+        with self._lock, self._conn:
+            removed = self._conn.execute(
+                "DELETE FROM tracker_mappings WHERE item_key = ? AND provider = ?",
+                (str(item_key or ""), str(provider or "").strip().lower()),
+            ).rowcount
+        return removed > 0
+
+    def enqueue_tracker_job(self, profile_id: int, provider: str, video_id: str,
+                          action: str, payload: dict) -> int:
+        now = time.time()
+        clean_provider = str(provider or "").strip().lower()
+        encoded = json.dumps(payload, ensure_ascii=False)
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO tracker_queue (
+                    profile_id, provider, video_id, action, payload_json,
+                    attempts, next_retry_at, last_error, created_at
+                ) VALUES (?, ?, ?, ?, ?, 0, 0, '', ?)
+                ON CONFLICT(profile_id, provider, video_id) DO UPDATE SET
+                    action=excluded.action,
+                    payload_json=excluded.payload_json,
+                    attempts=0,
+                    next_retry_at=0,
+                    last_error=''
+                """,
+                (profile_id, clean_provider, str(video_id), str(action), encoded, now),
+            )
+            row = self._conn.execute(
+                "SELECT id FROM tracker_queue WHERE profile_id = ? AND provider = ? AND video_id = ?",
+                (profile_id, clean_provider, str(video_id)),
+            ).fetchone()
+        return int(row["id"])
+
+    def due_tracker_jobs(self, now: float | None = None, limit: int = 10) -> list[dict]:
+        cutoff = time.time() if now is None else now
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM tracker_queue
+                WHERE next_retry_at <= ?
+                ORDER BY next_retry_at, created_at
+                LIMIT ?
+                """,
+                (cutoff, max(1, int(limit))),
+            ).fetchall()
+        jobs = []
+        for r in rows:
+            try:
+                payload = json.loads(r["payload_json"] or "{}")
+            except (TypeError, ValueError):
+                payload = {}
+            jobs.append({
+                "id": r["id"],
+                "profile_id": r["profile_id"],
+                "provider": r["provider"],
+                "video_id": r["video_id"],
+                "action": r["action"],
+                "payload": payload if isinstance(payload, dict) else {},
+                "attempts": r["attempts"],
+                "next_retry_at": r["next_retry_at"],
+                "last_error": r["last_error"],
+                "created_at": r["created_at"],
+            })
+        return jobs
+
+    def complete_tracker_job(self, job_id: int) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM tracker_queue WHERE id = ?", (job_id,))
+
+    def fail_tracker_job(self, job_id: int, error: str, backoff_sec: float | None = None,
+                         max_attempts: int = 6) -> bool:
+        """Record failure with retry backoff; returns True if re-queued or False if dropped."""
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT attempts FROM tracker_queue WHERE id = ?", (job_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            attempts = int(row["attempts"]) + 1
+            if attempts >= max_attempts:
+                self._conn.execute("DELETE FROM tracker_queue WHERE id = ?", (job_id,))
+                return False
+            delay = (30.0 * (2 ** (attempts - 1))) if backoff_sec is None else max(1.0, float(backoff_sec))
+            self._conn.execute(
+                """
+                UPDATE tracker_queue
+                SET attempts = ?, next_retry_at = ?, last_error = ?
+                WHERE id = ?
+                """,
+                (attempts, time.time() + min(delay, 3600.0), str(error or "")[:240], job_id),
+            )
+            return True
+
+    def count_tracker_queue(self, profile_id: int | None = None) -> int:
+        with self._lock:
+            if profile_id is None:
+                return int(self._conn.execute("SELECT COUNT(*) FROM tracker_queue").fetchone()[0])
+            return int(self._conn.execute(
+                "SELECT COUNT(*) FROM tracker_queue WHERE profile_id = ?",
+                (profile_id,),
+            ).fetchone()[0])
+
+    def mark_tracker_synced(self, profile_id: int, provider: str, video_id: str,
+                            progress: int = 1) -> None:
+        now = time.time()
+        clean_provider = str(provider or "").strip().lower()
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO tracker_state (profile_id, provider, video_id, synced_progress, synced_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(profile_id, provider, video_id) DO UPDATE SET
+                    synced_progress=MAX(tracker_state.synced_progress, excluded.synced_progress),
+                    synced_at=excluded.synced_at
+                """,
+                (profile_id, clean_provider, str(video_id), int(progress), now),
+            )
+
+    def get_tracker_synced(self, profile_id: int, provider: str, video_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM tracker_state WHERE profile_id = ? AND provider = ? AND video_id = ?",
+                (profile_id, str(provider or "").strip().lower(), str(video_id)),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_tracker_synced_for_videos(self, profile_id: int, video_ids: list[str]) -> dict[str, dict]:
+        if not video_ids:
+            return {}
+        placeholders = ",".join("?" for _ in video_ids)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM tracker_state WHERE profile_id = ? AND video_id IN ({placeholders})",
+                (profile_id, *video_ids),
+            ).fetchall()
+        out: dict[str, dict] = {}
+        for row in rows:
+            prov = row["provider"]
+            prev = out.get(prov)
+            if prev is None or row["synced_progress"] >= prev["synced_progress"]:
+                out[prov] = dict(row)
+        return out
 
     @staticmethod
     def _row_to_dict(row: sqlite3.Row) -> dict:
