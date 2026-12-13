@@ -29,9 +29,10 @@
       </nav>
     </div>
     <div class="topbar-right">
-      <div class="search-box">
+      <div id="search-box" class="search-box">
         <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <input type="search" id="search-input" placeholder="Search" autocomplete="off" spellcheck="false" aria-label="Search videos">
+        <span id="search-badge" class="search-badge hidden" aria-hidden="true"></span>
       </div>
       <button id="viewer-btn" type="button" class="viewer-btn hidden" title="Switch profile" aria-label="Switch profile" aria-haspopup="dialog"></button>
       <button id="account-btn" type="button" class="viewer-btn account-chip hidden" title="Account &amp; TV Link" aria-label="Account" aria-haspopup="dialog"></button>
@@ -396,8 +397,9 @@
     </div>
   </div>
 
-  <!-- Toast notifications -->
+  <!-- Toast notifications & live announcements -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="sr-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <section id="auth-gate" class="auth-gate hidden" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
     <div class="auth-topbar">

@@ -305,13 +305,72 @@
     }, delays[attempt]);
   }
 
+  function announce(message) {
+    const live = el.srAnnouncer;
+    if (!live || !message) return;
+    const text = String(message);
+    if (live.textContent === text) {
+      live.textContent = '';
+      requestAnimationFrame(() => { live.textContent = text; });
+    } else {
+      live.textContent = text;
+    }
+  }
+
   function showToast(message, duration) {
     const toast = el.toast;
-    if (!toast) return;
-    toast.textContent = message;
-    toast.classList.remove('hidden');
-    clearTimeout(toast._timer);
-    toast._timer = setTimeout(() => toast.classList.add('hidden'), duration || 2200);
+    if (toast) {
+      toast.textContent = message;
+      toast.classList.remove('hidden');
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => toast.classList.add('hidden'), duration || 2200);
+    }
+    announce(message);
+  }
+
+  function focusableWithin(container) {
+    if (!container) return [];
+    const nodes = container.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
+      'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    );
+    const out = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      if (node.offsetParent !== null && !node.closest('.hidden')) {
+        out.push(node);
+      }
+    }
+    return out;
+  }
+
+  function trapFocus(container, event) {
+    if (event.key !== 'Tab' || !container) return false;
+    const list = focusableWithin(container);
+    if (!list.length) {
+      event.preventDefault();
+      return true;
+    }
+    const first = list[0];
+    const last = list[list.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !container.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !container.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+    return true;
+  }
+
+  function restoreElementFocus(target, fallback) {
+    const chosen = (target && document.contains(target) && target.offsetParent !== null)
+      ? target
+      : ((fallback && document.contains(fallback) && fallback.offsetParent !== null) ? fallback : null);
+    if (chosen) chosen.focus();
   }
 
   // --- URL routing -----------------------------------------------------
@@ -548,23 +607,23 @@
 
     const root = document.documentElement;
     root.setAttribute('data-theme', surface);
-    if (seed === 'custom') {
+    const hex = seed === 'custom' ? custom : SEED_HEX[seed];
+    if (seed === 'sky') {
       root.removeAttribute('data-seed');
-      const rgb = parseHexRgb(custom);
-      root.style.setProperty('--accent', custom);
-      root.style.setProperty('--accent-secondary', custom);
+      root.style.removeProperty('--accent');
+      root.style.removeProperty('--accent-secondary');
+      root.style.removeProperty('--accent-glow');
+      root.style.removeProperty('--accent-ink');
+    } else if (hex) {
+      root.setAttribute('data-seed', seed);
+      const rgb = parseHexRgb(hex);
+      root.style.setProperty('--accent', hex);
+      root.style.setProperty('--accent-secondary', hex);
       if (rgb) {
         root.style.setProperty('--accent-glow', 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',0.35)');
         const luma = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
         root.style.setProperty('--accent-ink', luma > 0.55 ? '#04121f' : '#ffffff');
       }
-    } else {
-      root.style.removeProperty('--accent');
-      root.style.removeProperty('--accent-secondary');
-      root.style.removeProperty('--accent-glow');
-      root.style.removeProperty('--accent-ink');
-      if (seed === 'sky') root.removeAttribute('data-seed');
-      else root.setAttribute('data-seed', seed);
     }
 
     syncThemeControls(next);
@@ -615,6 +674,7 @@
 
   function openThemeModal() {
     if (!el.themeModal) return;
+    state.themeReturnFocus = document.activeElement !== document.body ? document.activeElement : el.themeBtn;
     syncThemeControls(state.theme || DEFAULT_THEME);
     el.themeModal.classList.remove('hidden');
     if (el.themeClose) el.themeClose.focus();
@@ -623,7 +683,9 @@
   function closeThemeModal() {
     if (!themeModalOpen()) return;
     el.themeModal.classList.add('hidden');
-    if (el.themeBtn && !el.themeBtn.classList.contains('hidden')) el.themeBtn.focus();
+    const target = state.themeReturnFocus;
+    state.themeReturnFocus = null;
+    restoreElementFocus(target, el.themeBtn);
   }
 
   function applyPreferences(prefs) {
@@ -795,6 +857,11 @@
 
   function openAuthGate(mode) {
     if (!el.authGate) return;
+    if (!authGateOpen() && document.activeElement && document.activeElement !== document.body) {
+      state.authReturnFocus = document.activeElement;
+    } else if (!authGateOpen()) {
+      state.authReturnFocus = null;
+    }
     el.loading.classList.add('hidden');
     if (el.authError) {
       el.authError.textContent = '';
@@ -805,11 +872,16 @@
     setAuthView(mode);
   }
 
-  function closeAuthGate() {
+  function closeAuthGate(restoreFocus) {
     stopQuickConnect();
     document.body.classList.remove('auth-screen');
     if (el.authGate) el.authGate.classList.add('hidden');
     if (el.authPassword) el.authPassword.value = '';
+    const target = state.authReturnFocus;
+    state.authReturnFocus = null;
+    if (restoreFocus) {
+      restoreElementFocus(target, el.accountBtn);
+    }
   }
 
   function completeSignedIn(user, prefs, accounts) {
@@ -900,6 +972,7 @@
 
   function openAccountModal(prefillCode) {
     if (!el.accountModal) return;
+    state.accountReturnFocus = document.activeElement !== document.body ? document.activeElement : el.accountBtn;
     if (el.accountModalSub && state.authUser) {
       const roleLabel = state.authUser.role === 'admin' ? 'Admin' : 'Member';
       el.accountModalSub.textContent = '@' + state.authUser.username + ' \u2022 ' + roleLabel;
@@ -915,7 +988,9 @@
   function closeAccountModal() {
     if (!accountModalOpen()) return;
     el.accountModal.classList.add('hidden');
-    if (el.accountBtn && !el.accountBtn.classList.contains('hidden')) el.accountBtn.focus();
+    const target = state.accountReturnFocus;
+    state.accountReturnFocus = null;
+    restoreElementFocus(target, el.accountBtn);
   }
 
   async function submitQuickConnectApprove(event) {
@@ -1052,6 +1127,7 @@
   }
 
   function openViewerPicker() {
+    state.viewerPickerReturnFocus = document.activeElement !== document.body ? document.activeElement : el.viewerBtn;
     el.viewerList.replaceChildren();
     let current = null;
     state.viewers.forEach(viewer => {
@@ -1076,10 +1152,13 @@
   function closeViewerPicker() {
     if (!viewerPickerOpen()) return;
     el.viewerPicker.classList.add('hidden');
-    if (!el.viewerBtn.classList.contains('hidden')) el.viewerBtn.focus();
+    const target = state.viewerPickerReturnFocus;
+    state.viewerPickerReturnFocus = null;
+    restoreElementFocus(target, el.viewerBtn);
   }
 
   function handleViewerPickerKeys(event) {
+    if (trapFocus(el.viewerPicker, event)) return;
     const isBack = event.key === 'Escape' || event.key === 'Backspace' ||
                    event.key === 'BrowserBack' ||
                    event.keyCode === 10009 || event.keyCode === 461;
@@ -2078,6 +2157,7 @@
       localStorage.setItem('litejelly_quality', qualityId);
     } catch (err) { /* storage unavailable */ }
     closeQualityMenu();
+    announce('Switching quality to ' + (qualityId === 'auto' ? 'Auto' : qualityId));
 
     try {
       const next = await restartStream({ quality: qualityId });
@@ -2155,6 +2235,7 @@
     const next = (STEP_SIZES.indexOf(state.timingStep[kind]) + 1) % STEP_SIZES.length;
     state.timingStep[kind] = STEP_SIZES[next];
     renderTimingMenu();
+    announce((kind === 'audio' ? 'Audio' : 'Subtitle') + ' step size ' + state.timingStep[kind] + ' ms');
   }
 
   function nudgeTiming(kind, direction) {
@@ -2215,6 +2296,10 @@
       // Nothing to refetch: the next frame picks the new cue up.
       state.lastCueKey = null;
       renderSubtitleFrame();
+      announce('Subtitle timing ' + formatDelay(value));
+    }
+    if (kind === 'audio') {
+      announce('Audio timing ' + formatDelay(value));
     }
     renderTimingMenu();
   }
@@ -2558,17 +2643,19 @@
     const active = document.activeElement;
 
     if (authGateOpen()) {
+      if (trapFocus(el.authGate, event)) return;
       if (state.authUser && !isTypingTarget(active)) {
         const isBack = event.key === 'Escape' || event.key === 'BrowserBack' ||
                        event.keyCode === 10009 || event.keyCode === 461;
         if (isBack) {
           event.preventDefault();
-          closeAuthGate();
+          closeAuthGate(true);
         }
       }
       return;
     }
     if (accountModalOpen()) {
+      if (trapFocus(el.accountModal, event)) return;
       const isBack = event.key === 'Escape' || event.key === 'BrowserBack' ||
                      event.keyCode === 10009 || event.keyCode === 461;
       if (isBack) {
@@ -2578,6 +2665,7 @@
       return;
     }
     if (themeModalOpen()) {
+      if (trapFocus(el.themeModal, event)) return;
       const isBack = event.key === 'Escape' || event.key === 'BrowserBack' ||
                      event.keyCode === 10009 || event.keyCode === 461;
       if (isBack) {
@@ -2701,6 +2789,7 @@
     const isBackKey = event.keyCode === 10009 || event.keyCode === 461;
 
     if (searchPanelOpen()) {
+      if (trapFocus(el.searchPanel, event)) return;
       if (event.key === 'Escape' || event.key === 'BrowserBack' || isBackKey ||
           (event.key === 'Backspace' && !isTypingTarget(event.target))) {
         event.preventDefault();
@@ -2711,11 +2800,25 @@
 
     if (isTypingTarget(event.target) && event.target !== el.seekRange) return;
 
-    if (menusOpen() &&
-        (event.key === 'Escape' || event.key === 'Backspace' || isBackKey)) {
-      event.preventDefault();
-      menus.closeAll(true);
-      return;
+    if (menusOpen()) {
+      const activeMenu = menus.activeMenu ? menus.activeMenu() : null;
+      if (trapFocus(activeMenu, event)) return;
+      if (event.key === 'Escape' || event.key === 'Backspace' || isBackKey) {
+        event.preventDefault();
+        menus.closeAll(true);
+        return;
+      }
+      if (activeMenu && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        const list = focusableWithin(activeMenu);
+        if (list.length) {
+          event.preventDefault();
+          const idx = list.indexOf(document.activeElement);
+          const dir = event.key === 'ArrowDown' ? 1 : -1;
+          const nextIdx = idx === -1 ? (dir > 0 ? 0 : list.length - 1) : (idx + dir + list.length) % list.length;
+          list[nextIdx].focus();
+        }
+        return;
+      }
     }
 
     if (isBackKey) {
@@ -2773,7 +2876,10 @@
   // --- Wiring ----------------------------------------------------------
   function cacheElements() {
     el.serverName = $('#server-name');
+    el.searchBox = $('#search-box');
     el.searchInput = $('#search-input');
+    el.searchBadge = $('#search-badge');
+    el.srAnnouncer = $('#sr-announcer');
     el.mediaCount = $('#media-count');
     el.viewerBtn = $('#viewer-btn');
     el.accountBtn = $('#account-btn');
@@ -3064,20 +3170,7 @@
       closeIdentifyModal();
       return;
     }
-    if (event.key === 'Tab') {
-      const focusables = $$('button:not([disabled]), input:not([disabled])', el.identifyModal)
-        .filter(node => node.offsetParent !== null);
-      if (!focusables.length) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
+    if (trapFocus(el.identifyModal, event)) return;
   }
 
   function renderIdentifyResults(results) {
@@ -3281,13 +3374,28 @@
 
     el.brandHome.addEventListener('click', () => selectCategory('all'));
 
-    el.searchInput.addEventListener('input', debounce(event => {
-      state.query = event.target.value.trim();
+    const runSearch = debounce(() => {
+      state.query = el.searchInput.value.trim();
       // A search spans the whole library, not the series or film being browsed.
       if (state.query && (state.seriesId || state.detailId)) closeSeries(true);
       applyFilters();
       syncUrl('replace');
-    }, 180));
+    }, 180);
+    el.searchInput.addEventListener('input', event => {
+      const val = event.target.value.trim();
+      if (el.searchBox && el.searchBadge) {
+        if (val) {
+          el.searchBox.classList.add('has-search', 'is-busy');
+          el.searchBadge.textContent = '...';
+          el.searchBadge.classList.remove('hidden');
+        } else {
+          el.searchBox.classList.remove('has-search', 'is-busy');
+          el.searchBadge.textContent = '';
+          el.searchBadge.classList.add('hidden');
+        }
+      }
+      runSearch();
+    });
 
     el.sortSelect.addEventListener('change', event => {
       state.sort = event.target.value;
@@ -3309,7 +3417,10 @@
       showToast('Rescanning library...');
       try {
         await postJSON(API.rescan, {});
-        setTimeout(() => loadLibrary({ silent: true }), 1500);
+        setTimeout(async () => {
+          await loadLibrary({ silent: true });
+          announce('Library rescan complete: ' + state.videos.length + ' items');
+        }, 1500);
       } catch (err) {
         showToast('Rescan failed', 3000);
       }
@@ -3318,7 +3429,7 @@
     $('#fullscreen-btn').addEventListener('click', toggleFullscreen);
     el.viewerBtn.addEventListener('click', openViewerPicker);
     if (el.accountBtn) el.accountBtn.addEventListener('click', () => openAuthGate('profiles'));
-    if (el.authBackLibrary) el.authBackLibrary.addEventListener('click', closeAuthGate);
+    if (el.authBackLibrary) el.authBackLibrary.addEventListener('click', () => closeAuthGate(true));
     if (el.authAddAccount) el.authAddAccount.addEventListener('click', () => setAuthView('signin'));
     if (el.authShowProfiles) el.authShowProfiles.addEventListener('click', () => setAuthView('profiles'));
     if (el.authLinkTvBtn) {
@@ -3675,6 +3786,7 @@
       formatDate: formatDate,
       formatTime: formatTime,
       showToast: showToast,
+      announce: announce,
       openVideo: openVideo,
       syncUrl: syncUrl
     });
@@ -3837,8 +3949,11 @@
     try {
       const source = new window.EventSource(API.events);
       state.eventSource = source;
-      const refresh = debounce(() => {
-        if (state.view === 'LIBRARY') loadLibrary({ silent: true });
+      const refresh = debounce(async () => {
+        if (state.view === 'LIBRARY') {
+          await loadLibrary({ silent: true });
+          announce('Library updated: ' + state.videos.length + ' items');
+        }
       }, 600);
       source.addEventListener('scan', refresh);
       source.addEventListener('enrichment', refresh);

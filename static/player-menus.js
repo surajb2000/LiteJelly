@@ -95,11 +95,19 @@
       }
     }
 
+    function activeMenu() {
+      if (!activeName) return null;
+      const spec = entries[activeName];
+      return (spec && spec.menu && !spec.menu.classList.contains('hidden')) ? spec.menu : null;
+    }
+
     function open(name) {
       const spec = entries[name];
       if (!spec || !spec.menu) return;
       if (spec.canOpen && !spec.canOpen()) return;
-      const trigger = spec.returnFocusTo || spec.button || null;
+      const docActive = document.activeElement;
+      const trigger = spec.returnFocusTo || spec.button ||
+        (docActive && docActive !== document.body ? docActive : null);
       closeAll(false);
       if (spec.render) spec.render();
       spec.menu.classList.remove('hidden');
@@ -134,6 +142,7 @@
       closeAll: closeAll,
       toggle: toggle,
       isOpen: isOpen,
+      activeMenu: activeMenu,
       containsTarget: containsTarget
     };
   }

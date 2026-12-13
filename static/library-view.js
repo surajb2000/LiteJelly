@@ -148,6 +148,7 @@
       getJSON, postJSON, withViewer, viewerPayload,
       formatDate, formatTime, showToast, openVideo, syncUrl
     } = deps;
+    const announce = deps.announce || function () {};
 
     let thumbObserver = null;
     let thumbFallbackTimer = null;
@@ -349,6 +350,20 @@
       state.filtered = sortVideos(list);
       // Searching is a hunt for one file, so show episodes rather than series.
       state.entries = state.query ? state.filtered : buildEntries(state.filtered);
+      if (el.searchBox) el.searchBox.classList.remove('is-busy');
+      if (el.searchBadge) {
+        if (state.query) {
+          const n = state.filtered.length;
+          el.searchBadge.textContent = n + (n === 1 ? ' item' : ' items');
+          el.searchBadge.classList.remove('hidden');
+          if (el.searchBox) el.searchBox.classList.add('has-search');
+          announce('Showing ' + n + (n === 1 ? ' result' : ' results') + ' for ' + state.query);
+        } else {
+          el.searchBadge.textContent = '';
+          el.searchBadge.classList.add('hidden');
+          if (el.searchBox) el.searchBox.classList.remove('has-search');
+        }
+      }
       renderHome();
       renderGrid();
     }

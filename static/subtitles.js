@@ -682,6 +682,8 @@
       reader.readAsArrayBuffer(file);
     }
 
+    let searchReturnFocus = null;
+
     function searchPanelOpen() {
       return !!el.searchPanel && !el.searchPanel.classList.contains('hidden');
     }
@@ -691,8 +693,13 @@
       session.cancel('subtitle-search');
       session.cancel('subtitle-source');
       el.searchPanel.classList.add('hidden');
-      if (wasOpen && restoreFocus && el.btnSubtitles && el.btnSubtitles.offsetParent !== null) {
-        el.btnSubtitles.focus();
+      const target = (searchReturnFocus && document.contains(searchReturnFocus) &&
+        searchReturnFocus.offsetParent !== null)
+        ? searchReturnFocus
+        : el.btnSubtitles;
+      searchReturnFocus = null;
+      if (wasOpen && restoreFocus && target && target.offsetParent !== null) {
+        target.focus();
       }
     }
 
@@ -776,6 +783,10 @@
 
     function openSubtitleSearch() {
       if (!state.playback) return;
+      const active = document.activeElement;
+      searchReturnFocus = (active && active !== document.body &&
+        (!el.subtitleMenu || !el.subtitleMenu.contains(active)))
+        ? active : el.btnSubtitles;
       deps.closeSubtitleMenu();
       const pref = trackPref();
       state.searchLanguage = state.searchLanguage ||

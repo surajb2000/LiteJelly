@@ -572,5 +572,59 @@ class SeriesNavigationTests(unittest.TestCase):
         self.assertIn("el.brandHome.addEventListener", app)
 
 
+class UiAccessibilityAndPolishTests(unittest.TestCase):
+    """Focus trapping, phone touch targets, live region announcements, and search badge."""
+
+    def test_modals_and_menus_trap_and_restore_focus(self):
+        app = read("app.js")
+        menus = read("player-menus.js")
+        subs = read("subtitles.js")
+        for target in (
+            "trapFocus(el.authGate, event)",
+            "trapFocus(el.accountModal, event)",
+            "trapFocus(el.themeModal, event)",
+            "trapFocus(el.viewerPicker, event)",
+            "trapFocus(el.identifyModal, event)",
+            "trapFocus(el.searchPanel, event)",
+            "trapFocus(activeMenu, event)",
+            "restoreElementFocus(target, el.themeBtn)",
+            "restoreElementFocus(target, el.accountBtn)",
+            "restoreElementFocus(target, el.viewerBtn)",
+        ):
+            self.assertIn(target, app)
+        self.assertIn("activeMenu: activeMenu", menus)
+        self.assertIn("searchReturnFocus", subs)
+
+    def test_phone_touch_targets_meet_48px_minimum(self):
+        css = read("style.css")
+        self.assertIn("min-width: 48px; min-height: 48px;", css)
+        phone_rule = re.search(
+            r'\[data-profile="phone"\]\s+\.nav-link[^}]*min-width:\s*48px;\s*min-height:\s*48px;',
+            css,
+        )
+        self.assertIsNotNone(phone_rule)
+        for selector in (".icon-btn", ".chip", ".hero-play", ".identify-btn", ".popup-item"):
+            self.assertIn(f'[data-profile="phone"] {selector}', phone_rule.group(0))
+        self.assertIn('[data-profile="phone"] .theme-swatch', css)
+
+    def test_live_region_announcer_and_search_feedback_exist(self):
+        html = read("index.html")
+        css = read("style.css")
+        app = read("app.js")
+        lib_view = read("library-view.js")
+        self.assertIn('id="sr-announcer"', html)
+        self.assertIn('aria-live="polite"', html)
+        self.assertIn('id="search-badge"', html)
+        self.assertIn(".search-badge", css)
+        self.assertIn("function announce(message)", app)
+        self.assertIn("announce('Subtitle timing '", app)
+        self.assertIn("announce('Audio timing '", app)
+        self.assertIn("announce('Switching quality to '", app)
+        self.assertIn("announce('Library rescan complete: '", app)
+        self.assertIn("announce('Library updated: '", app)
+        self.assertIn("announce('Showing ' + n", lib_view)
+        self.assertIn("searchBadge", lib_view)
+
+
 if __name__ == "__main__":
     unittest.main()
