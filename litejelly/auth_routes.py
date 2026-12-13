@@ -12,7 +12,7 @@ from . import admin as admin_auth
 from . import auth as admin_accounts
 from .admin_routes import get_local_ip
 from .qr import qr_svg
-from .store import ALL_USER_CATEGORIES
+from .store import ALL_USER_CATEGORIES, ProfileError
 
 log = logging.getLogger("litejelly.auth_routes")
 
@@ -96,6 +96,10 @@ def _vault_add_token(h, new_tok: str, new_user_id: int) -> list[str]:
 
 class AuthRoutes:
     """Viewer auth, account switch, Quick-Connect, and preferences routes."""
+
+    @staticmethod
+    def user_page(h, query):
+        h.serve_static_file(h.app.static_dir / "user.html")
 
     @staticmethod
     def auth_session(h, query):
@@ -405,6 +409,7 @@ class AuthRoutes:
             return
         h.send_json({"ok": True, "preferences": h.app.progress.get_preferences(profile)})
 
+
     @staticmethod
     def preferences_post(h, query):
         if h.cross_site_write():
@@ -429,3 +434,78 @@ class AuthRoutes:
             if len(encoded) <= 4096:
                 h.app.progress.set_preference(profile, str(key), value)
         h.send_json({"ok": True, "preferences": h.app.progress.get_preferences(profile)})
+
+    @staticmethod
+    def auth_profile_update(h, query):
+        if h.cross_site_write():
+            return
+        viewer = h.current_viewer()
+        if viewer is None or int(viewer.get("id", 0)) <= 0:
+            h.send_api_error(HTTPStatus.UNAUTHORIZED, "Sign in with a viewer account first.")
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        display_name = str(body.get("display_name") or "").strip()
+        if not display_name:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Display name is required.")
+            return
+        try:
+            updated = h.app.progress.update_user(int(viewer["id"]), display_name=display_name)
+        except ProfileError as exc:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        accounts, _ = remembered_accounts(h)
+        h.send_json({"ok": True, "user": public_user(updated), "accounts": accounts})
+
+    @staticmethod
+    def auth_password(h, query):
+        if h.cross_site_write():
+            return
+        viewer = h.current_viewer()
+        if viewer is None or int(viewer.get("id", 0)) <= 0:
+            h.send_api_error(HTTPStatus.UNAUTHORIZED, "Sign in with a viewer account first.")
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        current = str(body.get("current_password") or "")
+        new_pw = str(body.get("new_password") or "")
+        user_record = h.app.progress.get_user_by_username(viewer["username"])
+        if user_record is None or not admin_accounts.verify_password(
+            current, user_record.get("password_hash", "")
+        ):
+            h.send_api_error(HTTPStatus.UNAUTHORIZED, "Current password is incorrect.")
+            return
+        problems = admin_accounts.check_password_strength(new_pw)
+        if problems:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, " ".join(problems))
+            return
+        new_hash = admin_accounts.hash_password(new_pw)
+        updated = h.app.progress.update_user(int(viewer["id"]), password_hash=new_hash)
+        # update_user invalidates prior sessions; issue a fresh session for this browser.
+        raw_token = secrets.token_urlsafe(32)
+        lifetime = int(admin_accounts.VIEWER_SESSION_LIFETIME)
+        device_label = str(h.headers.get("User-Agent") or "")[:80]
+        h.app.progress.create_session(
+            admin_accounts.token_hash(raw_token),
+            user_id=int(updated["id"]),
+            profile_id=int(updated["profile_id"]),
+            username=updated["username"],
+            display_name=updated["display_name"],
+            role=updated["role"],
+            lifetime=lifetime,
+            device_label=device_label,
+        )
+        vault_tokens = _vault_add_token(h, raw_token, int(updated["id"]))
+        cookies = [
+            admin_auth.build_viewer_cookie(raw_token, lifetime),
+            admin_auth.build_vault_cookie(vault_tokens, lifetime),
+        ]
+        accounts, _ = remembered_accounts(h, override_tokens=vault_tokens, active_token=raw_token)
+        h.send_json(
+            {"ok": True, "user": public_user(updated), "accounts": accounts},
+            extra_headers={"Set-Cookie": cookies},
+        )
+
+

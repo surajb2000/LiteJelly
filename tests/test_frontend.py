@@ -581,14 +581,15 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         subs = read("subtitles.js")
         for target in (
             "trapFocus(el.authGate, event)",
-            "trapFocus(el.accountModal, event)",
+            "userMenuOpen()",
+            "openUserMenu(",
+            "closeUserMenu(",
             "trapFocus(el.trackersModal, event)",
             "trapFocus(el.themeModal, event)",
             "trapFocus(el.viewerPicker, event)",
             "trapFocus(el.identifyModal, event)",
             "trapFocus(el.searchPanel, event)",
             "trapFocus(activeMenu, event)",
-            "restoreElementFocus(target, el.themeBtn)",
             "restoreElementFocus(target, el.accountBtn)",
             "restoreElementFocus(target, el.viewerBtn)",
         ):
@@ -604,7 +605,7 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
             css,
         )
         self.assertIsNotNone(phone_rule)
-        for selector in (".icon-btn", ".chip", ".hero-play", ".identify-btn", ".popup-item"):
+        for selector in (".icon-btn", ".chip", ".hero-play", ".identify-btn", ".popup-item", ".user-menu-item"):
             self.assertIn(f'[data-profile="phone"] {selector}', phone_rule.group(0))
         self.assertIn('[data-profile="phone"] .theme-swatch', css)
 
@@ -642,18 +643,45 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
 
     def test_trackers_modal_and_item_triggers_exist(self):
         html = read("index.html")
+        user_html = read("user.html")
+        user_js = read("user.js")
         app = read("app.js")
         lib_view = read("library-view.js")
-        for el_id in ("trackers-modal", "series-tracker-btn", "trakt-device-box", "anilist-token-form"):
+        for el_id in ("trackers-modal", "series-tracker-btn", "tracker-manage-link"):
             self.assertIn(f'id="{el_id}"', html)
+        self.assertIn('href="/user#trackers"', html)
         self.assertIn("openTrackersModal", app)
         self.assertIn("API.trackers", app)
         self.assertIn("el.seriesTrackerBtn", lib_view)
         self.assertNotIn("auth-trackers-btn", html)
-        self.assertIn('id="account-trackers-btn"', html)
-        self.assertIn('id="account-switch-btn"', html)
-        self.assertIn('id="account-theme-btn"', html)
-        self.assertIn("User Settings", html)
+        for el_id in ("trakt-device-box", "anilist-token-form", "tracker-accounts-list"):
+            self.assertNotIn(f'id="{el_id}"', html)
+            self.assertIn(f'id="{el_id}"', user_html)
+        self.assertIn("/api/trackers", user_js)
+
+    def test_user_dropdown_menu_and_user_page(self):
+        html = read("index.html")
+        app = read("app.js")
+        user_html = read("user.html")
+        user_js = read("user.js")
+        # Legacy topbar clutter is removed; player fullscreen stays inside #player.
+        for removed_id in ("fullscreen-btn", "theme-btn", "settings-link", "account-modal"):
+            self.assertNotIn(f'id="{removed_id}"', html)
+        # Topbar right order: search -> rescan -> viewer switcher -> user dropdown.
+        order_topbar = ["search-box", "rescan-btn", "viewer-btn", "user-menu-wrap"]
+        positions = [html.index(f'id="{x}"') for x in order_topbar]
+        self.assertEqual(positions, sorted(positions))
+        # Dropdown item order: Themes, User settings, Admin panel, Switch user, Sign out.
+        menu_order = ["menu-theme", "menu-user-settings", "menu-admin", "menu-switch-user", "menu-logout"]
+        menu_positions = [html.index(f'id="{x}"') for x in menu_order]
+        self.assertEqual(menu_positions, sorted(menu_positions))
+        self.assertIn('href="/user"', html)
+        self.assertIn('href="/admin"', html)
+        self.assertIn("renderUserMenuButton", app)
+        for el_id in ("profile-form", "password-form", "surface-group", "seed-group", "qc-approve-form"):
+            self.assertIn(f'id="{el_id}"', user_html)
+        for endpoint in ("/api/auth/profile", "/api/auth/password", "/api/auth/preferences", "/api/auth/quick-connect/approve"):
+            self.assertIn(endpoint, user_js)
 
     def test_batch1_ui_polish_rules(self):
         css = read("style.css")
@@ -665,7 +693,7 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         self.assertIn('[data-profile="phone"] .osd-controls-row{flex-wrap:wrap', css)
         self.assertIn('[data-profile="phone"] .progress-wrap{height:48px', css)
         self.assertIn('[data-profile="tv"] .viewer-btn,[data-profile="tv"] .account-chip', css)
-        self.assertIn('[data-profile="tv"] #settings-link', css)
+        self.assertIn('[data-profile="tv"] .user-menu-admin', css)
         self.assertIn("white-space:nowrap", css)
         self.assertIn(".account-panel{max-width:540px;}", css)
         self.assertIn("Set up in Admin", subs)

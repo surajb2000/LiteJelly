@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>LiteJelly · User settings</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/admin.css">
+<link rel="stylesheet" href="/static/user.css">
+</head>
+<body>
+<header class="bar">
+  <div class="bar-inner">
+    <h1>User settings</h1>
+    <div class="bar-actions">
+      <span id="who" class="who" hidden></span>
+      <button type="button" class="btn" id="sign-out" hidden>Sign out</button>
+      <a class="link" href="/admin">Admin panel</a>
+      <a class="link" href="/">Back to library</a>
+    </div>
+  </div>
+</header>
+
+<div id="gate" class="gate-wrap" hidden>
+  <section class="card gate-card">
+    <span class="gate-eyebrow">Viewer sign-in required</span>
+    <h2>Sign in to manage user settings</h2>
+    <p class="hint">
+      Sign in with your viewer account on the home page to edit your profile,
+      theme colors, watch-progress trackers, and linked TVs.
+    </p>
+    <div class="row-actions">
+      <a class="btn primary" href="/">Go to sign in</a>
+    </div>
+  </section>
+</div>
+
+<main id="main" class="wrap" hidden>
+  <nav class="subnav" aria-label="User settings sections">
+    <a class="subnav-link" href="#account">Account</a>
+    <a class="subnav-link" href="#appearance">Appearance</a>
+    <a class="subnav-link" href="#trackers">Trackers</a>
+    <a class="subnav-link" href="#devices" id="nav-devices">Link a TV</a>
+  </nav>
+
+  <section class="card" id="account">
+    <h2>Account</h2>
+    <p id="account-nologin-note" class="hint" hidden>
+      Viewer login is currently off. Changes to appearance and trackers below
+      apply to your active local profile. You can enable per-user accounts in
+      <a class="link" href="/admin">Admin panel</a>.
+    </p>
+
+    <div id="account-signedin-wrap">
+      <form id="profile-form" class="user-subform">
+        <div class="field">
+          <label for="display-name">Display name</label>
+          <input type="text" id="display-name" autocomplete="name" maxlength="60" required>
+          <p class="hint" id="account-meta"></p>
+        </div>
+        <div class="row-actions">
+          <button type="submit" class="btn primary" id="profile-save-btn">Save name</button>
+          <span id="profile-status" class="save-status" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+
+      <hr class="card-sep">
+
+      <h3>Change password</h3>
+      <form id="password-form" class="user-subform">
+        <div class="field">
+          <label for="current-password">Current password</label>
+          <input type="password" id="current-password" autocomplete="current-password" required>
+        </div>
+        <div class="field-pair">
+          <div class="field">
+            <label for="new-password">New password</label>
+            <input type="password" id="new-password" autocomplete="new-password" required>
+          </div>
+          <div class="field">
+            <label for="confirm-password">Confirm password</label>
+            <input type="password" id="confirm-password" autocomplete="new-password" required>
+          </div>
+        </div>
+        <p class="hint">At least 8 characters.</p>
+        <div class="row-actions">
+          <button type="submit" class="btn primary" id="password-save-btn">Update password</button>
+          <span id="password-status" class="save-status" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="card" id="appearance">
+    <h2>Appearance &amp; Theme</h2>
+    <p class="hint">Material You surface and accent color. Saved per user.</p>
+
+    <div class="field">
+      <span class="field-label">Surface</span>
+      <div id="surface-group" class="chip-group" role="radiogroup" aria-label="Surface style">
+        <button type="button" class="chip-btn active" data-surface="obsidian" aria-checked="true">Obsidian</button>
+        <button type="button" class="chip-btn" data-surface="oled" aria-checked="false">OLED Black</button>
+        <button type="button" class="chip-btn" data-surface="slate" aria-checked="false">Cinema Slate</button>
+        <button type="button" class="chip-btn" data-surface="daylight" aria-checked="false">Daylight</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="field-label">Material You seed</span>
+      <div id="seed-group" class="swatch-row" role="radiogroup" aria-label="Accent color preset">
+        <button type="button" class="swatch-btn active" data-seed="sky" title="Glacier Sky" aria-label="Glacier Sky" style="background:#38bdf8"></button>
+        <button type="button" class="swatch-btn" data-seed="amber" title="Cinema Amber" aria-label="Cinema Amber" style="background:#f59e0b"></button>
+        <button type="button" class="swatch-btn" data-seed="rose" title="Sakura Rose" aria-label="Sakura Rose" style="background:#fb7185"></button>
+        <button type="button" class="swatch-btn" data-seed="emerald" title="Sage Mint" aria-label="Sage Mint" style="background:#34d399"></button>
+        <button type="button" class="swatch-btn" data-seed="violet" title="Twilight Violet" aria-label="Twilight Violet" style="background:#a78bfa"></button>
+        <button type="button" class="swatch-btn" data-seed="cobalt" title="Cobalt" aria-label="Cobalt" style="background:#60a5fa"></button>
+        <label class="custom-swatch" title="Pick custom seed color">
+          <span class="sr-only">Custom accent color</span>
+          <input id="custom-color" type="color" value="#38bdf8">
+        </label>
+      </div>
+    </div>
+
+    <div class="row-actions">
+      <button type="button" class="btn" id="theme-reset">Reset default</button>
+      <span id="theme-status" class="save-status" role="status" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <section class="card" id="trackers">
+    <h2>Watch-Progress Trackers</h2>
+    <p class="hint" id="tracker-queue-note">Auto-scrobbles automatically after each episode or film completes.</p>
+
+    <div id="tracker-accounts-list" class="tracker-list"></div>
+
+    <form id="anilist-token-form" class="user-subform token-box" hidden>
+      <div class="field">
+        <label for="anilist-token-input">AniList personal access token</label>
+        <input type="password" id="anilist-token-input" placeholder="Paste your AniList access token..." autocomplete="off">
+      </div>
+      <div class="row-actions">
+        <button type="submit" class="btn primary">Save token</button>
+        <button type="button" class="btn" id="anilist-token-cancel">Cancel</button>
+      </div>
+    </form>
+
+    <div id="trakt-device-box" class="trakt-device-box" hidden>
+      <div id="trakt-device-qr" class="qr-box" aria-label="Trakt activation QR code"></div>
+      <div class="trakt-device-info">
+        <p class="hint" id="trakt-device-status">Enter code at trakt.tv/activate</p>
+        <div id="trakt-device-code" class="qr-code-text" aria-live="polite">------</div>
+        <button type="button" class="btn" id="trakt-device-cancel">Cancel</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="devices">
+    <h2>Link a TV</h2>
+    <p class="hint">
+      Enter the 6-character Quick Connect code displayed on your TV sign-in screen.
+    </p>
+    <form id="qc-approve-form" class="inline-pair">
+      <input type="text" id="qc-approve-code" placeholder="TV code (e.g. A1B2C3)" maxlength="8" autocomplete="off" spellcheck="false" required>
+      <button type="submit" class="btn primary" id="qc-approve-btn">Link TV</button>
+    </form>
+    <p id="qc-approve-status" class="save-status qc-status" role="status" aria-live="polite"></p>
+  </section>
+</main>
+
+<script src="/static/user.js"></script>
+</body>
+</html>

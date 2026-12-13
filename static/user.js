@@ -1,0 +1,594 @@
+/* LiteJelly dedicated /user settings page — self-service account, theme, trackers, TV pairing */
+(() => {
+  'use strict';
+
+  const DEFAULT_THEME = { surface: 'obsidian', seed: 'sky', custom: '' };
+  const SEED_HEX = {
+    sky: '#38bdf8',
+    amber: '#f59e0b',
+    rose: '#fb7185',
+    emerald: '#34d399',
+    violet: '#a78bfa',
+    cobalt: '#60a5fa',
+  };
+  const VIEWER_KEY = 'litejelly.viewer';
+
+  const state = {
+    authRequired: false,
+    authUser: null,
+    profileId: null,
+    theme: Object.assign({}, DEFAULT_THEME),
+    traktTimer: null,
+    traktDeviceCode: '',
+  };
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  const el = {
+    who: $('#who'),
+    signOut: $('#sign-out'),
+    gate: $('#gate'),
+    main: $('#main'),
+    accountNoLoginNote: $('#account-nologin-note'),
+    accountSignedInWrap: $('#account-signedin-wrap'),
+    accountMeta: $('#account-meta'),
+    profileForm: $('#profile-form'),
+    displayName: $('#display-name'),
+    profileStatus: $('#profile-status'),
+    passwordForm: $('#password-form'),
+    currentPassword: $('#current-password'),
+    newPassword: $('#new-password'),
+    confirmPassword: $('#confirm-password'),
+    passwordStatus: $('#password-status'),
+    surfaceGroup: $('#surface-group'),
+    seedGroup: $('#seed-group'),
+    customColor: $('#custom-color'),
+    themeReset: $('#theme-reset'),
+    themeStatus: $('#theme-status'),
+    trackerQueueNote: $('#tracker-queue-note'),
+    trackerAccountsList: $('#tracker-accounts-list'),
+    anilistTokenForm: $('#anilist-token-form'),
+    anilistTokenInput: $('#anilist-token-input'),
+    anilistTokenCancel: $('#anilist-token-cancel'),
+    traktDeviceBox: $('#trakt-device-box'),
+    traktDeviceQr: $('#trakt-device-qr'),
+    traktDeviceCode: $('#trakt-device-code'),
+    traktDeviceStatus: $('#trakt-device-status'),
+    traktDeviceCancel: $('#trakt-device-cancel'),
+    devicesCard: $('#devices'),
+    navDevices: $('#nav-devices'),
+    qcApproveForm: $('#qc-approve-form'),
+    qcApproveCode: $('#qc-approve-code'),
+    qcApproveBtn: $('#qc-approve-btn'),
+    qcApproveStatus: $('#qc-approve-status'),
+  };
+
+  function setStatus(node, text, isErr) {
+    if (!node) return;
+    node.textContent = text || '';
+    node.classList.toggle('is-error', !!isErr);
+  }
+
+  async function apiGet(url) {
+    const resp = await fetch(url, { credentials: 'same-origin' });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || ('Request failed (' + resp.status + ')'));
+    return data;
+  }
+
+  async function apiPost(url, payload) {
+    const resp = await fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-LiteJelly-Request': '1',
+      },
+      body: JSON.stringify(payload || {}),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return { ok: resp.ok, status: resp.status, data };
+  }
+
+  function withProfileQuery(url) {
+    if (state.authUser || !state.profileId) return url;
+    const sep = url.indexOf('?') === -1 ? '?' : '&';
+    return url + sep + 'profile=' + encodeURIComponent(String(state.profileId));
+  }
+
+  function withProfileBody(payload) {
+    const out = Object.assign({}, payload || {});
+    if (!state.authUser && state.profileId) out.profile = state.profileId;
+    return out;
+  }
+
+  function parseHexRgb(hex) {
+    const m = /^#([0-9a-fA-F]{6})$/.exec(String(hex || '').trim());
+    if (!m) return null;
+    const v = parseInt(m[1], 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+
+  function themeStorageKey() {
+    if (state.profileId) return 'litejelly.theme.p.' + state.profileId;
+    return 'litejelly.theme.anon';
+  }
+
+  function applyTheme(themeObj, persistMode) {
+    const next = {
+      surface: ['obsidian', 'oled', 'slate', 'daylight'].includes(themeObj && themeObj.surface)
+        ? themeObj.surface
+        : 'obsidian',
+      seed: themeObj && themeObj.seed === 'custom'
+        ? 'custom'
+        : ((themeObj && SEED_HEX[themeObj.seed]) ? themeObj.seed : 'sky'),
+      custom: (themeObj && themeObj.custom) ? String(themeObj.custom).trim() : '',
+    };
+    state.theme = next;
+
+    const root = document.documentElement;
+    if (next.surface === 'obsidian') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', next.surface);
+
+    const accentHex = (next.seed === 'custom' && parseHexRgb(next.custom))
+      ? next.custom
+      : (SEED_HEX[next.seed] || SEED_HEX.sky);
+    const rgb = parseHexRgb(accentHex) || [56, 189, 248];
+    const lum = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+
+    root.style.setProperty('--accent', accentHex);
+    root.style.setProperty('--accent-ink', lum > 0.62 ? '#0b111b' : '#f8fafc');
+    root.style.setProperty('--accent-glow', 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0.28)');
+
+    syncThemeControls(next, accentHex);
+
+    if (persistMode) {
+      try {
+        window.localStorage.setItem(themeStorageKey(), JSON.stringify(next));
+      } catch (err) { /* ignore storage failure */ }
+    }
+    if (persistMode === true) {
+      saveThemePreference(next);
+    }
+  }
+
+  function syncThemeControls(theme, accentHex) {
+    if (el.surfaceGroup) {
+      $$('button[data-surface]', el.surfaceGroup).forEach(btn => {
+        const active = btn.dataset.surface === theme.surface;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    }
+    if (el.seedGroup) {
+      $$('button[data-seed]', el.seedGroup).forEach(btn => {
+        const active = btn.dataset.seed === theme.seed;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    }
+    if (el.customColor) {
+      el.customColor.value = accentHex || SEED_HEX.sky;
+    }
+  }
+
+  async function saveThemePreference(theme) {
+    setStatus(el.themeStatus, 'Saving...', false);
+    try {
+      const { ok, data } = await apiPost('/api/auth/preferences', withProfileBody({ theme }));
+      if (!ok || !data.ok) throw new Error(data.error || 'Could not save theme');
+      setStatus(el.themeStatus, 'Saved', false);
+    } catch (err) {
+      setStatus(el.themeStatus, (err && err.message) || 'Could not save theme', true);
+    }
+  }
+
+  function renderQrSvg(host, svgText) {
+    if (!host) return;
+    host.replaceChildren();
+    if (!svgText || !window.DOMParser) return;
+    try {
+      const doc = new window.DOMParser().parseFromString(svgText, 'image/svg+xml');
+      const svg = doc && doc.documentElement;
+      if (svg && svg.nodeName.toLowerCase() === 'svg') {
+        host.appendChild(document.importNode(svg, true));
+      }
+    } catch (err) { /* ignore malformed SVG */ }
+  }
+
+  function stopTraktDevicePoll() {
+    if (state.traktTimer) {
+      clearTimeout(state.traktTimer);
+      state.traktTimer = null;
+    }
+    state.traktDeviceCode = '';
+    if (el.traktDeviceBox) el.traktDeviceBox.hidden = true;
+  }
+
+  async function pollTraktDevice(intervalSec) {
+    if (!state.traktDeviceCode) return;
+    try {
+      const { data } = await apiPost(
+        '/api/trackers/poll',
+        withProfileBody({ provider: 'trakt', device_code: state.traktDeviceCode }),
+      );
+      if (data && data.status === 'authorized') {
+        stopTraktDevicePoll();
+        await loadTrackers();
+        return;
+      }
+      if (data && data.status === 'expired') {
+        stopTraktDevicePoll();
+        setStatus(el.trackerQueueNote, 'Trakt device code expired. Try again.', true);
+        return;
+      }
+      const nextMs = ((data && data.status === 'slow_down') ? intervalSec + 3 : intervalSec) * 1000;
+      state.traktTimer = setTimeout(() => pollTraktDevice(intervalSec), nextMs);
+    } catch (err) {
+      state.traktTimer = setTimeout(() => pollTraktDevice(intervalSec), intervalSec * 1000);
+    }
+  }
+
+  async function startTraktDeviceFlow() {
+    stopTraktDevicePoll();
+    const { ok, data } = await apiPost('/api/trackers/connect', withProfileBody({ provider: 'trakt', action: 'start_device' }));
+    if (!ok || !data.device_code) {
+      setStatus(el.trackerQueueNote, (data && data.error) || 'Could not start Trakt sign-in', true);
+      return;
+    }
+    state.traktDeviceCode = data.device_code;
+    if (el.traktDeviceCode) el.traktDeviceCode.textContent = data.user_code || '';
+    if (el.traktDeviceStatus) {
+      el.traktDeviceStatus.textContent = 'Enter code at ' + (data.verification_url || 'trakt.tv/activate');
+    }
+    renderQrSvg(el.traktDeviceQr, data.qr_svg || '');
+    if (el.traktDeviceBox) el.traktDeviceBox.hidden = false;
+    state.traktTimer = setTimeout(() => pollTraktDevice(data.interval || 5), (data.interval || 5) * 1000);
+  }
+
+  async function startTrackerOAuth(provider) {
+    const { ok, data } = await apiPost('/api/trackers/connect', withProfileBody({ provider, action: 'oauth' }));
+    if (!ok) {
+      setStatus(el.trackerQueueNote, (data && data.error) || 'Could not start tracker sign-in', true);
+      return;
+    }
+    if (data && data.auth_url) {
+      window.open(data.auth_url, 'litejelly_tracker_auth', 'width=540,height=720');
+    }
+  }
+
+  function renderTrackerAccounts(data) {
+    if (!el.trackerAccountsList) return;
+    const byProv = {};
+    ((data && data.accounts) || []).forEach(a => { byProv[a.provider] = a; });
+    const caps = (data && data.capabilities) || {};
+    if (el.trackerQueueNote) {
+      const q = (data && data.queue_count) || 0;
+      const pct = (data && data.scrobble_percent) || 85;
+      el.trackerQueueNote.textContent =
+        'Auto-scrobbles automatically after ' + pct + '% completion' + (q ? ' \u2022 ' + q + ' queued' : '.');
+    }
+
+    const defs = [
+      { id: 'anilist', label: 'AniList', sub: 'Anime watch-progress' },
+      { id: 'mal', label: 'MyAnimeList', sub: 'Anime watch-progress' },
+      { id: 'trakt', label: 'Trakt.tv', sub: 'Films & shows watch-progress' },
+    ];
+    const frag = document.createDocumentFragment();
+    defs.forEach(def => {
+      const acc = byProv[def.id];
+      const cap = caps[def.id] || {};
+      const row = document.createElement('div');
+      row.className = 'tracker-row';
+
+      const info = document.createElement('div');
+      info.className = 'tracker-row-info';
+      const name = document.createElement('div');
+      name.className = 'tracker-row-name';
+      name.textContent = def.label;
+      const meta = document.createElement('div');
+      meta.className = 'tracker-row-meta';
+      if (acc && acc.has_token) {
+        meta.textContent = 'Connected as ' + (acc.external_username || 'user') + (acc.enabled ? '' : ' (Paused)');
+      } else if (acc && acc.meta && acc.meta.last_error) {
+        meta.textContent = 'Needs reconnect: ' + acc.meta.last_error;
+      } else {
+        meta.textContent = def.sub + ' \u2022 Not connected';
+      }
+      info.append(name, meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'tracker-row-actions';
+      const addBtn = (text, primary, fn) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn' + (primary ? ' primary' : '');
+        b.textContent = text;
+        b.addEventListener('click', fn);
+        actions.appendChild(b);
+      };
+
+      if (acc && acc.has_token) {
+        addBtn(acc.enabled ? 'Pause' : 'Resume', false, async () => {
+          await apiPost('/api/trackers/connect', withProfileBody({ provider: def.id, action: 'toggle', enabled: !acc.enabled }));
+          await loadTrackers();
+        });
+        addBtn('Disconnect', false, async () => {
+          await apiPost('/api/trackers/disconnect', withProfileBody({ provider: def.id }));
+          await loadTrackers();
+        });
+      } else if (def.id === 'anilist') {
+        addBtn('Connect / Token', true, () => {
+          if (el.anilistTokenForm) {
+            el.anilistTokenForm.hidden = false;
+            if (el.anilistTokenInput) el.anilistTokenInput.focus();
+          }
+        });
+        if (cap.oauth) addBtn('OAuth', false, () => startTrackerOAuth('anilist'));
+      } else if (def.id === 'mal') {
+        if (cap.oauth) addBtn('Connect', true, () => startTrackerOAuth('mal'));
+        else meta.textContent = 'Set MAL Client ID in Admin panel';
+      } else if (def.id === 'trakt') {
+        if (cap.device) addBtn('Connect TV / Web', true, startTraktDeviceFlow);
+        else meta.textContent = 'Set Trakt Client ID & Secret in Admin panel';
+      }
+
+      row.append(info, actions);
+      frag.appendChild(row);
+    });
+    el.trackerAccountsList.replaceChildren(frag);
+  }
+
+  async function loadTrackers() {
+    try {
+      const data = await apiGet(withProfileQuery('/api/trackers'));
+      renderTrackerAccounts(data);
+    } catch (err) {
+      if (el.trackerQueueNote) el.trackerQueueNote.textContent = 'Could not load tracker accounts.';
+    }
+  }
+
+  function applySessionHeader(user) {
+    if (user) {
+      const label = user.display_name || user.username || 'Account';
+      if (el.who) {
+        el.who.textContent = label + ' (@' + user.username + ')';
+        el.who.hidden = false;
+      }
+      if (el.signOut) el.signOut.hidden = false;
+      if (el.displayName) el.displayName.value = label;
+      if (el.accountMeta) {
+        const roleLabel = user.role === 'admin' ? 'Admin' : 'Member';
+        el.accountMeta.textContent = 'Username @' + user.username + ' \u2022 ' + roleLabel;
+      }
+    } else {
+      if (el.who) el.who.hidden = true;
+      if (el.signOut) el.signOut.hidden = true;
+    }
+  }
+
+  async function init() {
+    const params = new URLSearchParams(window.location.search);
+    const pairCode = (params.get('pair') || '').trim().toUpperCase();
+    if (pairCode && el.qcApproveCode) {
+      el.qcApproveCode.value = pairCode;
+    }
+
+    let session = null;
+    try {
+      session = await apiGet('/api/auth/session');
+    } catch (err) {
+      if (el.gate) el.gate.hidden = false;
+      return;
+    }
+
+    state.authRequired = !!session.auth_required;
+    if (session.authenticated && session.user) {
+      state.authUser = session.user;
+      state.profileId = session.user.profile_id || 1;
+      if (el.gate) el.gate.hidden = true;
+      if (el.main) el.main.hidden = false;
+      if (el.accountNoLoginNote) el.accountNoLoginNote.hidden = true;
+      if (el.accountSignedInWrap) el.accountSignedInWrap.hidden = false;
+      if (el.devicesCard) el.devicesCard.hidden = false;
+      if (el.navDevices) el.navDevices.hidden = false;
+      applySessionHeader(session.user);
+      const prefs = session.preferences || {};
+      applyTheme(prefs.theme || DEFAULT_THEME, 'local');
+    } else if (!session.auth_required) {
+      // No-Login Mode: allow managing local profile theme & trackers cleanly.
+      state.authUser = null;
+      let localProfileId = 1;
+      try {
+        const saved = window.localStorage.getItem(VIEWER_KEY);
+        if (saved && /^\d+$/.test(saved)) localProfileId = parseInt(saved, 10);
+      } catch (err) { /* default to 1 */ }
+      state.profileId = localProfileId;
+      if (el.gate) el.gate.hidden = true;
+      if (el.main) el.main.hidden = false;
+      if (el.accountNoLoginNote) el.accountNoLoginNote.hidden = false;
+      if (el.accountSignedInWrap) el.accountSignedInWrap.hidden = true;
+      if (el.devicesCard) el.devicesCard.hidden = true;
+      if (el.navDevices) el.navDevices.hidden = true;
+      applySessionHeader(null);
+      try {
+        const prefsData = await apiGet('/api/auth/preferences?profile=' + encodeURIComponent(String(localProfileId)));
+        const prefs = (prefsData && prefsData.preferences) || {};
+        applyTheme(prefs.theme || DEFAULT_THEME, 'local');
+      } catch (err) {
+        applyTheme(DEFAULT_THEME, false);
+      }
+    } else {
+      if (el.gate) el.gate.hidden = false;
+      if (el.main) el.main.hidden = true;
+      return;
+    }
+
+    await loadTrackers();
+
+    if (pairCode && el.qcApproveCode && !el.devicesCard.hidden) {
+      el.devicesCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.qcApproveCode.focus();
+    }
+  }
+
+  // --- Event wiring ---
+  if (el.signOut) {
+    el.signOut.addEventListener('click', async () => {
+      await apiPost('/api/auth/logout', {});
+      window.location.href = '/';
+    });
+  }
+
+  if (el.profileForm) {
+    el.profileForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const name = el.displayName ? el.displayName.value.trim() : '';
+      if (!name) return;
+      setStatus(el.profileStatus, 'Saving...', false);
+      try {
+        const { ok, data } = await apiPost('/api/auth/profile', { display_name: name });
+        if (!ok || !data.ok) {
+          setStatus(el.profileStatus, data.error || 'Could not update name', true);
+          return;
+        }
+        state.authUser = data.user;
+        applySessionHeader(data.user);
+        setStatus(el.profileStatus, 'Saved', false);
+      } catch (err) {
+        setStatus(el.profileStatus, 'Could not reach server', true);
+      }
+    });
+  }
+
+  if (el.passwordForm) {
+    el.passwordForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const current = el.currentPassword ? el.currentPassword.value : '';
+      const nextPw = el.newPassword ? el.newPassword.value : '';
+      const confirm = el.confirmPassword ? el.confirmPassword.value : '';
+      if (nextPw !== confirm) {
+        setStatus(el.passwordStatus, 'New passwords do not match.', true);
+        return;
+      }
+      setStatus(el.passwordStatus, 'Updating...', false);
+      try {
+        const { ok, data } = await apiPost('/api/auth/password', {
+          current_password: current,
+          new_password: nextPw,
+        });
+        if (!ok || !data.ok) {
+          setStatus(el.passwordStatus, data.error || 'Could not update password', true);
+          return;
+        }
+        el.passwordForm.reset();
+        setStatus(el.passwordStatus, 'Password updated', false);
+      } catch (err) {
+        setStatus(el.passwordStatus, 'Could not reach server', true);
+      }
+    });
+  }
+
+  if (el.surfaceGroup) {
+    el.surfaceGroup.addEventListener('click', event => {
+      const btn = event.target.closest('button[data-surface]');
+      if (!btn) return;
+      applyTheme({ surface: btn.dataset.surface, seed: state.theme.seed, custom: state.theme.custom }, true);
+    });
+  }
+
+  if (el.seedGroup) {
+    el.seedGroup.addEventListener('click', event => {
+      const btn = event.target.closest('button[data-seed]');
+      if (!btn) return;
+      applyTheme({ surface: state.theme.surface, seed: btn.dataset.seed, custom: '' }, true);
+    });
+  }
+
+  if (el.customColor) {
+    let colorTimer = null;
+    el.customColor.addEventListener('input', () => {
+      const next = { surface: state.theme.surface, seed: 'custom', custom: el.customColor.value };
+      applyTheme(next, 'local');
+      if (colorTimer) clearTimeout(colorTimer);
+      colorTimer = setTimeout(() => {
+        colorTimer = null;
+        applyTheme(next, true);
+      }, 300);
+    });
+    el.customColor.addEventListener('change', () => {
+      if (colorTimer) {
+        clearTimeout(colorTimer);
+        colorTimer = null;
+      }
+      applyTheme({ surface: state.theme.surface, seed: 'custom', custom: el.customColor.value }, true);
+    });
+  }
+
+  if (el.themeReset) {
+    el.themeReset.addEventListener('click', () => applyTheme(DEFAULT_THEME, true));
+  }
+
+  if (el.anilistTokenForm) {
+    el.anilistTokenForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const tok = el.anilistTokenInput ? el.anilistTokenInput.value.trim() : '';
+      if (!tok) return;
+      const { ok, data } = await apiPost('/api/trackers/connect', withProfileBody({
+        provider: 'anilist',
+        action: 'token',
+        token: tok,
+      }));
+      if (ok) {
+        if (el.anilistTokenInput) el.anilistTokenInput.value = '';
+        el.anilistTokenForm.hidden = true;
+        await loadTrackers();
+      } else {
+        setStatus(el.trackerQueueNote, (data && data.error) || 'Failed to save AniList token', true);
+      }
+    });
+  }
+
+  if (el.anilistTokenCancel) {
+    el.anilistTokenCancel.addEventListener('click', () => {
+      if (el.anilistTokenForm) el.anilistTokenForm.hidden = true;
+    });
+  }
+
+  if (el.traktDeviceCancel) {
+    el.traktDeviceCancel.addEventListener('click', stopTraktDevicePoll);
+  }
+
+  window.addEventListener('message', event => {
+    if (event.origin === window.location.origin && event.data && event.data.type === 'litejelly-tracker-auth') {
+      loadTrackers();
+    }
+  });
+
+  if (el.qcApproveForm) {
+    el.qcApproveForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!el.qcApproveCode) return;
+      const code = el.qcApproveCode.value.trim().toUpperCase();
+      if (!code) return;
+      if (el.qcApproveBtn) el.qcApproveBtn.disabled = true;
+      setStatus(el.qcApproveStatus, 'Linking...', false);
+      try {
+        const { ok, data } = await apiPost('/api/auth/quick-connect/approve', { code });
+        if (!ok || !data.ok) {
+          setStatus(el.qcApproveStatus, data.error || 'Code expired or not found', true);
+          return;
+        }
+        el.qcApproveCode.value = '';
+        setStatus(el.qcApproveStatus, 'TV linked.', false);
+      } catch (err) {
+        setStatus(el.qcApproveStatus, 'Could not reach server', true);
+      } finally {
+        if (el.qcApproveBtn) el.qcApproveBtn.disabled = false;
+      }
+    });
+  }
+
+  init();
+})();

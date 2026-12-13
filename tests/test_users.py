@@ -489,3 +489,73 @@ class UserAuthHttpTests(unittest.TestCase):
         )
         self.assertEqual(st, 409)
         self.assertIn("Delete the user instead", body.get("error", ""))
+
+    def test_user_page_and_self_service_profile_password(self):
+        self.app.static_dir = Path(__file__).resolve().parent.parent / "static"
+        st, page, _ = self._req("GET", "/user")
+        self.assertEqual(st, 200)
+        self.assertIn(b"User settings", page)
+
+        # Signed-out self-service writes are rejected.
+        st, _, _ = self._req("POST", "/api/auth/profile", {"display_name": "Nobody"})
+        self.assertEqual(st, 401)
+        st, _, _ = self._req("POST", "/api/auth/password", {
+            "current_password": "alice-password-1",
+            "new_password": "new-password-1",
+        })
+        self.assertEqual(st, 401)
+
+        admin_cookie = self._admin_login()
+        self._req(
+            "POST", "/api/admin/users",
+            {
+                "username": "alice", "display_name": "Alice",
+                "password": "alice-password-1", "role": "member",
+                "allow_all_dirs": True, "allowed_categories": ["movies", "shows", "anime", "unrecognized"],
+            },
+            cookie=admin_cookie, extra=WRITE_HEADERS,
+        )
+
+        jar: dict[str, str] = {}
+        st, _ = self._req_jar(jar, "POST", "/api/auth/login",
+                               {"username": "alice", "password": "alice-password-1"})
+        self.assertEqual(st, 200)
+
+        # Update display name cleanly.
+        st, prof = self._req_jar(jar, "POST", "/api/auth/profile", {"display_name": "Alice W."})
+        self.assertEqual(st, 200)
+        self.assertEqual(prof["user"]["display_name"], "Alice W.")
+        st, sess = self._req_jar(jar, "GET", "/api/auth/session")
+        self.assertEqual(sess["user"]["display_name"], "Alice W.")
+
+        # Wrong current password or weak new password rejected.
+        st, _ = self._req_jar(jar, "POST", "/api/auth/password", {
+            "current_password": "wrong-password",
+            "new_password": "new-password-1",
+        })
+        self.assertEqual(st, 401)
+        st, _ = self._req_jar(jar, "POST", "/api/auth/password", {
+            "current_password": "alice-password-1",
+            "new_password": "short",
+        })
+        self.assertEqual(st, 400)
+
+        # Valid password change succeeds and keeps current session signed in via fresh cookie.
+        st, pw_res = self._req_jar(jar, "POST", "/api/auth/password", {
+            "current_password": "alice-password-1",
+            "new_password": "alice-new-password-2",
+        })
+        self.assertEqual(st, 200)
+        self.assertTrue(pw_res["ok"])
+        st, sess_after = self._req_jar(jar, "GET", "/api/auth/session")
+        self.assertTrue(sess_after["authenticated"])
+
+        # Old password no longer logs in; new password logs in.
+        st, _, _ = self._req("POST", "/api/auth/login",
+                             {"username": "alice", "password": "alice-password-1"})
+        self.assertEqual(st, 401)
+        st, ok_body, _ = self._req("POST", "/api/auth/login",
+                                   {"username": "alice", "password": "alice-new-password-2"})
+        self.assertEqual(st, 200)
+        self.assertEqual(ok_body["user"]["display_name"], "Alice W.")
+

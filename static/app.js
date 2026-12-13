@@ -502,8 +502,10 @@
 
  function syncFullscreenIcons() {
    const isFull = !!fullscreenElement();
-   $('.fs-icon-enter').classList.toggle('hidden', isFull);
-   $('.fs-icon-exit').classList.toggle('hidden', !isFull);
+   const enter = $('.fs-icon-enter');
+   const exit = $('.fs-icon-exit');
+   if (enter) enter.classList.toggle('hidden', isFull);
+   if (exit) exit.classList.toggle('hidden', !isFull);
   }
 
  // --- Screen wake lock ------------------------------------------------
@@ -689,7 +691,7 @@
 
  function openThemeModal() {
    if (!el.themeModal) return;
-   state.themeReturnFocus = document.activeElement !== document.body ? document.activeElement : el.themeBtn;
+   state.themeReturnFocus = document.activeElement !== document.body ? document.activeElement : el.accountBtn;
    syncThemeControls(state.theme || DEFAULT_THEME);
    el.themeModal.classList.remove('hidden');
    if (el.themeClose) el.themeClose.focus();
@@ -700,7 +702,7 @@
    el.themeModal.classList.add('hidden');
    const target = state.themeReturnFocus;
    state.themeReturnFocus = null;
-   restoreElementFocus(target, el.themeBtn);
+   restoreElementFocus(target, el.accountBtn);
   }
 
  function applyPreferences(prefs) {
@@ -902,6 +904,29 @@
   }
   }
 
+ function renderUserMenuButton(label, sub, signedIn) {
+   if (!el.accountBtn) return;
+   const text = label || 'Menu';
+   const av = document.createElement('span');
+   av.className = 'account-avatar';
+   av.setAttribute('aria-hidden', 'true');
+   av.textContent = text.slice(0, 1).toUpperCase();
+   const nameSpan = document.createElement('span');
+   nameSpan.textContent = text;
+   const caret = document.createElement('span');
+   caret.className = 'account-caret';
+   caret.setAttribute('aria-hidden', 'true');
+   caret.textContent = '\u25be';
+   el.accountBtn.replaceChildren(av, nameSpan, caret);
+   el.accountBtn.classList.remove('hidden');
+   if (el.userMenuName) el.userMenuName.textContent = text;
+   if (el.userMenuSub) el.userMenuSub.textContent = sub || '';
+   const canSwitch = signedIn || state.viewers.length > 1 || state.hasUsers;
+   if (el.menuSwitchUser) el.menuSwitchUser.classList.toggle('hidden', !canSwitch);
+   if (el.menuLogout) el.menuLogout.classList.toggle('hidden', !signedIn);
+   if (el.menuLogoutDivider) el.menuLogoutDivider.classList.toggle('hidden', !signedIn);
+  }
+
  function completeSignedIn(user, prefs, accounts) {
    closeAuthGate();
    state.authUser = user;
@@ -909,27 +934,19 @@
    if (Array.isArray(accounts)) state.accounts = accounts;
    const profileId = user.profile_id || 1;
    const label = user.display_name || user.username || 'Account';
+   const roleLabel = user.role === 'admin' ? 'Admin' : 'Member';
    state.viewer = { id: profileId, name: label };
    state.viewers = [state.viewer];
    applyPreferences(prefs);
    renderViewerButton();
-   if (el.accountBtn) {
-   const av = document.createElement('span');
-   av.className = 'account-avatar';
-   av.setAttribute('aria-hidden', 'true');
-   av.textContent = label.slice(0, 1).toUpperCase();
-   const nameSpan = document.createElement('span');
-   nameSpan.textContent = label;
-   el.accountBtn.replaceChildren(av, nameSpan);
-   el.accountBtn.classList.remove('hidden');
-  }
+   renderUserMenuButton(label, '@' + user.username + ' \u2022 ' + roleLabel, true);
    loadConfig();
    loadLibrary();
    connectEvents();
    if (state.pendingPairCode) {
    const code = state.pendingPairCode;
    state.pendingPairCode = '';
-   openAccountModal(code);
+   window.location.href = '/user?pair=' + encodeURIComponent(code);
   }
   }
 
@@ -982,31 +999,42 @@
   }
   }
 
- function accountModalOpen() {
-   return !!el.accountModal && !el.accountModal.classList.contains('hidden');
+ function userMenuOpen() {
+   return !!el.userMenu && !el.userMenu.classList.contains('hidden');
   }
 
- function openAccountModal(prefillCode) {
-   if (!el.accountModal) return;
-   state.accountReturnFocus = document.activeElement !== document.body ? document.activeElement : el.accountBtn;
-   if (el.accountModalSub && state.authUser) {
-   const roleLabel = state.authUser.role === 'admin' ? 'Admin' : 'Member';
-   el.accountModalSub.textContent = '@' + state.authUser.username + ' \u2022 ' + roleLabel;
-  }
-   if (el.qcApproveStatus) el.qcApproveStatus.textContent = '';
-   if (el.qcApproveCode) {
-   el.qcApproveCode.value = prefillCode ? String(prefillCode).trim().toUpperCase() : '';
-  }
-   el.accountModal.classList.remove('hidden');
-   if (el.qcApproveCode) el.qcApproveCode.focus();
+ function visibleUserMenuItems() {
+   if (!el.userMenu) return [];
+   return $$('[role="menuitem"]', el.userMenu).filter(node => !node.classList.contains('hidden') && node.offsetParent !== null);
   }
 
- function closeAccountModal() {
-   if (!accountModalOpen()) return;
-   el.accountModal.classList.add('hidden');
-   const target = state.accountReturnFocus;
-   state.accountReturnFocus = null;
-   restoreElementFocus(target, el.accountBtn);
+ function openUserMenu(focusFirst) {
+   if (!el.userMenu || !el.accountBtn) return;
+   el.userMenu.style.left = '';
+   el.userMenu.style.right = '';
+   el.userMenu.classList.remove('hidden');
+   el.accountBtn.setAttribute('aria-expanded', 'true');
+   const rect = el.userMenu.getBoundingClientRect();
+   if (rect.left < 12) {
+   el.userMenu.style.left = '0';
+   el.userMenu.style.right = 'auto';
+   const flipped = el.userMenu.getBoundingClientRect();
+   if (flipped.right > window.innerWidth - 12) {
+    const shift = Math.max(12 - flipped.left, window.innerWidth - 12 - flipped.right);
+    el.userMenu.style.left = shift + 'px';
+   }
+  }
+   if (focusFirst) {
+   const items = visibleUserMenuItems();
+   if (items.length) items[0].focus();
+  }
+  }
+
+ function closeUserMenu(restoreFocus) {
+   if (!userMenuOpen()) return;
+   el.userMenu.classList.add('hidden');
+   if (el.accountBtn) el.accountBtn.setAttribute('aria-expanded', 'false');
+   if (restoreFocus && el.accountBtn) el.accountBtn.focus();
   }
 
  // --- Watch-progress trackers (AniList / MAL / Trakt) ----------------
@@ -1014,19 +1042,8 @@
    return !!el.trackersModal && !el.trackersModal.classList.contains('hidden');
   }
 
- function stopTraktDevicePoll() {
-   if (state.traktTimer) {
-   clearTimeout(state.traktTimer);
-   state.traktTimer = null;
-  }
-   state.traktDeviceCode = '';
-   if (el.traktDeviceBox) el.traktDeviceBox.classList.add('hidden');
-  }
-
  function closeTrackersModal() {
    if (!trackersModalOpen()) return;
-   stopTraktDevicePoll();
-   if (el.anilistTokenForm) el.anilistTokenForm.classList.add('hidden');
    el.trackersModal.classList.add('hidden');
    const target = state.trackerReturnFocus;
    state.trackerReturnFocus = null;
@@ -1042,83 +1059,6 @@
   }
   }
 
- function renderTrackerAccounts(data) {
-   if (!el.trackerAccountsList) return;
-   const byProv = {};
-   ((data && data.accounts) || []).forEach(a => { byProv[a.provider] = a; });
-   const caps = (data && data.capabilities) || {};
-   if (el.trackerQueueNote) {
-   const q = (data && data.queue_count) || 0;
-   const pct = (data && data.scrobble_percent) || 85;
-   el.trackerQueueNote.textContent = 'Auto-scrobbles at ' + pct + '%' + (q ? ' \u2022 ' + q + ' queued' : '');
-  }
-   const defs = [
-   { id: 'anilist', label: 'AniList', sub: 'Anime tracker' },
-   { id: 'mal', label: 'MyAnimeList', sub: 'Anime tracker' },
-   { id: 'trakt', label: 'Trakt.tv', sub: 'Films & shows tracker' }
-   ];
-   const frag = document.createDocumentFragment();
-   defs.forEach(def => {
-   const acc = byProv[def.id];
-   const cap = caps[def.id] || {};
-   const row = document.createElement('div');
-   row.className = 'tracker-row';
-   const info = document.createElement('div');
-   info.className = 'tracker-row-info';
-   const name = document.createElement('div');
-   name.className = 'tracker-row-name';
-   name.textContent = def.label;
-   const meta = document.createElement('div');
-   meta.className = 'tracker-row-meta';
-   if (acc && acc.has_token) {
-    meta.textContent = 'Connected as ' + (acc.external_username || 'user') + (acc.enabled ? '' : ' (Paused)');
-   } else if (acc && acc.meta && acc.meta.last_error) {
-    meta.textContent = 'Needs reconnect: ' + acc.meta.last_error;
-   } else {
-    meta.textContent = def.sub + ' \u2022 Not connected';
-   }
-   info.appendChild(name);
-   info.appendChild(meta);
-
-   const actions = document.createElement('div');
-   actions.className = 'tracker-row-actions';
-   const addBtn = (text, cls, fn) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'identify-btn ' + cls;
-    b.textContent = text;
-    b.addEventListener('click', fn);
-    actions.appendChild(b);
-   };
-   if (acc && acc.has_token) {
-    addBtn(acc.enabled ? 'Pause' : 'Resume', 'identify-btn-secondary', async () => {
-     await postTrackerAction(API.trackersConnect, { provider: def.id, action: 'toggle', enabled: !acc.enabled });
-    });
-    addBtn('Disconnect', 'identify-btn-secondary', async () => {
-     await postTrackerAction(API.trackersDisconnect, { provider: def.id });
-    });
-   } else if (def.id === 'anilist') {
-    addBtn('Connect / Token', 'identify-btn-primary', () => {
-     if (el.anilistTokenForm) {
-      el.anilistTokenForm.classList.remove('hidden');
-      if (el.anilistTokenInput) el.anilistTokenInput.focus();
-     }
-    });
-    if (cap.oauth) addBtn('OAuth', 'identify-btn-secondary', () => startTrackerOAuth('anilist'));
-   } else if (def.id === 'mal') {
-    if (cap.oauth) addBtn('Connect', 'identify-btn-primary', () => startTrackerOAuth('mal'));
-    else meta.textContent = 'Set MAL Client ID in Admin Settings';
-   } else if (def.id === 'trakt') {
-    if (cap.device) addBtn('Connect TV/Web', 'identify-btn-primary', startTraktDeviceFlow);
-    else meta.textContent = 'Set Trakt Client ID & Secret in Admin Settings';
-   }
-   row.appendChild(info);
-   row.appendChild(actions);
-   frag.appendChild(row);
-   });
-   el.trackerAccountsList.replaceChildren(frag);
-  }
-
  async function postTrackerAction(endpoint, payload) {
    try {
    const { ok, data } = await postJSONData(endpoint, viewerPayload(payload));
@@ -1131,54 +1071,7 @@
   }
   }
 
- async function startTrackerOAuth(provider) {
-   const data = await postTrackerAction(API.trackersConnect, { provider: provider, action: 'oauth' });
-   if (data && data.auth_url) window.open(data.auth_url, 'litejelly_tracker_auth', 'width=540,height=720');
-  }
-
- async function pollTraktDevice(intervalSec) {
-   if (!trackersModalOpen() || !state.traktDeviceCode) return;
-   try {
-   const resp = await postJSON(API.trackersPoll, viewerPayload({ provider: 'trakt', device_code: state.traktDeviceCode }));
-   const data = await resp.json();
-   if (data && data.status === 'authorized') {
-    stopTraktDevicePoll();
-    showToast('Trakt connected!', 2500);
-    await refreshTrackersState();
-    return;
-   }
-   if (data && data.status === 'expired') {
-    stopTraktDevicePoll();
-    showToast('Trakt code expired', 3000);
-    return;
-   }
-   const nextMs = ((data && data.status === 'slow_down') ? intervalSec + 3 : intervalSec) * 1000;
-   state.traktTimer = setTimeout(() => pollTraktDevice(intervalSec), nextMs);
-   } catch (err) {
-   state.traktTimer = setTimeout(() => pollTraktDevice(intervalSec), intervalSec * 1000);
-  }
-  }
-
- async function startTraktDeviceFlow() {
-   stopTraktDevicePoll();
-   const data = await postTrackerAction(API.trackersConnect, { provider: 'trakt', action: 'start_device' });
-   if (!data || !data.device_code) return;
-   state.traktDeviceCode = data.device_code;
-   if (el.traktDeviceCode) el.traktDeviceCode.textContent = data.user_code || '';
-   if (el.traktDeviceStatus) el.traktDeviceStatus.textContent = 'Enter code at ' + (data.verification_url || 'trakt.tv/activate');
-   renderQrInto(el.traktDeviceQr, data.qr_svg || '');
-   if (el.traktDeviceBox) el.traktDeviceBox.classList.remove('hidden');
-   state.traktTimer = setTimeout(() => pollTraktDevice(data.interval || 5), (data.interval || 5) * 1000);
-  }
-
  async function refreshTrackersState() {
-   try {
-   const data = await getJSON(withViewer(API.trackers));
-   state.trackerAccounts = data;
-   renderTrackerAccounts(data);
-   } catch (err) {
-   if (el.trackerQueueNote) el.trackerQueueNote.textContent = 'Could not load trackers.';
-  }
    if (!state.trackerItem || !state.trackerItem.id) return;
    try {
    const item = await getJSON(withViewer(API.trackersItem + '?id=' + encodeURIComponent(state.trackerItem.id)));
@@ -1188,12 +1081,14 @@
    const synced = item.synced || {};
    Object.keys(synced).forEach(k => parts.push(k.toUpperCase() + ' synced ' + synced[k].synced_progress));
    if (el.trackerItemSummary) {
-    el.trackerItemSummary.textContent = parts.length ? parts.join(' \u2022 ') : 'Auto-match on first sync or pick a match below.';
+    el.trackerItemSummary.textContent = parts.length ? parts.join(' \u2022 ') : 'Using automatic matching \u2014 search below to pin a specific title.';
    }
    if (item.providers && item.providers.length && item.providers.indexOf(state.trackerProvider) === -1) {
     setTrackerSearchProvider(item.providers[0]);
    }
-   } catch (err) { /* optional */ }
+   } catch (err) {
+   if (el.trackerItemSummary) el.trackerItemSummary.textContent = 'Could not load tracker match.';
+  }
   }
 
  async function searchTrackerMatches(event) {
@@ -1231,36 +1126,12 @@
    if (!el.trackersModal) return;
    state.trackerReturnFocus = document.activeElement !== document.body ? document.activeElement : el.accountBtn;
    state.trackerItem = itemId ? { id: itemId, kind: mediaKind || 'movie', title: itemTitle || '' } : null;
-   if (el.trackerItemSection) el.trackerItemSection.classList.toggle('hidden', !state.trackerItem);
    if (el.trackerResults) el.trackerResults.replaceChildren();
    if (el.trackerSearchInput) el.trackerSearchInput.value = itemTitle || '';
    setTrackerSearchProvider(mediaKind === 'anime' ? 'anilist' : 'trakt');
    el.trackersModal.classList.remove('hidden');
    if (el.trackersClose) el.trackersClose.focus();
    await refreshTrackersState();
-  }
-
- async function submitQuickConnectApprove(event) {
-   event.preventDefault();
-   if (!el.qcApproveCode) return;
-   const code = el.qcApproveCode.value.trim().toUpperCase();
-   if (!code) return;
-   if (el.qcApproveBtn) el.qcApproveBtn.disabled = true;
-   try {
-   const { ok, data } = await postJSONData(API.quickConnectApprove, { code: code });
-   if (!ok || !data.ok) {
-    if (el.qcApproveStatus) {
-     el.qcApproveStatus.textContent = data.error || 'Code expired or not found';
-    }
-    return;
-   }
-   if (el.qcApproveStatus) el.qcApproveStatus.textContent = 'Device linked.';
-   el.qcApproveCode.value = '';
-   } catch (err) {
-   if (el.qcApproveStatus) el.qcApproveStatus.textContent = 'Could not link device';
-   } finally {
-   if (el.qcApproveBtn) el.qcApproveBtn.disabled = false;
-  }
   }
 
  function clearActiveViewerState() {
@@ -1275,7 +1146,7 @@
    state.preferences = {};
    applyTheme(DEFAULT_THEME, false);
    if (el.accountBtn) el.accountBtn.classList.add('hidden');
-   closeAccountModal();
+   closeUserMenu(false);
   }
 
  async function signOutAccount(sid) {
@@ -1341,6 +1212,7 @@
    // Not remembered, so adding a second profile brings the picker up here.
    state.viewer = state.viewers[0] || null;
    renderViewerButton();
+   renderUserMenuButton((state.viewer && state.viewer.name) || 'Menu', 'Local profile', false);
    if (state.viewer) loadProfilePreferences(state.viewer.id);
    loadLibrary();
   }
@@ -1355,6 +1227,7 @@
    } catch (err) { /* private mode: picked again next time */ }
   }
    renderViewerButton();
+   renderUserMenuButton((viewer && viewer.name) || 'Menu', 'Local profile', false);
    closeViewerPicker();
    if (viewer && viewer.id) loadProfilePreferences(viewer.id);
    if (closeSeries(true)) syncUrl('replace');
@@ -2895,10 +2768,23 @@
    if (back && state.authUser && !isTypingTarget(active)) { event.preventDefault(); closeAuthGate(true); }
    return;
   }
-   if (accountModalOpen()) {
-   if (trapFocus(el.accountModal, event)) return;
-   if (back) { event.preventDefault(); closeAccountModal(); }
-   return;
+   if (userMenuOpen()) {
+   const items = visibleUserMenuItems();
+   const idx = items.indexOf(active);
+   if (back) { event.preventDefault(); closeUserMenu(true); return; }
+   if (event.key === 'Tab') { closeUserMenu(false); return; }
+   if (event.key === 'ArrowDown' || event.key === 'Down') {
+    event.preventDefault();
+    if (items.length) items[(idx + 1) % items.length].focus();
+    return;
+   }
+   if (event.key === 'ArrowUp' || event.key === 'Up') {
+    event.preventDefault();
+    if (items.length) items[(idx <= 0 ? items.length - 1 : idx - 1)].focus();
+    return;
+   }
+   if (event.key === 'Home') { event.preventDefault(); if (items.length) items[0].focus(); return; }
+   if (event.key === 'End') { event.preventDefault(); if (items.length) items[items.length - 1].focus(); return; }
   }
    if (trackersModalOpen()) {
    if (trapFocus(el.trackersModal, event)) return;
@@ -3118,8 +3004,17 @@
    el.srAnnouncer = $('#sr-announcer');
    el.mediaCount = $('#media-count');
    el.viewerBtn = $('#viewer-btn');
+   el.userMenuWrap = $('#user-menu-wrap');
    el.accountBtn = $('#account-btn');
-   el.themeBtn = $('#theme-btn');
+   el.userMenu = $('#user-menu');
+   el.userMenuName = $('#user-menu-name');
+   el.userMenuSub = $('#user-menu-sub');
+   el.menuTheme = $('#menu-theme');
+   el.menuUserSettings = $('#menu-user-settings');
+   el.menuAdmin = $('#menu-admin');
+   el.menuSwitchUser = $('#menu-switch-user');
+   el.menuLogoutDivider = $('#menu-logout-divider');
+   el.menuLogout = $('#menu-logout');
    el.themeModal = $('#theme-modal');
    el.themeClose = $('#theme-close');
    el.themeReset = $('#theme-reset');
@@ -3145,17 +3040,6 @@
    el.authQcCode = $('#auth-qc-code');
    el.authQcStatus = $('#auth-qc-status');
    el.authQcRefresh = $('#auth-qc-refresh');
-   el.accountModal = $('#account-modal');
-   el.accountModalSub = $('#account-modal-sub');
-   el.accountClose = $('#account-close');
-   el.qcApproveForm = $('#qc-approve-form');
-   el.qcApproveCode = $('#qc-approve-code');
-   el.qcApproveBtn = $('#qc-approve-btn');
-   el.qcApproveStatus = $('#qc-approve-status');
-   el.accountTrackersBtn = $('#account-trackers-btn');
-   el.accountThemeBtn = $('#account-theme-btn');
-   el.accountSwitchBtn = $('#account-switch-btn');
-   el.accountLogout = $('#account-logout');
    el.trackersModal = $('#trackers-modal');
    el.trackersClose = $('#trackers-close');
    el.trackerItemSection = $('#tracker-item-section');
@@ -3166,16 +3050,6 @@
    el.trackerResults = $('#tracker-results');
    el.trackerMatchClear = $('#tracker-match-clear');
    el.trackerSyncNow = $('#tracker-sync-now');
-   el.trackerQueueNote = $('#tracker-queue-note');
-   el.trackerAccountsList = $('#tracker-accounts-list');
-   el.anilistTokenForm = $('#anilist-token-form');
-   el.anilistTokenInput = $('#anilist-token-input');
-   el.anilistTokenCancel = $('#anilist-token-cancel');
-   el.traktDeviceBox = $('#trakt-device-box');
-   el.traktDeviceQr = $('#trakt-device-qr');
-   el.traktDeviceCode = $('#trakt-device-code');
-   el.traktDeviceStatus = $('#trakt-device-status');
-   el.traktDeviceCancel = $('#trakt-device-cancel');
    el.viewerPicker = $('#viewer-picker');
    el.viewerList = $('#viewer-list');
    el.identifyModal = $('#identify-modal');
@@ -3685,28 +3559,45 @@
    }
    });
 
-   $('#fullscreen-btn').addEventListener('click', toggleFullscreen);
    el.viewerBtn.addEventListener('click', openViewerPicker);
-   if (el.accountBtn) el.accountBtn.addEventListener('click', () => openAccountModal(''));
+   if (el.accountBtn) {
+   el.accountBtn.addEventListener('click', () => {
+    if (userMenuOpen()) closeUserMenu(false);
+    else openUserMenu(false);
+   });
+   el.accountBtn.addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown' || event.key === 'Down') {
+     event.preventDefault();
+     openUserMenu(true);
+    }
+   });
+  }
+   document.addEventListener('click', event => {
+   if (userMenuOpen() && el.userMenuWrap && !el.userMenuWrap.contains(event.target)) {
+    closeUserMenu(false);
+   }
+  });
    if (el.authBackLibrary) el.authBackLibrary.addEventListener('click', () => closeAuthGate(true));
    if (el.authAddAccount) el.authAddAccount.addEventListener('click', () => setAuthView('signin'));
    if (el.authShowProfiles) el.authShowProfiles.addEventListener('click', () => setAuthView('profiles'));
-   if (el.accountTrackersBtn) {
-   el.accountTrackersBtn.addEventListener('click', () => {
-    closeAccountModal();
-    openTrackersModal('', '', '');
-   });
-  }
-   if (el.accountThemeBtn) {
-   el.accountThemeBtn.addEventListener('click', () => {
-    closeAccountModal();
+   if (el.menuTheme) {
+   el.menuTheme.addEventListener('click', () => {
+    closeUserMenu(false);
     openThemeModal();
    });
   }
-   if (el.accountSwitchBtn) {
-   el.accountSwitchBtn.addEventListener('click', () => {
-    closeAccountModal();
-    openAuthGate('profiles');
+   if (el.menuSwitchUser) {
+   el.menuSwitchUser.addEventListener('click', () => {
+    closeUserMenu(false);
+    if (state.authUser) openAuthGate('profiles');
+    else if (state.viewers.length > 1) openViewerPicker();
+    else openAuthGate('signin');
+   });
+  }
+   if (el.menuLogout) {
+   el.menuLogout.addEventListener('click', () => {
+    closeUserMenu(false);
+    signOutViewer();
    });
   }
    if (el.trackersClose) el.trackersClose.addEventListener('click', closeTrackersModal);
@@ -3735,34 +3626,7 @@
     if (r) showToast((r.queued && r.queued.length) ? 'Sync queued (' + r.queued.join(', ') + ')' : 'No connected tracker for this title', 2500);
    });
   }
-   if (el.anilistTokenForm) {
-   el.anilistTokenForm.addEventListener('submit', async event => {
-    event.preventDefault();
-    const tok = el.anilistTokenInput ? el.anilistTokenInput.value.trim() : '';
-    if (!tok) return;
-    const saved = await postTrackerAction(API.trackersConnect, { provider: 'anilist', action: 'token', token: tok });
-    if (saved) {
-     if (el.anilistTokenInput) el.anilistTokenInput.value = '';
-     el.anilistTokenForm.classList.add('hidden');
-     showToast('AniList connected!', 2500);
-    }
-   });
-  }
-   if (el.anilistTokenCancel) {
-   el.anilistTokenCancel.addEventListener('click', () => {
-    if (el.anilistTokenForm) el.anilistTokenForm.classList.add('hidden');
-   });
-  }
-   if (el.traktDeviceCancel) el.traktDeviceCancel.addEventListener('click', stopTraktDevicePoll);
-   window.addEventListener('message', event => {
-   if (event.origin === window.location.origin && event.data && event.data.type === 'litejelly-tracker-auth') {
-    if (event.data.ok) showToast(event.data.message || 'Tracker connected', 2500);
-    else showToast(event.data.message || 'Tracker sign-in failed', 3500);
-    if (trackersModalOpen()) refreshTrackersState();
-   }
-   });
    if (el.authLogoutAll) el.authLogoutAll.addEventListener('click', signOutAllAccounts);
-   if (el.themeBtn) el.themeBtn.addEventListener('click', openThemeModal);
    if (el.themeClose) el.themeClose.addEventListener('click', closeThemeModal);
    if (el.themeModal) {
    el.themeModal.addEventListener('click', event => {
@@ -3811,14 +3675,6 @@
   }
    if (el.authLoginForm) el.authLoginForm.addEventListener('submit', submitAuthLogin);
    if (el.authQcRefresh) el.authQcRefresh.addEventListener('click', refreshQuickConnect);
-   if (el.accountClose) el.accountClose.addEventListener('click', closeAccountModal);
-   if (el.accountModal) {
-   el.accountModal.addEventListener('click', event => {
-    if (event.target === el.accountModal) closeAccountModal();
-   });
-  }
-   if (el.qcApproveForm) el.qcApproveForm.addEventListener('submit', submitQuickConnectApprove);
-   if (el.accountLogout) el.accountLogout.addEventListener('click', signOutViewer);
 
    el.identifyClose.addEventListener('click', closeIdentifyModal);
    el.identifyCancel.addEventListener('click', closeIdentifyModal);
