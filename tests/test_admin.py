@@ -250,6 +250,28 @@ class RestartRequiredTests(unittest.TestCase):
         self.assertIn('id="card-profiles"', admin_html)
         self.assertIn("function syncProfilesCard()", admin_js)
 
+    def test_admin_tab_order_has_general_first_and_dedicated_users_and_integrations(self):
+        import re
+        static_dir = Path(__file__).resolve().parent.parent / "static"
+        admin_html = (static_dir / "admin.html").read_text(encoding="utf-8")
+        admin_js = (static_dir / "admin.js").read_text(encoding="utf-8")
+        tabs = re.findall(r'data-panel="([^"]+)"', admin_html)
+        self.assertEqual(
+            tabs,
+            [
+                "panel-general",
+                "panel-users",
+                "panel-library",
+                "panel-integrations",
+                "panel-playback",
+                "panel-logs",
+                "panel-advanced",
+            ],
+        )
+        self.assertIn("Admin sign in", admin_html)
+        self.assertIn("function syncDirtyState()", admin_js)
+        self.assertIn("remembered : 'panel-general'", admin_js)
+
 
 class SettingsFileTests(unittest.TestCase):
     def setUp(self):

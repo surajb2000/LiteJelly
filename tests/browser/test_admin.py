@@ -157,9 +157,11 @@ class AdminKeyTests(unittest.TestCase):
             self.profiles.append(profile)
         route.fulfill(json={"ok": True, "profile": profile, "profiles": self.profiles})
 
-    def open_admin(self):
+    def open_admin(self, panel="panel-integrations"):
         self.page.goto(ORIGIN + "/admin")
-        expect(self.page.locator("#tmdb_api_key")).to_be_visible()
+        expect(self.page.locator("#tabs")).to_be_visible()
+        if panel and panel != "panel-general":
+            self.page.locator(f'.tab[data-panel="{panel}"]').click()
 
     def test_typing_a_key_is_not_called_ready(self):
         self.open_admin()
@@ -205,8 +207,7 @@ class AdminKeyTests(unittest.TestCase):
         expect(state).to_have_text("Sign-in failed: You cannot consume this service")
 
     def test_profiles_are_added_renamed_and_deleted(self):
-        self.open_admin()
-        self.page.locator('.tab[data-panel="panel-general"]').click()
+        self.open_admin("panel-users")
         rows = self.page.locator("#profiles .profile-row")
         expect(rows).to_have_count(1)
         expect(rows.first.locator("button", has_text="Delete")).to_be_disabled()
@@ -247,7 +248,7 @@ class AdminKeyTests(unittest.TestCase):
                        "series_id": "", "season": None, "episode": None,
                        "episode_title": "", "year": None}],
         }
-        self.open_admin()
+        self.open_admin("panel-library")
         expect(self.page.locator("#id-target option")).to_have_count(1)
         self.page.locator("#id-kind").select_option("anime")
         self.page.locator("#id-title").fill("Dandadan")
@@ -258,7 +259,7 @@ class AdminKeyTests(unittest.TestCase):
         self.assertEqual(self.identify_posts[0]["title"], "Dandadan")
 
     def test_metadata_providers_split_into_tv_film_anime_and_sync_keys(self):
-        self.open_admin()
+        self.open_admin("panel-integrations")
         tv_group = self.page.locator('#providers .provider-group[data-provider-category="tv"]')
         film_group = self.page.locator('#providers .provider-group[data-provider-category="movies"]')
         anime_group = self.page.locator('#providers .provider-group[data-provider-category="anime"]')
@@ -277,6 +278,7 @@ class AdminKeyTests(unittest.TestCase):
         expect(tmdb_pills.nth(0)).to_have_text("Ready")
         expect(tmdb_pills.nth(1)).to_have_text("Ready")
 
+        self.page.locator('.tab[data-panel="panel-library"]').click()
         allow_box = self.page.locator("#allow_viewer_identify")
         expect(allow_box).to_be_checked()
         allow_box.uncheck()

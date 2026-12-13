@@ -86,12 +86,55 @@ h2 { font-size: 15px; margin: 0 0 14px; font-weight: 600; letter-spacing: .02em;
   font-size: 13px;
 }
 
-.gate-card {
-  max-width: 460px;
-  margin: 40px auto 0;
+.gate-wrap {
+  min-height: calc(100vh - 68px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 20px 48px;
+  background: radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.14), transparent 52%);
 }
-.gate-card h2 { margin-bottom: 16px; }
-.gate-card .btn { width: 100%; margin-top: 4px; }
+.gate-card {
+  width: 100%;
+  max-width: 460px;
+  margin: 0;
+  padding: 28px 30px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
+}
+.gate-eyebrow {
+  display: inline-block;
+  margin: 0 0 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+.gate-card h2 { font-size: 20px; margin-bottom: 8px; }
+.gate-card .hint { margin-bottom: 18px; }
+.gate-card .btn { width: 100%; margin-top: 6px; padding: 11px 16px; }
+.gate-footer {
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}
+.link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
 
 .gate-error {
   margin: 14px 0 0;
@@ -280,6 +323,9 @@ input[readonly] { color: var(--muted); }
   position: sticky;
   bottom: 0;
   z-index: 4;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   background: rgba(16, 20, 28, 0.98);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -289,7 +335,10 @@ input[readonly] { color: var(--muted); }
   margin-bottom: 24px;
   box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.5);
 }
+.save-bar.is-dirty { border-color: rgba(56, 189, 248, 0.55); }
 .save-bar .btn { margin-right: 8px; }
+.save-hint { color: var(--muted); font-size: 13px; margin-left: auto; }
+.save-bar.is-dirty .save-hint { color: var(--accent); font-weight: 600; }
 .save-status { color: var(--muted); font-size: 14px; }
 .save-status.ok { color: var(--ok); }
 .save-status.error { color: var(--danger); }
@@ -390,7 +439,7 @@ h2 { font-size: 16px; font-weight: 600; letter-spacing: 0; margin-bottom: 16px; 
 
 .field > label { font-size: 12px; }
 
-.gate-card { max-width: 460px; }
+.gate-card { max-width: 460px; padding: 28px 30px; }
 
 /* Provider list on the Library tab. */
 .provider-group {

@@ -17,6 +17,7 @@
     localIp: '',
     port: 0,
     userCount: 0,
+    savedSnapshot: '',
     keyChecks: {}
   };
 
@@ -143,7 +144,7 @@
     try {
       remembered = window.localStorage.getItem('litejelly_admin_tab');
     } catch (e) { /* private mode */ }
-    showPanel(remembered && $(remembered) ? remembered : 'panel-library');
+    showPanel(remembered && $(remembered) ? remembered : 'panel-general');
   }
 
   // -- provider keys -------------------------------------------------------
@@ -264,6 +265,7 @@
                entry.content_type || 'mixed');
     row.querySelector('.dir-remove').addEventListener('click', function () {
       row.parentNode.removeChild(row);
+      syncDirtyState();
     });
     $('dirs').appendChild(fragment);
     return row;
@@ -323,6 +325,15 @@
     return value === '' ? null : Number(value);
   }
 
+  function syncDirtyState() {
+    var bar = $('save-bar');
+    var hint = $('save-hint');
+    if (!bar || !hint) { return; }
+    var dirty = !!state.savedSnapshot && JSON.stringify(collect()) !== state.savedSnapshot;
+    bar.classList.toggle('is-dirty', dirty);
+    text(hint, dirty ? 'Unsaved changes' : 'Saves form fields above');
+  }
+
   function fillForm(settings) {
     var i;
     for (i = 0; i < STRING_FIELDS.length; i++) {
@@ -362,6 +373,8 @@
     state.port = settings.port || state.port;
     $('setup').hidden = dirs.length > 0;
     syncProfilesCard();
+    state.savedSnapshot = JSON.stringify(collect());
+    syncDirtyState();
   }
 
   // The select only lists common rungs; keep a custom value from config.json.
@@ -1401,6 +1414,13 @@
   function init() {
     initTabs();
     $('form').addEventListener('submit', save);
+    $('form').addEventListener('input', syncDirtyState);
+    $('form').addEventListener('change', syncDirtyState);
+    if ($('setup-go-library')) {
+      $('setup-go-library').addEventListener('click', function () {
+        showPanel('panel-library');
+      });
+    }
     $('reload').addEventListener('click', function () { load(); });
     $('add-dir').addEventListener('click', function () { addDirRow(); });
     $('browse').addEventListener('click', function () {
