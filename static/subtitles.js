@@ -557,7 +557,7 @@
       divider.className = 'popup-divider';
       menu.appendChild(divider);
       action('upload', 'Add a subtitle file\u2026', 'From this device');
-      action('search', 'Search OpenSubtitles\u2026', 'Needs an account');
+      action('search', 'Search OpenSubtitles\u2026', 'Set up in Admin');
     }
 
     function renderSubtitleMenu() {

@@ -650,6 +650,23 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         self.assertIn("API.trackers", app)
         self.assertIn("el.seriesTrackerBtn", lib_view)
 
+    def test_batch1_ui_polish_rules(self):
+        css = read("style.css")
+        admin_css = read("admin.css")
+        subs = read("subtitles.js")
+        lib_view = read("library-view.js")
+        self.assertIn("#player:not(.hidden) ~ #toast", css)
+        self.assertIn('[data-profile="phone"] .brand', css)
+        self.assertIn('[data-profile="phone"] .osd-controls-row{flex-wrap:wrap', css)
+        self.assertIn('[data-profile="phone"] .progress-wrap{height:48px', css)
+        self.assertIn('[data-profile="tv"] .viewer-btn,[data-profile="tv"] .account-chip', css)
+        self.assertIn('[data-profile="tv"] #settings-link', css)
+        self.assertIn("white-space:nowrap", css)
+        self.assertIn(".account-panel{max-width:540px;}", css)
+        self.assertIn("Set up in Admin", subs)
+        self.assertIn("code + ' \\u00b7 ' + timeText", lib_view)
+        self.assertIn("backdrop-filter: blur(12px);", admin_css)
+
 
 if __name__ == "__main__":
     unittest.main()

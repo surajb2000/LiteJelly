@@ -1434,15 +1434,18 @@
     inner.classList.add('shape-still');
     const img = $('.thumb-img', card);
     img.dataset.src = artworkUrl(item.video, 'still');
+    const code = episodeCode(item.video);
+    if (code) {
+     $('.card-title', card).textContent = item.video.title || item.video.name || '';
+    }
     const meta = $('.card-meta', card);
     const label = document.createElement('span');
     if (item.entry.next_up) {
-     label.textContent = 'Next episode';
+     label.textContent = code ? code + ' \u00b7 Next episode' : 'Next episode';
     } else {
      const left = Math.max(0, item.entry.duration - item.entry.position);
-     label.textContent = item.entry.duration
-      ? formatTime(left) + ' left'
-      : 'Resume';
+     const timeText = item.entry.duration ? formatTime(left) + ' left' : 'Resume';
+     label.textContent = code ? code + ' \u00b7 ' + timeText : timeText;
     }
     meta.replaceChildren(label);
     fragment.appendChild(card);

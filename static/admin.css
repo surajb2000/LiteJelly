@@ -279,11 +279,15 @@ input[readonly] { color: var(--muted); }
 .save-bar {
   position: sticky;
   bottom: 0;
-  background: var(--panel);
+  z-index: 4;
+  background: rgba(16, 20, 28, 0.98);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 14px 20px;
   margin-bottom: 24px;
+  box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.5);
 }
 .save-bar .btn { margin-right: 8px; }
 .save-status { color: var(--muted); font-size: 14px; }
@@ -356,9 +360,14 @@ input[readonly] { color: var(--muted); }
   margin-bottom: 18px;
 }
 
-.bar { background: rgba(15, 23, 42, 0.9); }
+.bar {
+  background: rgba(15, 23, 42, 0.98);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
 
 .bar-inner, .wrap { max-width: 1080px; }
+.panel { padding-bottom: 24px; }
 
 h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
 h2 { font-size: 16px; font-weight: 600; letter-spacing: 0; margin-bottom: 16px; }

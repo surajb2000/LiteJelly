@@ -1095,7 +1095,7 @@
      await postTrackerAction(API.trackersDisconnect, { provider: def.id });
     });
    } else if (def.id === 'anilist') {
-    addBtn('Token', 'identify-btn-primary', () => {
+    addBtn('Connect / Token', 'identify-btn-primary', () => {
      if (el.anilistTokenForm) {
       el.anilistTokenForm.classList.remove('hidden');
       if (el.anilistTokenInput) el.anilistTokenInput.focus();
