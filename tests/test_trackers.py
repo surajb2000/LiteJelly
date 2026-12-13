@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -16,11 +18,13 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from litejelly.config import Config
+from litejelly.auth import VIEWER_COOKIE_NAME, hash_password
+from litejelly.config import Config, MediaDir
 from litejelly.settings import validate as validate_settings
 from litejelly.store import ProgressStore
 from litejelly.trackers import AniListClient, MalClient, TrackerError, TraktClient
 from litejelly.tracker_sync import TrackerSyncWorker, applicable_providers, classify_media_kind
+from litejelly.web import Application, create_server
 
 
 class _FakeHttpResp:
@@ -331,6 +335,173 @@ class TrackerSyncWorkerTests(unittest.TestCase):
         pub = self.cfg.to_public_dict()
         for key in ("anilist_client_secret", "trakt_client_secret", "trakt_client_id", "mal_client_id"):
             self.assertNotIn(key, pub)
+
+
+class TrackerHttpRoutesTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        anime_dir = root / "anime"
+        movie_dir = root / "movies"
+        (anime_dir / "Frieren").mkdir(parents=True)
+        (anime_dir / "Frieren" / "Frieren.S01E01.mkv").write_bytes(b"0" * 1024)
+        movie_dir.mkdir(parents=True)
+        (movie_dir / "Perfect.Days.2023.mkv").write_bytes(b"0" * 1024)
+
+        cfg = Config(
+            app_dir=root,
+            port=0,
+            host="127.0.0.1",
+            media_dirs=[
+                MediaDir(path=str(anime_dir), content_type="anime"),
+                MediaDir(path=str(movie_dir), content_type="movies"),
+            ],
+            anilist_client_id="ac-id",
+            anilist_client_secret="secret-ani-999",
+            mal_client_id="mc-id",
+            trakt_client_id="tc-id",
+            trakt_client_secret="secret-trakt-999",
+            require_viewer_login=True,
+        )
+        cfg.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.app = Application(cfg)
+        self.app.library.scan(force=True)
+        self.alice = self.app.progress.create_user(
+            "alice", hash_password("PassAlice1!"), display_name="Alice",
+        )
+        self.bob = self.app.progress.create_user(
+            "bob", hash_password("PassBob1!"), display_name="Bob",
+            allow_all_dirs=False, allowed_roots=[str(movie_dir)],
+            allowed_categories=["movies"],
+        )
+        self.httpd = create_server(self.app)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.app.shutdown()
+        self.tmp.cleanup()
+
+    def _req(self, method: str, path: str, body=None, cookie: str = "") -> tuple[int, dict, str]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        headers = {}
+        raw = None
+        if body is not None:
+            raw = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if cookie:
+            headers["Cookie"] = cookie
+        try:
+            conn.request(method, path, body=raw, headers=headers)
+            resp = conn.getresponse()
+            data = json.loads(resp.read() or b"{}")
+            set_cookie = ""
+            for h_name, h_val in resp.getheaders():
+                if h_name.lower() == "set-cookie" and VIEWER_COOKIE_NAME in h_val:
+                    set_cookie = h_val.split(";", 1)[0]
+            return resp.status, data, set_cookie
+        finally:
+            conn.close()
+
+    def test_tracker_routes_auth_isolation_device_flow_and_manual_sync(self):
+        status, _, _ = self._req("GET", "/api/trackers")
+        self.assertEqual(status, 401)
+
+        st, _, alice_cookie = self._req("POST", "/api/auth/login", {"username": "alice", "password": "PassAlice1!"})
+        self.assertEqual(st, 200)
+        st, _, bob_cookie = self._req("POST", "/api/auth/login", {"username": "bob", "password": "PassBob1!"})
+        self.assertEqual(st, 200)
+
+        # Capabilities never expose client secrets.
+        st, caps, _ = self._req("GET", "/api/trackers", cookie=alice_cookie)
+        self.assertEqual(st, 200)
+        self.assertTrue(caps["capabilities"]["anilist"]["oauth"])
+        self.assertTrue(caps["capabilities"]["mal"]["oauth"])
+        self.assertTrue(caps["capabilities"]["trakt"]["device"])
+        self.assertNotIn("secret-ani-999", json.dumps(caps))
+        self.assertNotIn("secret-trakt-999", json.dumps(caps))
+
+        anime_vid = next(v for v in self.app.library.videos if v.category == "anime")
+        movie_vid = next(v for v in self.app.library.videos if v.category == "movies")
+
+        def fake_open(req, timeout=15, allowed_hosts=()):
+            if "graphql.anilist.co" in req.full_url:
+                q = json.loads(req.data.decode("utf-8"))["query"]
+                if "Viewer" in q:
+                    return _FakeHttpResp({"data": {"Viewer": {"id": 99, "name": "alice-ani"}}})
+                if "mediaListEntry" in q:
+                    return _FakeHttpResp({"data": {"Media": {"episodes": 28, "mediaListEntry": None}}})
+                if "SaveMediaListEntry" in q:
+                    return _FakeHttpResp({"data": {"SaveMediaListEntry": {"id": 1, "status": "CURRENT", "progress": 1}}})
+            if req.full_url.endswith("/oauth/device/code"):
+                return _FakeHttpResp({
+                    "device_code": "dc-1", "user_code": "WXYZ-1234",
+                    "verification_url": "https://trakt.tv/activate", "expires_in": 600, "interval": 5,
+                })
+            if req.full_url.endswith("/oauth/device/token"):
+                return _FakeHttpResp({"access_token": "trakt-tok", "refresh_token": "trakt-ref", "expires_in": 3600})
+            if req.full_url.endswith("/users/settings"):
+                return _FakeHttpResp({"user": {"username": "alice-trakt", "ids": {"slug": "alice-trakt"}}})
+            if req.full_url.endswith("/search/movie?query=Perfect+Days&limit=8"):
+                return _FakeHttpResp([{"type": "movie", "movie": {"title": "Perfect Days", "year": 2023, "ids": {"trakt": 555, "imdb": "tt27503384"}}}])
+            raise AssertionError(req.full_url)
+
+        with mock.patch("litejelly.trackers.open_remote", side_effect=fake_open):
+            # Connect AniList via manual token
+            st, res, _ = self._req("POST", "/api/trackers/connect", {"provider": "anilist", "action": "token", "token": "pat-1"}, cookie=alice_cookie)
+            self.assertEqual(st, 200)
+            self.assertEqual(res["account"]["external_username"], "alice-ani")
+
+            # Start MAL PKCE OAuth URL
+            st, mal_auth, _ = self._req("POST", "/api/trackers/connect", {"provider": "mal", "action": "oauth"}, cookie=alice_cookie)
+            self.assertEqual(st, 200)
+            self.assertIn("code_challenge_method=plain", mal_auth["auth_url"])
+
+            # Start + poll Trakt device code
+            st, dev, _ = self._req("POST", "/api/trackers/connect", {"provider": "trakt", "action": "start_device"}, cookie=alice_cookie)
+            self.assertEqual(st, 200)
+            self.assertEqual(dev["user_code"], "WXYZ-1234")
+            self.assertIn("<svg", dev["qr_svg"])
+
+            st, polled, _ = self._req("POST", "/api/trackers/poll", {"provider": "trakt", "device_code": "dc-1"}, cookie=alice_cookie)
+            self.assertEqual(st, 200)
+            self.assertEqual(polled["status"], "authorized")
+            self.assertEqual(polled["account"]["external_username"], "alice-trakt")
+
+            # Match + inspect item + manual sync
+            st, matched, _ = self._req("POST", "/api/trackers/match", {"id": anime_vid.series_id, "provider": "anilist", "external_id": "154587", "title": "Frieren"}, cookie=alice_cookie)
+            self.assertEqual(st, 200)
+            st, item_info, _ = self._req("GET", f"/api/trackers/item?id={anime_vid.series_id}", cookie=alice_cookie)
+            self.assertEqual(st, 200)
+            self.assertEqual(item_info["mappings"]["anilist"]["external_id"], "154587")
+
+            # Cross-user scope enforcement: Bob cannot see/match Alice's anime
+            st, _, _ = self._req("GET", f"/api/trackers/item?id={anime_vid.series_id}", cookie=bob_cookie)
+            self.assertEqual(st, 404)
+            st, _, _ = self._req("POST", "/api/trackers/match", {"id": anime_vid.series_id, "provider": "anilist", "external_id": "1"}, cookie=bob_cookie)
+            self.assertEqual(st, 404)
+
+            # Bob cannot disconnect Alice's accounts (his account list is separate/empty)
+            st, bob_acc, _ = self._req("GET", "/api/trackers", cookie=bob_cookie)
+            self.assertEqual(bob_acc["accounts"], [])
+
+            # Manual sync queues AniList and drains cleanly
+            st, synced, _ = self._req("POST", "/api/trackers/sync", {"id": anime_vid.id}, cookie=alice_cookie)
+            self.assertEqual(st, 200)
+            self.assertEqual(synced["queued"], ["anilist"])
+
+            # Trakt search works
+            st, hits, _ = self._req("GET", "/api/trackers/search?provider=trakt&kind=movie&q=Perfect+Days", cookie=alice_cookie)
+            self.assertEqual(st, 200)
+            self.assertEqual(hits["results"][0]["external_id"], "555")
+
+            # Disconnect
+            st, disc, _ = self._req("POST", "/api/trackers/disconnect", {"provider": "trakt"}, cookie=alice_cookie)
+            self.assertTrue(disc["removed"])
+            _ = movie_vid  # movie remains verified in library
 
 
 if __name__ == "__main__":

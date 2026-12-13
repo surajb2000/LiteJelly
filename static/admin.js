@@ -290,6 +290,11 @@
     ['host', ''],
     ['tmdb_api_key', ''],
     ['omdb_api_key', ''],
+    ['anilist_client_id', ''],
+    ['anilist_client_secret', ''],
+    ['mal_client_id', ''],
+    ['trakt_client_id', ''],
+    ['trakt_client_secret', ''],
     ['ffmpeg_path', ''],
     ['ffprobe_path', ''],
     ['log_verbosity', 'info']
@@ -308,7 +313,8 @@
 
   var NUMERIC_FIELDS = [
     'port', 'scan_interval', 'thumbnail_workers', 'trickplay_interval',
-    'stream_buffer_mb', 'max_cache_mb', 'log_max_mb', 'log_backups'
+    'stream_buffer_mb', 'max_cache_mb', 'log_max_mb', 'log_backups',
+    'tracker_scrobble_percent'
   ];
 
   function number(id) {

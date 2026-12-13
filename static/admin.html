@@ -231,6 +231,42 @@
             emailed by omdbapi.com.
           </p>
         </div>
+
+        <h3 class="provider-group-title">Watch-progress trackers (OAuth apps &amp; scrobble)</h3>
+        <div class="field">
+          <label for="tracker_scrobble_percent">Auto-scrobble threshold (%)</label>
+          <input type="number" id="tracker_scrobble_percent" name="tracker_scrobble_percent"
+                 min="50" max="100" step="1" placeholder="85">
+          <p class="hint">
+            Percentage of an episode or film watched before auto-syncing to AniList,
+            MyAnimeList, or Trakt.tv (50–100, default 85).
+          </p>
+        </div>
+        <div class="field">
+          <label for="anilist_client_id">AniList Client ID (optional)</label>
+          <input type="text" id="anilist_client_id" name="anilist_client_id" spellcheck="false"
+                 autocomplete="off" placeholder="Optional for one-click OAuth">
+        </div>
+        <div class="field">
+          <label for="anilist_client_secret">AniList Client Secret (optional)</label>
+          <input type="password" id="anilist_client_secret" name="anilist_client_secret" spellcheck="false"
+                 autocomplete="off" placeholder="Optional (manual token always works)">
+        </div>
+        <div class="field">
+          <label for="mal_client_id">MyAnimeList Client ID</label>
+          <input type="text" id="mal_client_id" name="mal_client_id" spellcheck="false"
+                 autocomplete="off" placeholder="Required for MAL OAuth2 PKCE">
+        </div>
+        <div class="field">
+          <label for="trakt_client_id">Trakt Client ID</label>
+          <input type="text" id="trakt_client_id" name="trakt_client_id" spellcheck="false"
+                 autocomplete="off" placeholder="Required for Trakt films &amp; shows">
+        </div>
+        <div class="field">
+          <label for="trakt_client_secret">Trakt Client Secret</label>
+          <input type="password" id="trakt_client_secret" name="trakt_client_secret" spellcheck="false"
+                 autocomplete="off" placeholder="Required for Trakt device code auth">
+        </div>
       </section>
 
       <section class="card">
