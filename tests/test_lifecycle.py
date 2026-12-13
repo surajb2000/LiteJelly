@@ -383,6 +383,17 @@ class ProcessTests(unittest.TestCase):
                 run_quiet(["unused"], cancel_event=cancel)
         spawn.assert_not_called()
 
+    def test_terminate_process_absorbs_timeout_after_kill(self):
+        from litejelly.streaming import terminate_process
+        proc = mock.Mock()
+        proc.poll.return_value = None
+        proc.wait.side_effect = [subprocess.TimeoutExpired("ffmpeg", 2),
+                                subprocess.TimeoutExpired("ffmpeg", 2)]
+        terminate_process(proc)
+        proc.terminate.assert_called_once()
+        proc.kill.assert_called_once()
+        proc.stdout.close.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

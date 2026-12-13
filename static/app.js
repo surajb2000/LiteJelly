@@ -3680,16 +3680,20 @@
     video.addEventListener('durationchange', updateOSD);
     video.addEventListener('waiting', () => {
       el.buffering.classList.remove('hidden');
+      if (transport && transport.markStall) transport.markStall();
       if (playerStats) playerStats.markWaiting();
       watchStall();
     });
     video.addEventListener('stalled', () => {
+      if (transport && transport.markStall) transport.markStall();
       if (playerStats) playerStats.markStalled();
     });
     video.addEventListener('seeking', () => el.buffering.classList.remove('hidden'));
     video.addEventListener('canplay', () => el.buffering.classList.add('hidden'));
     video.addEventListener('playing', () => {
       el.buffering.classList.add('hidden');
+      if (transport && transport.onPlaying) transport.onPlaying();
+      else if (subtitles && subtitles.realign) subtitles.realign();
       if (playerStats) playerStats.markStarted();
     });
 
@@ -3814,6 +3818,7 @@
       beginPlayback: beginPlayback,
       attachSubtitleTracks: attachSubtitleTracks,
       describePipeline: describePipeline,
+      onRealign: () => { if (subtitles && subtitles.realign) subtitles.realign(); },
       showBuffering: on => el.buffering.classList.toggle('hidden', !on),
       showToast: showToast
     });

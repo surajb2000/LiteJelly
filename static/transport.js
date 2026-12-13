@@ -243,16 +243,18 @@
       queue: [], serial: 0, plan: null, quotaRetries: 0, lastData: 0
     };
     const reconnect = { last: 0, quick: 0 };
+    let stallOriginTime = null;
     const metrics = {
       bytes: 0, throughputBps: 0, streamTtfbMs: null,
       reconnects: 0, lastReconnectAt: 0,
-      stallChecks: 0, lastStallCheckAt: 0,
+      stallChecks: 0, lastStallCheckAt: 0, lastTimeJumpSec: 0,
       lastFallback: '', sampleAt: 0, sampleBytes: 0,
       appliedOffset: null, timelineBias: 0,
       videoStartPts: null, audioStartPts: null, avDeltaMs: null
     };
 
     function resetMetrics() {
+      stallOriginTime = null;
       metrics.bytes = 0;
       metrics.throughputBps = 0;
       metrics.streamTtfbMs = null;
@@ -260,6 +262,7 @@
       metrics.lastReconnectAt = 0;
       metrics.stallChecks = 0;
       metrics.lastStallCheckAt = 0;
+      metrics.lastTimeJumpSec = 0;
       metrics.lastFallback = '';
       metrics.sampleAt = 0;
       metrics.sampleBytes = 0;
@@ -505,6 +508,7 @@
         : null;
       mse.queue.push(headBytes);
       flush();
+      if (deps.onRealign) deps.onRealign();
       return true;
     }
 
@@ -697,6 +701,7 @@
       video.src = streamUrl(plan, point.ss);
       deps.beginPlayback(video, operation);
       deps.attachSubtitleTracks();
+      if (deps.onRealign) deps.onRealign();
     }
 
     async function loadMse(target, initial, forward, operation) {
@@ -802,6 +807,7 @@
         lastReconnectAt: metrics.lastReconnectAt,
         stallChecks: metrics.stallChecks,
         lastStallCheckAt: metrics.lastStallCheckAt,
+        lastTimeJumpSec: metrics.lastTimeJumpSec,
         queueDepth: mse.queue.length,
         bufferAhead: Math.max(0, bufferedAhead()),
         bufferedRange: bufferedRangeAt(video.currentTime),
@@ -828,6 +834,23 @@
       return Math.max(0, state.offset + current);
     }
 
+    function markStall() {
+      if (!state.playback || state.restartAt !== null || state.pendingSeek !== null) return;
+      if (stallOriginTime === null) stallOriginTime = deps.displayTime();
+    }
+
+    function onPlaying() {
+      if (!state.playback) { stallOriginTime = null; return; }
+      if (stallOriginTime !== null && state.restartAt === null && state.pendingSeek === null) {
+        const delta = deps.displayTime() - stallOriginTime;
+        if (Math.abs(delta) >= 0.05) {
+          metrics.lastTimeJumpSec = Math.round(delta * 1000) / 1000;
+        }
+      }
+      stallOriginTime = null;
+      if (deps.onRealign) deps.onRealign();
+    }
+
     return {
       preference: preference,
       describe: describe,
@@ -835,6 +858,8 @@
       active: active,
       bufferedRangeAt: bufferedRangeAt,
       watchStall: watchStall,
+      markStall: markStall,
+      onPlaying: onPlaying,
       teardown: teardown,
       load: load,
       effectiveTime: effectiveTime,

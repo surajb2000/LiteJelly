@@ -409,6 +409,15 @@ class ProfileHttpTests(unittest.TestCase):
         self.assertIn("last profile", data["error"])
         self.assertEqual(len(self.app.progress.list_profiles()), 1)
 
+    def test_store_uses_wal_normal_sync_and_busy_timeout(self):
+        with self.app.progress._lock:
+            mode = self.app.progress._conn.execute("PRAGMA journal_mode").fetchone()[0]
+            sync = self.app.progress._conn.execute("PRAGMA synchronous").fetchone()[0]
+            busy = self.app.progress._conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        self.assertEqual(str(mode).lower(), "wal")
+        self.assertEqual(sync, 1)  # NORMAL == 1
+        self.assertGreaterEqual(busy, 5000)
+
 
 if __name__ == "__main__":
     unittest.main()

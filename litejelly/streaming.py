@@ -266,7 +266,7 @@ def terminate_process(process: subprocess.Popen) -> None:
         try:
             process.kill()
             process.wait(timeout=2)
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             pass
     except OSError:
         pass

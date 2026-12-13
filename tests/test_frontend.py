@@ -625,6 +625,20 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         self.assertIn("announce('Showing ' + n", lib_view)
         self.assertIn("searchBadge", lib_view)
 
+    def test_subtitle_realign_and_stall_hooks_are_wired(self):
+        subs = read("subtitles.js")
+        transport = read("transport.js")
+        app = read("app.js")
+        self.assertIn("function realign(currentTime)", subs)
+        self.assertIn("realign: realign", subs)
+        self.assertIn("addEventListener('playing', onMediaRealign)", subs)
+        self.assertIn("function markStall()", transport)
+        self.assertIn("function onPlaying()", transport)
+        self.assertIn("if (deps.onRealign) deps.onRealign()", transport)
+        self.assertIn("transport.markStall()", app)
+        self.assertIn("transport.onPlaying()", app)
+        self.assertIn("subtitles.realign", app)
+
 
 if __name__ == "__main__":
     unittest.main()

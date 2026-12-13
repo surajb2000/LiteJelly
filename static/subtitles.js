@@ -92,7 +92,8 @@
       rvfcId = null;
       if (clockBound) {
         el.video.removeEventListener('timeupdate', onMediaClockEvent);
-        el.video.removeEventListener('seeked', onMediaClockEvent);
+        el.video.removeEventListener('seeked', onMediaRealign);
+        el.video.removeEventListener('playing', onMediaRealign);
         el.video.removeEventListener('ratechange', onMediaClockEvent);
         clockBound = false;
       }
@@ -320,8 +321,17 @@
       paintCues(cuesAt(cues, at, false), false);
     }
 
+    function realign(currentTime) {
+      state.lastCueKey = null;
+      renderSubtitleFrame(currentTime);
+    }
+
     function onMediaClockEvent() {
       renderSubtitleFrame();
+    }
+
+    function onMediaRealign() {
+      realign();
     }
 
     function scheduleVideoFrame() {
@@ -340,7 +350,8 @@
     function startSubtitleTicker() {
       if (!clockBound) {
         el.video.addEventListener('timeupdate', onMediaClockEvent);
-        el.video.addEventListener('seeked', onMediaClockEvent);
+        el.video.addEventListener('seeked', onMediaRealign);
+        el.video.addEventListener('playing', onMediaRealign);
         el.video.addEventListener('ratechange', onMediaClockEvent);
         clockBound = true;
       }
@@ -876,6 +887,7 @@
       placeLayer: placeSubtitleLayer,
       attachTracks: attachSubtitleTracks,
       renderFrame: renderSubtitleFrame,
+      realign: realign,
       paintCues: paintCues,
       trackPref: trackPref,
       writeTrackPref: writeTrackPref,
