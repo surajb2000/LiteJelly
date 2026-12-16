@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import re
 import unittest
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -671,6 +672,56 @@ class PlayerTests(unittest.TestCase):
         self.page.locator("#auth-qc-toggle").click()
         expect(self.page.locator("#auth-qc-box")).to_be_visible()
         expect(self.page.locator("#auth-qc-code")).to_have_text("ABC123")
+
+    def test_home_skeleton_handoff_and_tap_pill_glide(self):
+        artifacts = ROOT / "test-results" / "browser"
+        artifacts.mkdir(parents=True, exist_ok=True)
+        # Skeleton markup is layout-matched and hides cleanly once library loads.
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.goto(ORIGIN)
+        expect(self.page.locator("#hero")).to_be_visible()
+        expect(self.page.locator("#loading")).to_be_hidden()
+        expect(self.page.locator("#loading .skeleton-hero")).to_have_count(1)
+        expect(self.page.locator("#loading .skeleton-rail .skeleton-card")).to_have_count(4)
+
+        # Tap Pill Glide positions a visible glider behind the active nav item and moves it on click.
+        nav_glider = self.page.locator("#main-nav .pill-glider")
+        expect(nav_glider).to_have_count(1)
+        home_x = self.page.evaluate(
+            "() => new DOMMatrix(getComputedStyle(document.querySelector('#main-nav .pill-glider')).transform).m41"
+        )
+        films_btn = self.page.locator("#main-nav .nav-link[data-category='movies']")
+        films_btn.click()
+        expect(films_btn).to_have_class(re.compile(r"\bactive\b"))
+        moved = self.page.evaluate("""() => {
+            const g = document.querySelector('#main-nav .pill-glider');
+            const a = document.querySelector('#main-nav .nav-link.active');
+            return {
+                gx: new DOMMatrix(getComputedStyle(g).transform).m41,
+                ax: a.offsetLeft,
+                gw: Math.round(parseFloat(g.style.width)),
+                aw: a.offsetWidth,
+            };
+        }""")
+        self.assertGreater(moved["gx"], home_x)
+        self.assertAlmostEqual(moved["gx"], moved["ax"], delta=2)
+        self.assertAlmostEqual(moved["gw"], moved["aw"], delta=2)
+
+        # Watch-state chip group glides as well.
+        unwatched_chip = self.page.locator("#watch-chips .chip[data-watch='unwatched']")
+        unwatched_chip.click()
+        chip_moved = self.page.evaluate("""() => {
+            const g = document.querySelector('#watch-chips .pill-glider');
+            const a = document.querySelector('#watch-chips .chip.active');
+            return { gx: parseFloat(getComputedStyle(g).transform.split(',')[4] || 0), ax: a.offsetLeft };
+        }""")
+        self.assertAlmostEqual(chip_moved["gx"], chip_moved["ax"], delta=2)
+
+        self.page.locator("#main-nav .nav-link[data-category='all']").click()
+        self.page.locator("#watch-chips .chip[data-watch='all']").click()
+        self.page.screenshot(path=str(artifacts / "home_phase2_desktop.png"))
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.screenshot(path=str(artifacts / "home_phase2_phone.png"))
 
 
 if __name__ == "__main__":

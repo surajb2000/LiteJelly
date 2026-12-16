@@ -32,6 +32,9 @@ sheet is expressed once and rescaled in one place. */ --fs-title:1.8rem;--fs-rai
 [data-theme="daylight"] .chip{background:rgba(15,23,42,.05);border-color:rgba(15,23,42,.18);color:var(--text-primary);}
 [data-theme="daylight"] .chip:hover{background:rgba(15,23,42,.1);color:var(--text-primary);}
 [data-theme="daylight"] .chip.active{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);}
+[data-theme="daylight"] .main-nav .pill-glider{background:var(--surface-lowest);box-shadow:0 2px 10px rgba(15,23,42,.09);}
+[data-theme="daylight"] .filter-chips.pill-glider-host > .chip.active,[data-theme="daylight"] .identify-chip-group.pill-glider-host > .chip.active{background:transparent;border-color:transparent;box-shadow:none;color:var(--accent-ink);}
+[data-theme="daylight"] .skeleton-bar,[data-theme="daylight"] .skeleton-thumb,[data-theme="daylight"] .skeleton-hero{background-color:#e4e9ee;}
 [data-theme="daylight"] .episode-watch{color:rgba(15,23,42,.55);border-color:rgba(15,23,42,.22);}
 [data-theme="daylight"] .episode-watch.is-watched{color:#d97706;border-color:#f59e0b;background:rgba(245,158,11,.14);}
 [data-theme="daylight"] .identify-panel,[data-theme="daylight"] .auth-signin-card,[data-theme="daylight"] .user-menu{background:var(--surface-low);border-color:var(--card-border);}
@@ -66,8 +69,8 @@ body.playing{overflow:hidden;}
 /* Search Box */
 .search-box{position:relative;display:flex;align-items:center;}
 .search-icon{position:absolute;left:14px;color:var(--text-muted);pointer-events:none;}
-.search-box input{background:var(--card-bg);border:1px solid var(--card-border);border-radius:99px;padding:9px 16px 9px 38px;color:var(--text-primary);font-size:0.88rem;font-family:inherit;width:210px;transition:all 0.2s ease;outline:none;}
-.search-box input:focus{width:260px;background:var(--card-hover);border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-glow);}
+.search-box input{background:var(--surface-low);border:1px solid var(--card-border);border-radius:99px;padding:9px 16px 9px 38px;color:var(--text-primary);font-size:0.88rem;font-family:inherit;width:210px;transition:all 0.2s ease;outline:none;}
+.search-box input:focus{width:260px;background:var(--card-bg);border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-glow);}
 .search-box.has-search input{padding-right:76px;}
 .search-badge{position:absolute;right:10px;padding:2px 8px;border-radius:999px;font-size:0.72rem;font-weight:700;color:var(--accent);background:rgba(56,189,248,0.14);pointer-events:none;white-space:nowrap;}
 .search-box.is-busy .search-badge{opacity:0.7;}
@@ -101,8 +104,8 @@ body.playing{overflow:hidden;}
 [data-profile="tv"] .grid.grid-poster{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));}
 
 /* Card (a <button>, so the browser handles keyboard activation) */
-.card{display:block;width:100%;padding:0;text-align:left;font:inherit;color:inherit;background:var(--card-bg);border:1px solid var(--card-border);border-radius:var(--border-radius-md);overflow:hidden;cursor:pointer;transition:transform 0.22s cubic-bezier(0.2,0,0,1),box-shadow 0.22s ease,border-color 0.22s ease;position:relative;outline:none;backdrop-filter:blur(8px);}
-.card:hover{background:var(--card-hover);border-color:rgba(255,255,255,0.18);transform:translateY(-4px);box-shadow:0 14px 28px rgba(0,0,0,0.4);}
+.card{display:block;width:100%;padding:0;text-align:left;font:inherit;color:inherit;background:var(--surface-low);border:1px solid var(--card-border);border-radius:var(--border-radius-md);overflow:hidden;cursor:pointer;transition:transform 0.2s cubic-bezier(0.2,0,0,1),box-shadow 0.2s ease,border-color 0.2s ease,background-color 0.2s ease;position:relative;outline:none;}
+.card:hover{background:var(--card-hover);border-color:rgba(255,255,255,0.18);transform:translateY(-4px);box-shadow:0 16px 32px rgba(0,0,0,0.44);}
 
 /* D-pad Focus (TV Remote Highlight). On a remote this is the cursor, so it
    changes size as well as colour and never relies on hue alone. */
@@ -111,7 +114,7 @@ body.playing{overflow:hidden;}
 /* Thumbnail Box. The padding-top trick stands in for aspect-ratio, which the
    TV browser predates; modern engines get the real property further down.
    Default is 16:9 so an untagged card behaves as it always did. */
-.card-thumb{position:relative;display:block;width:100%;padding-top:56.25%;background:linear-gradient(135deg,#111827 0%,#030712 100%);overflow:hidden;}
+.card-thumb{position:relative;display:block;width:100%;padding-top:56.25%;background:linear-gradient(135deg,var(--surface-low) 0%,var(--surface-lowest) 100%);overflow:hidden;}
 
 /* A poster is portrait and must not be cropped into a letterbox. */
 .shape-poster .card-thumb{padding-top:150%;}
@@ -132,11 +135,11 @@ opacity:1;
 .card:hover .card-play-icon,.card.focused .card-play-icon{transform:scale(1);}
 
 /* Badges */
-.card-badge{position:absolute;top:10px;right:10px;padding:3px 8px;border-radius:6px;font-size:0.68rem;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;backdrop-filter:blur(8px);z-index:2;background:rgba(30,41,59,0.85);color:#e2e8f0;}
-.card-badge.ext-mp4,.card-badge.ext-m4v{background:rgba(16,185,129,0.85);color:#fff;}
-.card-badge.ext-mkv{background:rgba(245,158,11,0.85);color:#000;}
-.card-badge.ext-webm,.card-badge.ext-avi{background:rgba(14,165,233,0.85);color:#fff;}
-.card-badge.badge-series{background:rgba(139,92,246,0.9);color:#fff;}
+.card-badge{position:absolute;top:8px;right:8px;padding:3px 8px;border-radius:6px;font-size:0.68rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;backdrop-filter:blur(8px);z-index:2;background:rgba(10,15,18,0.82);border:1px solid rgba(255,255,255,0.14);color:#eef2f6;}
+.card-badge.ext-mp4,.card-badge.ext-m4v{background:rgba(16,185,129,0.88);border-color:rgba(52,211,153,0.45);color:#fff;}
+.card-badge.ext-mkv{background:rgba(245,158,11,0.9);border-color:rgba(251,191,36,0.45);color:#0f1418;}
+.card-badge.ext-webm,.card-badge.ext-avi{background:rgba(14,165,233,0.88);border-color:rgba(56,189,248,0.45);color:#fff;}
+.card-badge.badge-series{background:rgba(10,15,18,0.82);border-color:rgba(56,189,248,0.35);color:var(--accent);}
 
 /* Card Info */
 .card-info{display:block;padding:14px 16px;}
@@ -243,9 +246,37 @@ margin:0 4px;
 }
 
 /* ==========================================================================
-   Loading & Empty States
+   Loading Skeleton & Smooth Library Handoff
    ========================================================================== */
-.loading-container{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:80px 0;gap:16px;color:var(--text-secondary);}
+#library.is-loading > :not(#loading){display:none !important;}
+#library.is-handoff > :not(#loading){animation:handoffEnter 220ms cubic-bezier(0.2,0,0,1);}
+@keyframes handoffEnter{from{opacity:0.01;transform:translateY(6px);}to{opacity:1;transform:none;}}
+
+.loading-container{display:flex;flex-direction:column;gap:32px;padding:4px 0 48px;color:var(--text-secondary);}
+.skeleton-bar,.skeleton-thumb{display:block;border-radius:8px;background:linear-gradient(90deg,var(--surface-low) 0%,var(--card-bg) 45%,var(--surface-low) 90%);background-size:200% 100%;animation:skeletonShimmer 1.4s ease-in-out infinite;}
+@keyframes skeletonShimmer{from{background-position:200% 0;}to{background-position:-200% 0;}}
+.skeleton-hero{position:relative;min-height:360px;border-radius:var(--border-radius-lg);border:1px solid var(--card-border);background:var(--surface-low);display:flex;align-items:flex-end;overflow:hidden;}
+.skeleton-hero-body{padding:36px 40px;width:100%;max-width:680px;display:flex;flex-direction:column;gap:14px;}
+.skeleton-pill{width:140px;height:24px;border-radius:999px;}
+.skeleton-h1{width:68%;height:38px;border-radius:10px;}
+.skeleton-meta{width:42%;height:18px;}
+.skeleton-actions{display:flex;gap:12px;margin-top:6px;}
+.skeleton-btn{width:152px;height:46px;border-radius:999px;}
+.skeleton-btn-alt{width:118px;}
+.skeleton-section{display:flex;flex-direction:column;gap:14px;}
+.skeleton-heading{width:190px;height:22px;}
+.skeleton-rail{display:flex;gap:16px;overflow:hidden;}
+.skeleton-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:22px;}
+.skeleton-card{flex:0 0 300px;display:flex;flex-direction:column;gap:10px;}
+.skeleton-card-poster{flex:none;}
+.skeleton-thumb{width:100%;padding-top:56.25%;border-radius:var(--border-radius-md);border:1px solid var(--card-border);}
+.skeleton-card-poster .skeleton-thumb{padding-top:150%;}
+.skeleton-line{width:82%;height:16px;}
+.skeleton-line-short{width:54%;height:13px;}
+[data-profile="phone"] .skeleton-hero{min-height:260px;}
+[data-profile="phone"] .skeleton-hero-body{padding:22px 20px;}
+[data-profile="phone"] .skeleton-card{flex:0 0 220px;}
+[data-profile="phone"] .skeleton-grid{grid-template-columns:repeat(2,1fr);gap:12px;}
 .spinner{width:40px;height:40px;border:3px solid rgba(255,255,255,.1);border-top-color:var(--accent);border-radius:50%;animation:spin 0.8s linear infinite;}
 @keyframes spin{to{transform:rotate(360deg);}}
 .empty-container{text-align:center;padding:80px 0;}
@@ -448,7 +479,7 @@ html.no-flex-gap .topbar-left > * + *{margin-left:24px;}
 html.no-flex-gap .topbar-right > * + *{margin-left:14px;}
 html.no-flex-gap .library-header > * + *{margin-left:20px;}
 html.no-flex-gap .library-tools > * + *{margin-left:12px;}
-html.no-flex-gap .filter-chips > * + *{margin-left:8px;}
+html.no-flex-gap .filter-chips > .chip + .chip{margin-left:8px;}
 html.no-flex-gap .rail > * + *{margin-left:16px;}
 html.no-flex-gap .card-meta > * + *{margin-left:6px;}
 html.no-flex-gap .osd-top > * + *{margin-left:16px;}
@@ -484,28 +515,34 @@ html.no-flex-gap .subtitle-layer > * + *{margin-top:2px;}
 /* ==========================================================================
    Home: hero and category rails
    ========================================================================== */
+/* Tap Pill Glide shared glider primitive */
+.pill-glider-host{position:relative;}
+.pill-glider-host > *:not(.pill-glider){position:relative;z-index:1;}
+.pill-glider{position:absolute;top:0;left:0;border-radius:999px;pointer-events:none;z-index:0;opacity:0;transition:transform 220ms cubic-bezier(0.22,1,0.36,1),width 220ms cubic-bezier(0.22,1,0.36,1),height 220ms cubic-bezier(0.22,1,0.36,1),opacity 140ms ease;will-change:transform,width;}
+
 .hero{
 position:relative;
 margin:0 0 32px;
-min-height:360px;
-max-height:490px;
+min-height:380px;
+max-height:500px;
 border-radius:var(--border-radius-lg);
+background:var(--surface-lowest);
 border:1px solid var(--card-border);
-box-shadow:0 24px 60px rgba(0,0,0,0.42);
+box-shadow:0 24px 60px rgba(0,0,0,0.45);
 display:flex;
 align-items:flex-end;
 overflow:hidden;
 }
 
-.hero-art{position:absolute;top:0;right:0;bottom:0;left:0;z-index:0;}
+.hero-art{position:absolute;top:0;right:0;bottom:0;left:0;z-index:0;background:radial-gradient(circle at 75% 35%,rgba(56,189,248,0.12),transparent 58%);}
 .hero-image{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 0.4s ease;}
 .hero-image.loaded{opacity:1;}
 
 /* Two scrims: one so the text has contrast, one so the art melts cleanly
    into the rounded showcase frame. */
-.hero-art::after{content:'';position:absolute;top:0;right:0;bottom:0;left:0;background:linear-gradient(to right,var(--scrim-edge) 6%,var(--scrim-mid) 48%,rgba(7,9,14,0.12) 88%),linear-gradient(to top,var(--scrim-edge) 2%,rgba(7,9,14,0) 62%);}
+.hero-art::after{content:'';position:absolute;top:0;right:0;bottom:0;left:0;background:linear-gradient(to right,var(--scrim-edge) 6%,var(--scrim-mid) 48%,rgba(7,9,14,0.14) 88%),linear-gradient(to top,var(--scrim-edge) 2%,rgba(7,9,14,0) 64%);}
 .hero-body{position:relative;z-index:1;padding:36px 40px;max-width:960px;}
-.hero-eyebrow{display:inline-block;padding:5px 12px;border-radius:999px;background:rgba(255,255,255,0.08);border:1px solid var(--accent-glow);font-size:var(--fs-meta);font-weight:700;letter-spacing:0.02em;color:var(--accent);margin-bottom:14px;}
+.hero-eyebrow{display:inline-flex;align-items:center;padding:5px 12px;border-radius:999px;background:rgba(10,15,18,0.72);backdrop-filter:blur(8px);border:1px solid var(--accent-glow);font-size:var(--fs-meta);font-weight:700;letter-spacing:0.03em;color:var(--accent);margin-bottom:14px;}
 .hero-title{font-size:var(--fs-title);font-weight:800;letter-spacing:-0.03em;line-height:1.05;color:var(--text-primary);margin-bottom:12px;}
 
 .hero-meta{font-size:var(--fs-body);color:var(--text-secondary);margin-bottom:12px;}
@@ -513,9 +550,11 @@ overflow:hidden;
 max-height is the fallback,line-clamp only tidies the ellipsis. */ max-height:4.8em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;}
 .hero-actions{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:18px;}
 .hero-actions > *{margin-right:14px;}
-.hero-play,.hero-browse{font-size:var(--fs-control);font-weight:700;padding:14px 30px;border-radius:99px;cursor:pointer;font-family:inherit;}
-.hero-play{background:var(--accent);border:2px solid var(--accent);color:var(--accent-ink);}
-.hero-browse{background:transparent;border:2px solid rgba(255,255,255,0.3);color:#fff;}
+.hero-play,.hero-browse{font-size:var(--fs-control);font-weight:700;padding:13px 28px;border-radius:99px;cursor:pointer;font-family:inherit;transition:transform 120ms ease-out,box-shadow 140ms ease,background-color 140ms ease;}
+.hero-play{background:var(--accent);border:2px solid var(--accent);color:var(--accent-ink);box-shadow:0 8px 22px var(--accent-glow);}
+.hero-play:hover{transform:translateY(-1px);}
+.hero-browse{background:rgba(48,53,57,0.72);border:1px solid rgba(255,255,255,0.22);backdrop-filter:blur(8px);color:var(--text-primary);}
+.hero-browse:hover{background:var(--surface-highest);border-color:rgba(255,255,255,0.34);}
 .hero-play:focus,.hero-browse:focus{outline:none;box-shadow:0 0 0 var(--focus-ring) var(--accent),0 0 0 calc(var(--focus-ring) + 5px) var(--accent-glow);}
 [data-profile="tv"] .hero{min-height:460px;max-height:580px;}
 [data-profile="phone"] .hero{min-height:280px;max-height:none;margin-bottom:24px;}
@@ -525,9 +564,9 @@ max-height is the fallback,line-clamp only tidies the ellipsis. */ max-height:4.
 /* Rail headings get a "see all" affordance on the right. */
 .rail-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:14px;}
 
-.rail-more{background:none;border:0;color:var(--text-secondary);font:inherit;font-size:var(--fs-control);font-weight:600;cursor:pointer;padding:6px 10px;border-radius:99px;}
-.rail-more:hover{color:#fff;}
-.rail-more:focus{outline:none;color:#fff;box-shadow:0 0 0 var(--focus-ring) var(--accent);}
+.rail-more{background:rgba(255,255,255,0.04);border:1px solid var(--card-border);color:var(--text-secondary);font:inherit;font-size:var(--fs-control);font-weight:600;cursor:pointer;padding:6px 14px;border-radius:99px;transition:background-color 140ms ease,color 140ms ease,border-color 140ms ease;}
+.rail-more:hover{color:var(--text-primary);background:var(--surface-highest);border-color:rgba(255,255,255,0.22);}
+.rail-more:focus{outline:none;color:var(--text-primary);box-shadow:0 0 0 var(--focus-ring) var(--accent);}
 
 /* A rail card keeps its tile shape, so a poster rail and a still rail can
    sit on the same page without fighting each other. */
@@ -572,11 +611,12 @@ align-items:center;
 gap:4px;
 padding:4px;
 border-radius:999px;
-background:var(--card-bg);
+background:var(--surface-low);
 border:1px solid var(--card-border);
 }
 
-.main-nav > * + *{margin-left:4px;}
+html.no-flex-gap .main-nav > .nav-link + .nav-link{margin-left:4px;}
+.main-nav .pill-glider{background:var(--surface-highest);border:1px solid var(--card-border);box-shadow:0 2px 10px rgba(0,0,0,0.28);}
 
 .nav-link{
 position:relative;
@@ -589,11 +629,14 @@ font-weight:600;
 padding:7px 14px;
 border-radius:999px;
 cursor:pointer;
-transition:all 0.16s ease;
+transition:color 0.16s ease,background-color 0.16s ease;
 }
 
 .nav-link:hover{color:var(--text-primary);}
-.nav-link.active{background:var(--card-hover);color:var(--text-primary);border-color:var(--card-border);}
+.nav-link.active{background:var(--surface-highest);color:var(--text-primary);border-color:var(--card-border);}
+.main-nav.pill-glider-host > .nav-link.active{background:transparent;border-color:transparent;}
+.filter-chips.pill-glider-host .pill-glider,.identify-chip-group.pill-glider-host .pill-glider{background:var(--accent);box-shadow:0 0 14px var(--accent-glow);}
+.filter-chips.pill-glider-host > .chip.active,.identify-chip-group.pill-glider-host > .chip.active{background:transparent;border-color:transparent;box-shadow:none;color:var(--accent-ink);}
 .nav-link:focus{outline:none;color:var(--text-primary);box-shadow:0 0 0 var(--focus-ring) var(--accent),0 0 0 calc(var(--focus-ring) + 5px) var(--accent-glow);}
 [data-profile="tv"] .nav-link{padding:10px 16px;}
 .account-chip{display:inline-flex;align-items:center;border-radius:999px;padding:4px 12px 4px 5px;background:var(--card-bg);border:1px solid var(--card-border);}

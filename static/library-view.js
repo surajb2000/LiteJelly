@@ -149,6 +149,7 @@
    formatDate, formatTime, showToast, openVideo, syncUrl
   } = deps;
   const announce = deps.announce || function () {};
+  const glidePill = deps.glidePill || function () {};
 
   let thumbObserver = null;
   let thumbFallbackTimer = null;
@@ -630,12 +631,18 @@
 
   function syncNav() {
    const inDetail = !!(state.seriesId || state.detailId);
+   let activeLink = null;
    $$('.nav-link', el.mainNav).forEach(link => {
     const on = !inDetail && link.dataset.category === state.category;
     link.classList.toggle('active', on);
-    if (on) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
+    if (on) {
+     link.setAttribute('aria-current', 'page');
+     activeLink = link;
+    } else {
+     link.removeAttribute('aria-current');
+    }
    });
+   glidePill(el.mainNav, activeLink);
    const label = { all: 'Media Library', shows: 'Shows', anime: 'Anime',
            movies: 'Films', unrecognized: 'Unrecognized' }[state.category] || 'Media Library';
    if (!inDetail) el.sectionTitle.textContent = label;
@@ -1164,6 +1171,7 @@
     });
     el.seasonChips.replaceChildren(fragment);
     el.seasonChips.classList.remove('hidden');
+    glidePill(el.seasonChips, $('.chip.active', el.seasonChips), true);
    }
   }
 
@@ -1176,11 +1184,14 @@
    chip.textContent = label;
    chip.addEventListener('click', () => {
     state.season = value;
+    let activeChip = null;
     $$('.chip', el.seasonChips).forEach(other => {
      const on = other.dataset.season === value;
      other.classList.toggle('active', on);
      other.setAttribute('aria-pressed', on ? 'true' : 'false');
+     if (on) activeChip = other;
     });
+    glidePill(el.seasonChips, activeChip);
     renderEpisodes();
     if (syncUrl) syncUrl('replace', { view: 'SERIES', seriesId: state.seriesId });
    });

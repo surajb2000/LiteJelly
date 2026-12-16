@@ -918,6 +918,7 @@
    state.authReturnFocus = null;
   }
    el.loading.classList.add('hidden');
+   if (el.library) el.library.classList.remove('is-loading');
    if (el.authError) {
    el.authError.textContent = '';
    el.authError.classList.add('hidden');
@@ -932,6 +933,7 @@
    document.body.classList.remove('auth-screen');
    if (el.authGate) el.authGate.classList.add('hidden');
    if (el.authPassword) el.authPassword.value = '';
+   refreshPillGliders(true);
    const target = state.authReturnFocus;
    state.authReturnFocus = null;
    if (restoreFocus) {
@@ -1358,7 +1360,13 @@
 
  async function loadLibrary(options) {
    const silent = options && options.silent;
-   if (!silent) el.loading.classList.remove('hidden');
+   if (!silent) {
+   el.loading.classList.remove('hidden');
+   if (el.library) {
+    el.library.classList.remove('is-handoff');
+    el.library.classList.add('is-loading');
+   }
+  }
    try {
    const data = await getJSON(withViewer(API.library));
    state.videos = indexForSearch(Array.isArray(data.videos) ? data.videos : []);
@@ -1404,6 +1412,15 @@
    el.emptyState.classList.remove('hidden');
    } finally {
    el.loading.classList.add('hidden');
+   if (el.library) {
+    el.library.classList.remove('is-loading');
+    if (!silent) {
+     el.library.classList.remove('is-handoff');
+     void el.library.offsetWidth;
+     el.library.classList.add('is-handoff');
+    }
+   }
+   refreshPillGliders(true);
   }
   }
 
@@ -3220,13 +3237,66 @@
    cardTemplate = $('#card-template');
   }
 
+ function glidePill(container, activeEl, instant) {
+   if (!container) return;
+   container.classList.add('pill-glider-host');
+   let glider = null;
+   for (let i = 0; i < container.children.length; i++) {
+   if (container.children[i].classList && container.children[i].classList.contains('pill-glider')) {
+    glider = container.children[i];
+    break;
+   }
+  }
+   if (!glider) {
+   glider = document.createElement('span');
+   glider.className = 'pill-glider';
+   glider.setAttribute('aria-hidden', 'true');
+   container.insertBefore(glider, container.firstChild);
+  }
+   const hidden = container.classList.contains('hidden') || container.offsetParent === null
+   || !activeEl || activeEl.classList.contains('hidden')
+   || activeEl.offsetWidth === 0 || activeEl.offsetHeight === 0;
+   if (hidden) {
+   glider.style.opacity = '0';
+   return;
+  }
+   const x = activeEl.offsetLeft;
+   const y = activeEl.offsetTop;
+   const w = activeEl.offsetWidth;
+   const h = activeEl.offsetHeight;
+   const snap = !!instant || !glider.dataset.ready;
+   if (snap) glider.style.transition = 'none';
+   glider.style.width = w + 'px';
+   glider.style.height = h + 'px';
+   glider.style.transform = 'translate3d(' + x + 'px, ' + y + 'px, 0)';
+   glider.style.opacity = '1';
+   if (snap) {
+   void glider.offsetWidth;
+   glider.style.transition = '';
+   glider.dataset.ready = '1';
+  }
+  }
+
+ function refreshPillGliders(instant) {
+   const snap = instant !== false;
+   if (el.mainNav) glidePill(el.mainNav, $('.nav-link.active', el.mainNav), snap);
+   if (el.categoryChips) glidePill(el.categoryChips, $('.chip.active', el.categoryChips), snap);
+   if (el.watchChips) glidePill(el.watchChips, $('.chip.active', el.watchChips), snap);
+   if (el.seasonChips) glidePill(el.seasonChips, $('.chip.active', el.seasonChips), snap);
+   if (el.identifyKindGroup) glidePill(el.identifyKindGroup, $('.chip.active', el.identifyKindGroup), snap);
+   if (el.identifyScopeGroup) glidePill(el.identifyScopeGroup, $('.chip.active', el.identifyScopeGroup), snap);
+  }
+
  function syncChipGroup(group, key) {
    if (!group) return;
+   let activeChip = null;
    $$('.chip', group).forEach(chip => {
    const on = chip.dataset[key] === state[key];
    chip.classList.toggle('active', on);
    chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+   if (on) activeChip = chip;
    });
+   glidePill(group, activeChip);
   }
 
  function bindChipGroup(group, key) {
@@ -3260,21 +3330,27 @@
  function setIdentifyKind(kind) {
    if (!state.identifyTarget) return;
    state.identifyTarget.kind = kind;
+   let activeBtn = null;
    $$('button', el.identifyKindGroup).forEach(btn => {
    const active = btn.dataset.kind === kind;
    btn.classList.toggle('active', active);
    btn.setAttribute('aria-checked', active ? 'true' : 'false');
+   if (active) activeBtn = btn;
    });
+   glidePill(el.identifyKindGroup, activeBtn);
   }
 
  function setIdentifyScope(scope) {
    if (!state.identifyTarget) return;
    state.identifyTarget.scope = scope;
+   let activeBtn = null;
    $$('button', el.identifyScopeGroup).forEach(btn => {
    const active = btn.dataset.scope === scope;
    btn.classList.toggle('active', active);
    btn.setAttribute('aria-checked', active ? 'true' : 'false');
+   if (active) activeBtn = btn;
    });
+   glidePill(el.identifyScopeGroup, activeBtn);
   }
 
  function openIdentifyModal(videoId, triggerEl) {
@@ -4039,7 +4115,8 @@
    announce: announce,
     openVideo: openVideo,
    openTrackers: openTrackersModal,
-   syncUrl: syncUrl
+   syncUrl: syncUrl,
+   glidePill: glidePill
    });
    subtitles = window.LiteJelly.createSubtitles({
    state: state,
@@ -4180,10 +4257,19 @@
    }
    });
 
+   window.addEventListener('resize', () => {
+   if (state.view === 'LIBRARY') refreshPillGliders(true);
+   });
    window.addEventListener('resize', debounce(() => {
-   if (state.view === 'LIBRARY') measureColumns();
+   if (state.view === 'LIBRARY') {
+    measureColumns();
+    refreshPillGliders(true);
+   }
    else placeSubtitleLayer();
    }, 200));
+   if (document.fonts && document.fonts.ready) {
+   document.fonts.ready.then(() => refreshPillGliders(true)).catch(() => {});
+   }
 
    window.addEventListener('pagehide', () => saveProgress(true));
    document.addEventListener('visibilitychange', () => {
