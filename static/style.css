@@ -35,6 +35,9 @@ sheet is expressed once and rescaled in one place. */ --fs-title:1.8rem;--fs-rai
 [data-theme="daylight"] .main-nav .pill-glider{background:var(--surface-lowest);box-shadow:0 2px 10px rgba(15,23,42,.09);}
 [data-theme="daylight"] .filter-chips.pill-glider-host > .chip.active,[data-theme="daylight"] .identify-chip-group.pill-glider-host > .chip.active{background:transparent;border-color:transparent;box-shadow:none;color:var(--accent-ink);}
 [data-theme="daylight"] .skeleton-bar,[data-theme="daylight"] .skeleton-thumb,[data-theme="daylight"] .skeleton-hero{background-color:#e4e9ee;}
+[data-theme="daylight"] .active-filter-bar{background:var(--surface-low);border-color:var(--card-border);}
+[data-theme="daylight"] .clear-filters-btn,[data-theme="daylight"] .sort-control select{background-color:var(--surface-lowest);border-color:var(--card-border);color:var(--text-primary);}
+[data-theme="daylight"] .sort-control option{background:var(--surface-lowest);color:var(--text-primary);}
 [data-theme="daylight"] .episode-watch{color:rgba(15,23,42,.55);border-color:rgba(15,23,42,.22);}
 [data-theme="daylight"] .episode-watch.is-watched{color:#d97706;border-color:#f59e0b;background:rgba(245,158,11,.14);}
 [data-theme="daylight"] .identify-panel,[data-theme="daylight"] .auth-signin-card,[data-theme="daylight"] .user-menu{background:var(--surface-low);border-color:var(--card-border);}
@@ -70,10 +73,13 @@ body.playing{overflow:hidden;}
 .search-box{position:relative;display:flex;align-items:center;}
 .search-icon{position:absolute;left:14px;color:var(--text-muted);pointer-events:none;}
 .search-box input{background:var(--surface-low);border:1px solid var(--card-border);border-radius:99px;padding:9px 16px 9px 38px;color:var(--text-primary);font-size:0.88rem;font-family:inherit;width:210px;transition:all 0.2s ease;outline:none;}
+.search-box input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;}
 .search-box input:focus{width:260px;background:var(--card-bg);border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-glow);}
-.search-box.has-search input{padding-right:76px;}
-.search-badge{position:absolute;right:10px;padding:2px 8px;border-radius:999px;font-size:0.72rem;font-weight:700;color:var(--accent);background:rgba(56,189,248,0.14);pointer-events:none;white-space:nowrap;}
+.search-box.has-search input{padding-right:104px;}
+.search-badge{position:absolute;right:34px;padding:2px 8px;border-radius:999px;font-size:0.72rem;font-weight:700;color:var(--accent);background:rgba(56,189,248,0.14);pointer-events:none;white-space:nowrap;}
 .search-box.is-busy .search-badge{opacity:0.7;}
+.search-clear{position:absolute;right:6px;width:24px;height:24px;border-radius:50%;border:0;background:transparent;color:var(--text-muted);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;transition:color 0.15s ease,background-color 0.15s ease;}
+.search-clear:hover,.search-clear:focus{color:var(--text-primary);background:rgba(255,255,255,0.1);outline:none;}
 .topbar-right{display:flex;align-items:center;flex:0 0 auto;}
 .icon-btn{background:var(--card-bg);border:1px solid var(--card-border);color:var(--text-primary);width:40px;height:40px;border-radius:999px;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:all 0.2s;}
 .icon-btn:hover{background:var(--card-hover);border-color:var(--accent);transform:translateY(-1px);}
@@ -94,6 +100,10 @@ body.playing{overflow:hidden;}
 [data-profile="tv"] .chip{padding:14px 30px;}
 .chip:hover{background:rgba(255,255,255,0.1);color:#fff;}
 .chip.active{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:0 0 14px var(--accent-glow);}
+.active-filter-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 20px;padding:10px 16px;border-radius:var(--border-radius-md);background:var(--surface-low);border:1px solid var(--card-border);}
+.active-filter-summary{font-size:var(--fs-control);font-weight:600;color:var(--text-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.clear-filters-btn{flex:0 0 auto;background:var(--surface-highest);border:1px solid var(--card-border);border-radius:999px;color:var(--text-primary);font:inherit;font-size:0.78rem;font-weight:700;padding:6px 14px;cursor:pointer;transition:border-color 0.15s ease,color 0.15s ease,background-color 0.15s ease;}
+.clear-filters-btn:hover,.clear-filters-btn:focus{outline:none;border-color:var(--accent);color:var(--accent);}
 
 /* Video Cards Grid */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));grid-gap:22px;gap:22px;}
@@ -140,6 +150,7 @@ opacity:1;
 .card-badge.ext-mkv{background:rgba(245,158,11,0.9);border-color:rgba(251,191,36,0.45);color:#0f1418;}
 .card-badge.ext-webm,.card-badge.ext-avi{background:rgba(14,165,233,0.88);border-color:rgba(56,189,248,0.45);color:#fff;}
 .card-badge.badge-series{background:rgba(10,15,18,0.82);border-color:rgba(56,189,248,0.35);color:var(--accent);}
+.card-status{position:absolute;top:8px;left:8px;padding:3px 8px;border-radius:6px;font-size:0.66rem;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;backdrop-filter:blur(8px);z-index:2;background:rgba(10,15,18,0.84);border:1px solid rgba(251,191,36,0.4);color:var(--watched-color);}
 
 /* Card Info */
 .card-info{display:block;padding:14px 16px;}
@@ -152,7 +163,7 @@ opacity:1;
 .series-back:hover,.series-back:focus{border-color:var(--accent);color:var(--accent);}
 .season-chips{margin:0 0 18px;}
 .series-plot{max-width:70ch;margin:10px 0 0;color:var(--text-muted);font-size:0.95rem;line-height:1.6;}
-.card-meta{font-size:var(--fs-meta);color:var(--text-muted);display:flex;align-items:center;gap:6px;}
+.card-meta{font-size:var(--fs-meta);color:var(--text-muted);display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;}
 
 /* File sizes and dates are noise at three metres; the title is the point. */
 [data-profile="tv"] .card-meta{display:none;}
@@ -335,9 +346,9 @@ button:focus:not(:focus-visible),select:focus:not(:focus-visible){outline:none;}
    Library tools: sort, rails, card progress
    ========================================================================== */
 .library-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
-.sort-control select{-webkit-appearance:none;appearance:none;background-color:rgba(255,255,255,0.05);background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%2394a3b8' stroke-width='2'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 13px center;background-size:10px;border:1px solid rgba(255,255,255,0.08);color:var(--text-secondary);font:inherit;font-size:0.82rem;font-weight:600;padding:7px 32px 7px 14px;border-radius:99px;cursor:pointer;}
-.sort-control select:hover{color:#fff;background-color:rgba(255,255,255,0.1);}
-.sort-control option{background:#0f172a;color:#fff;}
+.sort-control select{-webkit-appearance:none;appearance:none;background-color:var(--surface-low);background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%2394a3b8' stroke-width='2'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 13px center;background-size:10px;border:1px solid var(--card-border);color:var(--text-secondary);font:inherit;font-size:0.82rem;font-weight:600;padding:7px 32px 7px 14px;border-radius:99px;cursor:pointer;}
+.sort-control select:hover{color:var(--text-primary);background-color:var(--card-bg);}
+.sort-control option{background:var(--surface-low);color:var(--text-primary);}
 .genre-control.hidden{display:none;}
 .rail-section{margin-bottom:36px;}
 .rail-title{font-size:var(--fs-rail);font-weight:700;letter-spacing:-0.02em;margin-bottom:14px;color:var(--text-primary);}
@@ -672,7 +683,10 @@ transition:color 0.16s ease,background-color 0.16s ease;
 [data-profile="phone"] .filter-chips{flex-wrap:wrap;}
 [data-profile="phone"] .nav-link{padding:12px 10px;font-size:.8rem;display:inline-flex;align-items:center;justify-content:center;}
 [data-profile="phone"] .search-box input{width:48px;padding:12px 10px 12px 36px;}
-[data-profile="phone"] .search-box.has-search input,[data-profile="phone"] .search-box input:focus{width:170px;padding-right:68px;}
+[data-profile="phone"] .search-box.has-search input,[data-profile="phone"] .search-box input:focus{width:186px;padding-right:92px;}
+[data-profile="phone"] .search-badge{right:46px;}
+[data-profile="phone"] .search-clear{width:48px;height:48px;right:0;}
+[data-profile="phone"] .clear-filters-btn{min-width:48px;min-height:48px;}
 [data-profile="phone"] .icon-btn{width:auto;height:auto;padding:12px;}
 [data-profile="phone"] .nav-link,[data-profile="phone"] .search-box input,[data-profile="phone"] .icon-btn,[data-profile="phone"] .viewer-btn,[data-profile="phone"] .account-chip,[data-profile="phone"] .user-menu-item,[data-profile="phone"] .episode-watch,[data-profile="phone"] .osd-btn,[data-profile="phone"] .control-icon-btn,[data-profile="phone"] #btn-prev-episode,[data-profile="phone"] #btn-next-episode,[data-profile="phone"] #btn-mute,[data-profile="phone"] #btn-options,[data-profile="phone"] #player-fs-btn,[data-profile="phone"] .chip,[data-profile="phone"] .hero-play,[data-profile="phone"] .hero-browse,[data-profile="phone"] .series-back,[data-profile="phone"] .identify-btn,[data-profile="phone"] .auth-tile-logout,[data-profile="phone"] .card-identify-btn,[data-profile="phone"] .timing-btn,[data-profile="phone"] .timing-step,[data-profile="phone"] .timing-reset,[data-profile="phone"] .popup-item,[data-profile="phone"] .rail-more,[data-profile="phone"] .search-close,[data-profile="phone"] .stats-close,[data-profile="phone"] .sort-control select { min-width: 48px; min-height: 48px; }
 [data-profile="phone"] .identify-search-form input{min-height:48px;}

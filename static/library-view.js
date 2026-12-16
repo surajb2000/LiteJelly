@@ -308,6 +308,7 @@
     el.grid.classList.add('hidden');
     el.rails.classList.add('hidden');
     el.libraryHeader.classList.add('hidden');
+    if (el.activeFilterBar) el.activeFilterBar.classList.add('hidden');
     el.continueSection.classList.add('hidden');
     el.hero.classList.add('hidden');
     syncTopbar();
@@ -321,6 +322,7 @@
     el.grid.classList.add('hidden');
     el.rails.classList.add('hidden');
     el.libraryHeader.classList.add('hidden');
+    if (el.activeFilterBar) el.activeFilterBar.classList.add('hidden');
     el.continueSection.classList.add('hidden');
     el.hero.classList.add('hidden');
     el.seasonChips.classList.add('hidden');
@@ -352,6 +354,7 @@
    // Searching is a hunt for one file, so show episodes rather than series.
    state.entries = state.query ? state.filtered : buildEntries(state.filtered);
    if (el.searchBox) el.searchBox.classList.remove('is-busy');
+   if (el.searchClear) el.searchClear.classList.toggle('hidden', !state.query);
    if (el.searchBadge) {
     if (state.query) {
      const n = state.filtered.length;
@@ -367,6 +370,28 @@
    }
    renderHome();
    renderGrid();
+   renderActiveFilterBar();
+  }
+
+  function renderActiveFilterBar() {
+   if (!el.activeFilterBar || !el.activeFilterSummary) return;
+   const hasFilter = !!(state.query || state.watch !== 'all' || state.genre !== 'all');
+   if (!hasFilter || state.seriesId || state.detailId || isHomeView()) {
+    el.activeFilterBar.classList.add('hidden');
+    return;
+   }
+   const n = state.entries.length;
+   const parts = ['Showing ' + n + (n === 1 ? ' result' : ' results')];
+   if (state.query) parts.push('for "' + state.query + '"');
+   const tags = [];
+   const catLabels = { shows: 'Shows', anime: 'Anime', movies: 'Films', unrecognized: 'Unrecognized' };
+   if (state.category !== 'all' && catLabels[state.category]) tags.push(catLabels[state.category]);
+   const watchLabels = { unwatched: 'Unwatched', started: 'In progress', watched: 'Watched' };
+   if (state.watch !== 'all' && watchLabels[state.watch]) tags.push(watchLabels[state.watch]);
+   if (state.genre !== 'all') tags.push(state.genre);
+   if (tags.length) parts.push('\u2022 ' + tags.join(' \u00b7 '));
+   el.activeFilterSummary.textContent = parts.join(' ');
+   el.activeFilterBar.classList.remove('hidden');
   }
 
     /* The home view is a hero plus one rail per category. A flat grid is the
@@ -1264,6 +1289,13 @@
    badge.textContent = (video.extension || '').toUpperCase();
    badge.classList.add('ext-' + (video.extension || 'unknown').toLowerCase());
 
+   const status = $('.card-status', card);
+   if (status && watchStateOf(video) === 'watched') {
+    status.textContent = '\u2713 Watched';
+    status.classList.remove('hidden');
+    status.classList.add('is-watched');
+   }
+
    applyProgressBar(card, progressFraction(video));
 
    const img = $('.thumb-img', card);
@@ -1313,6 +1345,13 @@
    const badge = $('.card-badge', card);
    badge.textContent = group.category === 'anime' ? 'ANIME' : 'SERIES';
    badge.classList.add('badge-series');
+
+   const status = $('.card-status', card);
+   if (status && count > 0 && group.episodes.every(ep => state.progress[ep.id] && state.progress[ep.id].finished)) {
+    status.textContent = '\u2713 Watched';
+    status.classList.remove('hidden');
+    status.classList.add('is-watched');
+   }
 
    // Resume marker for whichever episode is part-watched.
    const started = group.episodes.find(episode => progressFraction(episode) > 0.01);

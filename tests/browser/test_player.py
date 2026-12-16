@@ -176,7 +176,8 @@ class PlayerTests(unittest.TestCase):
                 route.fulfill(status=404, json={"error": "Unknown profile"})
                 return
             data = {"videos": getattr(self, "library_videos", [VIDEO]),
-                    "progress": {}, "continue_watching": [], "status": {}}
+                    "progress": getattr(self, "library_progress", {}),
+                    "continue_watching": [], "status": {}}
         elif parsed.path == "/api/series":
             series_id = query.get("id", [""])[0]
             videos = [v for v in getattr(self, "library_videos", [VIDEO]) if v.get("series_id") == series_id]
@@ -722,6 +723,49 @@ class PlayerTests(unittest.TestCase):
         self.page.screenshot(path=str(artifacts / "home_phase2_desktop.png"))
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.page.screenshot(path=str(artifacts / "home_phase2_phone.png"))
+
+    def test_library_search_clear_filter_bar_and_watched_badge(self):
+        artifacts = ROOT / "test-results" / "browser"
+        artifacts.mkdir(parents=True, exist_ok=True)
+        self.library_videos = [
+            VIDEO,
+            {
+                "id": "done_film", "title": "Finished Feature", "name": "Finished Feature",
+                "filename": "Finished Feature.mp4", "category": "movies", "series_id": "",
+                "extension": "mp4", "size": 2048, "modified_ts": 2,
+                "modified": "2026-01-02T00:00:00Z", "genres": ["Drama"],
+            },
+        ]
+        self.library_progress = {"done_film": {"position": 120.0, "duration": 120.0, "finished": True}}
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.goto(ORIGIN)
+
+        # Browse Films and confirm Watched badge is shown on finished film.
+        self.page.locator("#main-nav .nav-link[data-category='movies']").click()
+        expect(self.page.locator("#video-grid .card")).to_have_count(2)
+        expect(self.page.locator("#video-grid .card[data-id='done_film'] .card-status")).to_contain_text("Watched")
+        expect(self.page.locator("#active-filter-bar")).to_be_hidden()
+
+        # Filter to Unwatched and confirm active filter bar appears & Clear filters resets.
+        self.page.locator("#watch-chips .chip[data-watch='unwatched']").click()
+        expect(self.page.locator("#active-filter-bar")).to_be_visible()
+        expect(self.page.locator("#active-filter-summary")).to_contain_text("Showing 1 result")
+        expect(self.page.locator("#active-filter-summary")).to_contain_text("Unwatched")
+        self.page.locator("#clear-filters-btn").click()
+        expect(self.page.locator("#active-filter-bar")).to_be_hidden()
+        expect(self.page.locator("#video-grid .card")).to_have_count(2)
+
+        # Search displays count badge, clear button, and summary bar; clicking clear restores grid.
+        search = self.page.locator("#search-input")
+        search.fill("Finished")
+        expect(self.page.locator("#search-clear")).to_be_visible()
+        expect(self.page.locator("#search-badge")).to_have_text("1 item")
+        expect(self.page.locator("#active-filter-summary")).to_contain_text('Showing 1 result for "Finished"')
+        self.page.screenshot(path=str(artifacts / "library_phase3_desktop.png"))
+        self.page.locator("#search-clear").click()
+        expect(search).to_have_value("")
+        expect(self.page.locator("#search-clear")).to_be_hidden()
+        expect(self.page.locator("#active-filter-bar")).to_be_hidden()
 
 
 if __name__ == "__main__":

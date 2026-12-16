@@ -3057,6 +3057,10 @@
    el.searchBox = $('#search-box');
    el.searchInput = $('#search-input');
    el.searchBadge = $('#search-badge');
+   el.searchClear = $('#search-clear');
+   el.activeFilterBar = $('#active-filter-bar');
+   el.activeFilterSummary = $('#active-filter-summary');
+   el.clearFiltersBtn = $('#clear-filters-btn');
    el.srAnnouncer = $('#sr-announcer');
    el.mediaCount = $('#media-count');
    el.viewerBtn = $('#viewer-btn');
@@ -3636,6 +3640,7 @@
    }, 180);
    el.searchInput.addEventListener('input', event => {
    const val = event.target.value.trim();
+   if (el.searchClear) el.searchClear.classList.toggle('hidden', !val);
    if (el.searchBox && el.searchBadge) {
     if (val) {
      el.searchBox.classList.add('has-search', 'is-busy');
@@ -3649,6 +3654,28 @@
    }
    runSearch();
    });
+   if (el.searchClear) {
+   el.searchClear.addEventListener('click', () => {
+    el.searchInput.value = '';
+    state.query = '';
+    applyFilters();
+    syncUrl('replace');
+    el.searchInput.focus();
+   });
+   }
+   if (el.clearFiltersBtn) {
+   el.clearFiltersBtn.addEventListener('click', () => {
+    state.query = '';
+    if (el.searchInput) el.searchInput.value = '';
+    state.watch = 'all';
+    state.genre = 'all';
+    if (el.genreSelect) el.genreSelect.value = 'all';
+    syncChipGroup(el.watchChips, 'watch');
+    applyFilters();
+    syncUrl('replace');
+    announce('Filters cleared');
+   });
+   }
 
    el.sortSelect.addEventListener('change', event => {
    state.sort = event.target.value;
