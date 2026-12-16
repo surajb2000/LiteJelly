@@ -154,6 +154,7 @@ class PlayerTests(unittest.TestCase):
                     self.assertEqual(source.count(guard), 1)
                     source = source.replace(guard, "")
                 payload = source.encode("utf-8")
+            mimetypes.add_type("application/wasm", ".wasm")
             route.fulfill(status=200, body=payload,
                           content_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream")
             return
@@ -236,10 +237,36 @@ class PlayerTests(unittest.TestCase):
                 "video_start_pts": 0.0, "audio_start_pts": 0.0, "av_delta_ms": 0,
             }
         elif parsed.path == "/api/subtitle":
+            fmt = query.get("format", ["vtt"])[0]
+            if fmt == "ass":
+                ass_text = (
+                    "[Script Info]\nPlayResX: 1280\nPlayResY: 720\n\n"
+                    "[V4+ Styles]\n"
+                    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+                    "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+                    "Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                    "Style: Default,Liberation Sans,48,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
+                    "0,0,0,0,100,100,0,0,1,2,1,2,20,20,24,1\n\n"
+                    "[Events]\n"
+                    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                    "Dialogue: 0,0:00:00.00,0:03:00.00,Default,,0,0,0,,{\\an8\\b1}JASSUB Anime Test\n"
+                )
+                route.fulfill(status=200, body=ass_text, content_type="text/plain; charset=utf-8")
+                return
+            if fmt == "json":
+                route.fulfill(json={
+                    "format": "ass-cues", "playResX": 1280, "playResY": 720,
+                    "cues": [{"start": 0.0, "end": 180.0, "layer": 0, "align": 8, "pos": None,
+                              "spans": [{"text": "Fallback ASS Cue", "i": False, "b": True, "u": False, "s": False, "color": ""}],
+                              "text": "Fallback ASS Cue"}],
+                })
+                return
             route.fulfill(status=200,
                           body="WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nSample dialogue.\n",
                           content_type="text/vtt")
             return
+        elif parsed.path == "/api/subtitle/fonts":
+            data = {"id": query.get("id", [""])[0], "fonts": []}
         elif parsed.path == "/api/trackers/item":
             data = {"mappings": {}, "synced": {}, "providers": ["anilist", "mal", "trakt"]}
         elif parsed.path == "/api/profiles":
@@ -1047,6 +1074,30 @@ class PlayerTests(unittest.TestCase):
             inst.emit('hlsError', { fatal: true, type: 'networkError', details: 'fragLoadError', response: { code: 410 } });
         }""")
         self.page.wait_for_function("() => window.hlsInstances && window.hlsInstances.length === 3")
+
+    def test_jassub_renders_ass_canvas_and_falls_back_cleanly(self):
+        self.playback_subtitles = [
+            {"id": "ext:0", "label": "English (ASS)", "language": "en",
+             "kind": "external", "codec": "ass", "forced": False, "burn_in_only": False},
+        ]
+        self.open_player()
+        expect(self.page.locator("#subtitle-stage canvas.jassub-canvas")).to_be_attached(timeout=10000)
+        canvas = self.page.locator("#subtitle-stage canvas.jassub-canvas")
+        expect(canvas).to_be_visible()
+
+        # Toggling Off hides the JASSUB canvas cleanly without console errors.
+        self.page.locator("#btn-subtitles").click()
+        self.page.locator("#subtitle-menu button[data-track-id='off']").click()
+        expect(canvas).to_be_hidden()
+
+        # Re-enabling shows JASSUB canvas again.
+        self.page.locator("#btn-subtitles").click()
+        self.page.locator("#subtitle-menu button[data-track-id='ext:0']").click()
+        expect(canvas).to_be_visible()
+
+        # Exiting destroys the worker and removes the canvas.
+        self.page.locator("#player-back-btn").click()
+        expect(self.page.locator("#subtitle-stage canvas.jassub-canvas")).to_have_count(0)
 
 
 if __name__ == "__main__":

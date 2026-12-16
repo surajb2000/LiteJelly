@@ -118,6 +118,7 @@
    details: '/api/details',
    subtitle: '/api/subtitle',
    subtitleList: '/api/subtitles',
+   subtitleFonts: '/api/subtitle/fonts',
    subtitleUpload: '/api/subtitles/upload',
    subtitleSearch: '/api/subtitles/search',
    subtitleFetch: '/api/subtitles/fetch',

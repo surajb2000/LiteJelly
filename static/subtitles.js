@@ -16,6 +16,39 @@
     ['ta', 'Tamil'], ['te', 'Telugu'], ['bn', 'Bengali'], ['nl', 'Dutch']
   ];
 
+  let jassubScriptPromise = null;
+
+  function canUseJassub() {
+    return typeof window.Worker === 'function' &&
+      typeof window.WebAssembly === 'object' &&
+      typeof window.OffscreenCanvas === 'function' &&
+      typeof window.HTMLCanvasElement === 'function' &&
+      !!(window.HTMLCanvasElement.prototype && window.HTMLCanvasElement.prototype.transferControlToOffscreen);
+  }
+
+  function loadJassubScript() {
+    if (window.JASSUB) return Promise.resolve(window.JASSUB);
+    if (jassubScriptPromise) return jassubScriptPromise;
+    jassubScriptPromise = new Promise(function (resolve, reject) {
+      const script = document.createElement('script');
+      script.src = '/static/vendor/jassub/jassub.js';
+      script.async = true;
+      script.onload = () => {
+        if (window.JASSUB) resolve(window.JASSUB);
+        else {
+          jassubScriptPromise = null;
+          reject(new Error('JASSUB script did not export JASSUB'));
+        }
+      };
+      script.onerror = () => {
+        jassubScriptPromise = null;
+        reject(new Error('Could not load JASSUB runtime'));
+      };
+      document.head.appendChild(script);
+    });
+    return jassubScriptPromise;
+  }
+
   function trimLabel(text, limit) {
     const value = String(text || '');
     return value.length > limit
@@ -58,6 +91,19 @@
     let rvfcId = null;
     let clockBound = false;
     const assTracks = {};
+    const jassubState = {
+      failed: false,
+      instance: null,
+      ready: false,
+      loading: false,
+      canvas: null,
+      activeTrackId: '',
+      rawByTrack: {},
+      fontsPromise: null,
+      fonts: [],
+      lastAt: null,
+      videoId: ''
+    };
     const cueIndexCache = typeof WeakMap === 'function' ? new WeakMap() : null;
 
     function store(key, value) {
@@ -71,12 +117,180 @@
       return codec === 'ass' || codec === 'ssa';
     }
 
+    function clearStageDom() {
+      if (!el.subtitleStage) return;
+      const children = el.subtitleStage.children;
+      for (let i = children.length - 1; i >= 0; i--) {
+        if (children[i] !== jassubState.canvas) {
+          children[i].remove();
+        }
+      }
+    }
+
+    function destroyJassub() {
+      const inst = jassubState.instance;
+      jassubState.instance = null;
+      jassubState.ready = false;
+      jassubState.loading = false;
+      jassubState.activeTrackId = '';
+      jassubState.lastAt = null;
+      if (inst && typeof inst.destroy === 'function') {
+        try { inst.destroy(); } catch (err) { /* ignore */ }
+      }
+      if (jassubState.canvas && jassubState.canvas.parentNode) {
+        jassubState.canvas.parentNode.removeChild(jassubState.canvas);
+      }
+      jassubState.canvas = null;
+    }
+
+    function fetchJassubFonts(plan) {
+      if (!plan || !API.subtitleFonts) return Promise.resolve([]);
+      if (jassubState.fontsPromise && jassubState.videoId === plan.id) {
+        return jassubState.fontsPromise;
+      }
+      jassubState.videoId = plan.id;
+      const gen = session.generation;
+      const origin = window.location.origin || (window.location.protocol + '//' + window.location.host);
+      jassubState.fontsPromise = fetch(API.subtitleFonts + '?id=' + encodeURIComponent(plan.id), {
+        headers: { Accept: 'application/json' }
+      })
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (!session.active || session.generation !== gen || !data || !Array.isArray(data.fonts)) {
+            return [];
+          }
+          jassubState.fonts = data.fonts
+            .map(item => (item && item.url ? origin + item.url : ''))
+            .filter(Boolean);
+          return jassubState.fonts;
+        })
+        .catch(() => []);
+      return jassubState.fontsPromise;
+    }
+
+    function fallbackAssToJson(plan) {
+      jassubState.failed = true;
+      destroyJassub();
+      if (!plan) return;
+      state.subtitleTracks.forEach(track => {
+        if (!track.burn_in_only && isAssTrack(track) && !assTracks[track.id]) {
+          addAssJsonTrack(plan, track, 0);
+        }
+      });
+    }
+
+    function syncJassubCanvasVisibility() {
+      if (!jassubState.canvas) return;
+      const on = !!(state.activeSubtitle &&
+        !jassubState.failed &&
+        jassubState.rawByTrack[state.activeSubtitle]);
+      jassubState.canvas.hidden = !on;
+    }
+
+    function activateJassubTrack(trackId, rawText) {
+      if (jassubState.failed || !el.subtitleStage || !rawText) return;
+      const gen = session.generation;
+      if (jassubState.instance && jassubState.ready) {
+        if (jassubState.activeTrackId !== trackId) {
+          jassubState.activeTrackId = trackId;
+          jassubState.lastAt = null;
+          try {
+            jassubState.instance.renderer.setTrack(rawText);
+          } catch (err) {
+            fallbackAssToJson(state.playback);
+            return;
+          }
+        }
+        syncJassubCanvasVisibility();
+        renderSubtitleFrame(undefined, true);
+        return;
+      }
+      if (jassubState.loading) return;
+      jassubState.loading = true;
+      const plan = state.playback;
+      Promise.all([loadJassubScript(), fetchJassubFonts(plan)])
+        .then(results => {
+          const JassubCtor = window.JASSUB || (results && results[0]);
+          const fontUrls = (results && results[1]) || [];
+          if (!session.active || session.generation !== gen || jassubState.failed || !JassubCtor) return null;
+          const activeRaw = jassubState.rawByTrack[state.activeSubtitle] || rawText;
+          const activeId = jassubState.rawByTrack[state.activeSubtitle] ? state.activeSubtitle : trackId;
+          if (!el.subtitleStage) return null;
+          if (!jassubState.canvas) {
+            const canvas = document.createElement('canvas');
+            canvas.className = 'jassub-canvas';
+            el.subtitleStage.appendChild(canvas);
+            jassubState.canvas = canvas;
+          }
+          const origin = window.location.origin || (window.location.protocol + '//' + window.location.host);
+          const base = origin + '/static/vendor/jassub/';
+          const inst = new window.JASSUB({
+            canvas: jassubState.canvas,
+            subContent: activeRaw,
+            fonts: fontUrls,
+            workerUrl: base + 'jassub-worker.js',
+            wasmUrl: base + 'jassub-worker.wasm',
+            modernWasmUrl: base + 'jassub-worker-modern.wasm',
+            wasmWorkerUrl: base + 'jassub-worker-legacy.js',
+            modernWasmWorkerUrl: base + 'jassub-worker-modern.js',
+            availableFonts: { 'liberation sans': base + 'default.woff2' },
+            defaultFont: 'liberation sans',
+            queryFonts: 'local'
+          });
+          jassubState.instance = inst;
+          jassubState.activeTrackId = activeId;
+          jassubState.loading = false;
+          return inst.ready.then(() => {
+            if (!session.active || session.generation !== gen || jassubState.instance !== inst) {
+              return;
+            }
+            jassubState.ready = true;
+            const latestRaw = jassubState.rawByTrack[state.activeSubtitle];
+            if (latestRaw && state.activeSubtitle !== jassubState.activeTrackId) {
+              jassubState.activeTrackId = state.activeSubtitle;
+              inst.renderer.setTrack(latestRaw);
+            }
+            syncJassubCanvasVisibility();
+            try { inst.resize(true); } catch (err) { /* ignore */ }
+            renderSubtitleFrame(undefined, true);
+          });
+        })
+        .catch(() => {
+          jassubState.loading = false;
+          if (session.active && session.generation === gen) {
+            fallbackAssToJson(state.playback);
+          }
+        });
+    }
+
+    function renderJassubFrame(at, forceRepaint) {
+      if (!jassubState.instance || !jassubState.ready) return;
+      if (!forceRepaint && jassubState.lastAt === at) return;
+      jassubState.lastAt = at;
+      const w = el.video.videoWidth || 1920;
+      const h = el.video.videoHeight || 1080;
+      try {
+        jassubState.instance.manualRender({
+          mediaTime: at,
+          width: w,
+          height: h,
+          expectedDisplayTime: 0
+        }, !!forceRepaint);
+      } catch (err) { /* ignore transient render race */ }
+    }
+
     function clearSubtitleTracks() {
       Object.keys(session.operations).forEach(kind => {
         if (kind.indexOf('subtitle:') === 0) session.cancel(kind);
       });
       $$('track', el.video).forEach(track => track.remove());
       Object.keys(assTracks).forEach(key => { delete assTracks[key]; });
+      jassubState.rawByTrack = {};
+      jassubState.fontsPromise = null;
+      jassubState.fonts = [];
+      jassubState.failed = false;
+      jassubState.videoId = '';
+      destroyJassub();
       state.subtitleSignature = null;
       state.lastCueKey = null;
       el.subtitleLayer.replaceChildren();
@@ -123,6 +337,9 @@
         el.subtitleStage.style.top = Math.round(inset) + 'px';
         el.subtitleStage.style.width = Math.round(pictureWidth) + 'px';
         el.subtitleStage.style.height = Math.round(pictureHeight) + 'px';
+      }
+      if (jassubState.instance && jassubState.ready) {
+        try { jassubState.instance.resize(true); } catch (err) { /* ignore */ }
       }
     }
 
@@ -287,20 +504,35 @@
         }
       }
       el.subtitleLayer.replaceChildren(bottomFrag);
-      if (el.subtitleStage && stageFrag) el.subtitleStage.replaceChildren(stageFrag);
+      if (el.subtitleStage && stageFrag) {
+        clearStageDom();
+        el.subtitleStage.appendChild(stageFrag);
+      }
     }
 
-    function renderSubtitleFrame(mediaTime) {
+    function renderSubtitleFrame(mediaTime, forceRepaint) {
       const baseTime = (typeof mediaTime === 'number' && isFinite(mediaTime))
         ? mediaTime : deps.displayTime();
       const at = baseTime - state.subtitleOffset / 1000;
+      const rawAss = !jassubState.failed && state.activeSubtitle &&
+        jassubState.rawByTrack[state.activeSubtitle];
+      if (rawAss) {
+        if (state.lastCueKey !== '') {
+          state.lastCueKey = '';
+          el.subtitleLayer.replaceChildren();
+          clearStageDom();
+        }
+        renderJassubFrame(at, forceRepaint);
+        return;
+      }
+
       const ass = state.activeSubtitle && assTracks[state.activeSubtitle];
       if (ass && ass.cues) {
         if (!ass.cues.length) {
           if (state.lastCueKey !== '') {
             state.lastCueKey = '';
             el.subtitleLayer.replaceChildren();
-            if (el.subtitleStage) el.subtitleStage.replaceChildren();
+            clearStageDom();
           }
           return;
         }
@@ -314,7 +546,7 @@
         if (state.lastCueKey !== '') {
           state.lastCueKey = '';
           el.subtitleLayer.replaceChildren();
-          if (el.subtitleStage) el.subtitleStage.replaceChildren();
+          clearStageDom();
         }
         return;
       }
@@ -323,7 +555,7 @@
 
     function realign(currentTime) {
       state.lastCueKey = null;
-      renderSubtitleFrame(currentTime);
+      renderSubtitleFrame(currentTime, true);
     }
 
     function onMediaClockEvent() {
@@ -366,14 +598,24 @@
     function applyActiveSubtitle() {
       const elements = $$('track', el.video);
       const textTracks = el.video.textTracks;
-      const usingAss = !!(state.activeSubtitle && assTracks[state.activeSubtitle]);
+      const usingJassub = !!(state.activeSubtitle && !jassubState.failed &&
+        jassubState.rawByTrack[state.activeSubtitle]);
+      const usingAss = usingJassub || !!(state.activeSubtitle && assTracks[state.activeSubtitle]);
       for (let i = 0; i < textTracks.length; i++) {
         const track = textTracks[i];
         const id = elements[i] ? elements[i].dataset.trackId : null;
         track.mode = (!usingAss && id === state.activeSubtitle) ? 'hidden' : 'disabled';
       }
+      syncJassubCanvasVisibility();
+      if (usingJassub) {
+        activateJassubTrack(state.activeSubtitle, jassubState.rawByTrack[state.activeSubtitle]);
+      } else if (jassubState.instance && jassubState.ready && jassubState.activeTrackId) {
+        jassubState.activeTrackId = '';
+        jassubState.lastAt = null;
+        try { jassubState.instance.renderer.freeTrack(); } catch (err) { /* ignore */ }
+      }
       state.lastCueKey = null;
-      renderSubtitleFrame();
+      renderSubtitleFrame(undefined, true);
     }
 
     function addSubtitleTrack(plan, track, attempt) {
@@ -412,7 +654,7 @@
       el.video.appendChild(element);
     }
 
-    async function addAssTrack(plan, track, attempt) {
+    async function addAssJsonTrack(plan, track, attempt) {
       const operation = session.next('subtitle:' + track.id);
       const url = API.subtitle + '?id=' + encodeURIComponent(plan.id) +
         '&track=' + encodeURIComponent(track.id) + '&format=json' +
@@ -443,6 +685,46 @@
         const retry = setTimeout(() => {
           if (!session.current(operation) || state.subtitleSignature !== signature) return;
           if (assTracks[track.id]) return;
+          addAssJsonTrack(plan, track, attempt + 1);
+        }, SUBTITLE_RETRIES[attempt]);
+        operation.cleanups.push(() => clearTimeout(retry));
+      }
+    }
+
+    async function addAssTrack(plan, track, attempt) {
+      if (!canUseJassub() || jassubState.failed) {
+        return addAssJsonTrack(plan, track, attempt);
+      }
+      const operation = session.next('subtitle:' + track.id);
+      const url = API.subtitle + '?id=' + encodeURIComponent(plan.id) +
+        '&track=' + encodeURIComponent(track.id) + '&format=ass' +
+        (attempt ? '&retry=' + attempt : '');
+      try {
+        fetchJassubFonts(plan);
+        const response = await fetch(url, {
+          headers: { Accept: 'text/plain' },
+          signal: operation.signal
+        });
+        if (!session.current(operation)) return;
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const raw = await response.text();
+        if (!session.current(operation)) return;
+        if (raw && (raw.indexOf('[Events]') !== -1 || raw.indexOf('Dialogue:') !== -1)) {
+          jassubState.rawByTrack[track.id] = raw;
+          applyActiveSubtitle();
+          return;
+        }
+        throw new Error('Invalid raw ASS payload');
+      } catch (err) {
+        if (!session.current(operation)) return;
+        const signature = state.subtitleSignature;
+        if (attempt >= SUBTITLE_RETRIES.length) {
+          addAssJsonTrack(plan, track, 0);
+          return;
+        }
+        const retry = setTimeout(() => {
+          if (!session.current(operation) || state.subtitleSignature !== signature) return;
+          if (jassubState.rawByTrack[track.id]) return;
           addAssTrack(plan, track, attempt + 1);
         }, SUBTITLE_RETRIES[attempt]);
         operation.cleanups.push(() => clearTimeout(retry));
@@ -454,7 +736,8 @@
       if (!plan) return;
 
       if (state.subtitleSignature === subtitleSignature(plan) &&
-          ($$('track', el.video).length || Object.keys(assTracks).length)) {
+          ($$('track', el.video).length || Object.keys(assTracks).length ||
+           Object.keys(jassubState.rawByTrack).length)) {
         applyActiveSubtitle();
         return;
       }

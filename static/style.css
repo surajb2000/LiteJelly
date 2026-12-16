@@ -486,6 +486,7 @@ screen put cues in the black bar of a 2.39:1 film. */ bottom:8%;bottom:var(--sub
 
 /* Positioned and non-bottom ASS cues aligned to the rendered video picture box. */
 .subtitle-stage{position:absolute;top:0;left:0;width:100%;height:100%;z-index:15;pointer-events:none;overflow:hidden;}
+.jassub-canvas{position:absolute;top:0;left:0;width:100%;height:100%;display:block;pointer-events:none;}
 .subtitle-cue-pos{position:absolute;transform:translate(-50%,-50%);max-width:86%;}
 .subtitle-region{position:absolute;display:flex;flex-direction:column;padding:4% 6%;max-width:88%;}
 .subtitle-region > * + *{margin-top:2px;}

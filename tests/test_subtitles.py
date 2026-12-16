@@ -289,6 +289,104 @@ class AssAndSyncTests(unittest.TestCase):
         self.assertIn("litejelly_timing_by_id", app)
         self.assertNotIn("localStorage.getItem('litejelly_subtitle_offset')", app)
 
+    def test_shift_ass_preserves_tags_and_shifts_dialogue_times(self):
+        shifted = subtitles.shift_ass(self.SAMPLE_ASS, -2.0)
+        self.assertIn("PlayResX: 1920", shifted)
+        self.assertIn("Style: Default,Arial", shifted)
+        self.assertIn("Dialogue: 0,0:00:03.00,0:00:06.50,Default,,0,0,0,,{\\an8\\i1\\c&H00FF00&}Top Sign\\NLine 2", shifted)
+        self.assertIn("Dialogue: 1,0:00:03.00,0:00:06.50,Default,,0,0,0,,{\\pos(960,270)}Centered", shifted)
+
+    def test_get_ass_and_sidecar_font_listing_and_http_routes(self):
+        import http.client
+        import json
+        import shutil
+        import subprocess
+        import threading
+        from litejelly.config import load_config
+        from litejelly.web import Application, create_server
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            media = root / "media" / "Anime Show"
+            media.mkdir(parents=True)
+            video = media / "Anime.Show.S01E01.mkv"
+            if shutil.which("ffmpeg"):
+                font_file = root / "CustomFont.ttf"
+                font_file.write_bytes(b"\x00\x01\x00\x00" + b"T" * 64)
+                subprocess.run([
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=black:s=16x16:d=0.1",
+                    "-attach", str(font_file), "-metadata:s:t", "mimetype=application/x-truetype-font",
+                    str(video),
+                ], check=True)
+            else:
+                video.write_bytes(b"\x00" * 2048)
+
+            (media / "Anime.Show.S01E01.ass").write_text(self.SAMPLE_ASS, encoding="utf-8")
+            sidecar_fonts = media / "fonts"
+            sidecar_fonts.mkdir()
+            (sidecar_fonts / "Sidecar.otf").write_bytes(b"OTTO" + b"S" * 32)
+
+            (root / "static").symlink_to(STATIC)
+            (root / "config.json").write_text(json.dumps({
+                "port": 0, "host": "127.0.0.1", "media_dirs": [str(root / "media")],
+            }), encoding="utf-8")
+            config, _ = load_config(root)
+            config.cache_dir.mkdir(parents=True, exist_ok=True)
+            app = Application(config)
+            app.library.scan(force=True)
+            httpd = create_server(app)
+            port = httpd.server_address[1]
+            thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            try:
+                vid = app.library.videos[0].id
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+
+                conn.request("GET", f"/api/subtitle?id={vid}&track=ext:0&format=ass")
+                r_ass = conn.getresponse()
+                ass_body = r_ass.read().decode("utf-8")
+                self.assertEqual(r_ass.status, 200)
+                self.assertIn("[Events]", ass_body)
+                self.assertIn("PlayResX: 1920", ass_body)
+
+                conn.request("GET", f"/api/subtitle/fonts?id={vid}")
+                r_fonts = conn.getresponse()
+                fonts_payload = json.loads(r_fonts.read())
+                self.assertEqual(r_fonts.status, 200)
+                font_names = {item["name"] for item in fonts_payload["fonts"]}
+                self.assertIn("Sidecar.otf", font_names)
+                if shutil.which("ffmpeg"):
+                    self.assertIn("CustomFont.ttf", font_names)
+
+                sidecar_url = next(i["url"] for i in fonts_payload["fonts"] if i["name"] == "Sidecar.otf")
+                conn.request("GET", sidecar_url)
+                r_font = conn.getresponse()
+                font_bytes = r_font.read()
+                self.assertEqual(r_font.status, 200)
+                self.assertEqual(font_bytes, b"OTTO" + b"S" * 32)
+
+                # Traversal attempt must fail cleanly.
+                conn.request("GET", f"/media/subfont?id={vid}&f=../Sidecar.otf")
+                r_bad = conn.getresponse()
+                r_bad.read()
+                self.assertEqual(r_bad.status, 404)
+
+                # CSP header includes wasm-unsafe-eval and worker-src self blob:, and WASM has correct MIME.
+                conn.request("GET", "/static/vendor/jassub/jassub-worker-modern.wasm")
+                r_wasm = conn.getresponse()
+                r_wasm.read()
+                csp = r_wasm.getheader("Content-Security-Policy") or ""
+                self.assertEqual(r_wasm.status, 200)
+                self.assertEqual(r_wasm.getheader("Content-Type"), "application/wasm")
+                self.assertIn("'wasm-unsafe-eval'", csp)
+                self.assertIn("worker-src 'self' blob:", csp)
+                conn.close()
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                app.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,6 +26,7 @@ log = logging.getLogger("litejelly.subtitles")
 SUBTITLE_EXTENSIONS = {".srt", ".vtt", ".ass", ".ssa", ".sub", ".sbv", ".smi"}
 # Formats converted solely by ffmpeg when served as WebVTT.
 FFMPEG_ONLY_EXTENSIONS = {".sub", ".sbv", ".smi"}
+FONT_EXTENSIONS = {".ttf", ".otf", ".ttc", ".woff", ".woff2"}
 SUBTITLE_DIR_NAMES = {"subs", "subtitles", "sub"}
 # Converted tracks kept on disk before the oldest are dropped.
 CACHE_LIMIT = 2000
@@ -444,6 +445,62 @@ def _ass_seconds(token: str) -> float | None:
     )
 
 
+def _format_ass_time(seconds: float) -> str:
+    seconds = max(0.0, seconds)
+    total_cs = int(round(seconds * 100.0))
+    hours, rem_cs = divmod(total_cs, 360000)
+    minutes, rem_cs = divmod(rem_cs, 6000)
+    secs, cs = divmod(rem_cs, 100)
+    return f"{hours}:{minutes:02d}:{secs:02d}.{cs:02d}"
+
+
+def shift_ass(text: str, delta: float) -> str:
+    """Shift ASS/SSA Dialogue timestamps by ``delta`` seconds while preserving styles and tags."""
+    if abs(delta) < 1e-4:
+        return text
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    in_events = False
+    start_idx: int | None = None
+    end_idx: int | None = None
+    out: list[str] = []
+
+    for raw_line in text.split("\n"):
+        stripped = raw_line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_events = stripped[1:-1].strip().lower() == "events"
+            out.append(raw_line)
+            continue
+        if in_events and stripped.lower().startswith("format:"):
+            fields = [f.strip().lower() for f in stripped.split(":", 1)[1].split(",")]
+            start_idx = fields.index("start") if "start" in fields else None
+            end_idx = fields.index("end") if "end" in fields else None
+            out.append(raw_line)
+            continue
+        if (
+            in_events
+            and start_idx is not None
+            and end_idx is not None
+            and stripped.lower().startswith("dialogue:")
+        ):
+            prefix, _, body = raw_line.partition(":")
+            leading_ws = body[: len(body) - len(body.lstrip())]
+            parts = body.lstrip().split(",", max(start_idx, end_idx) + 1)
+            if len(parts) > max(start_idx, end_idx):
+                start = _ass_seconds(parts[start_idx])
+                end = _ass_seconds(parts[end_idx])
+                if start is not None and end is not None:
+                    new_start = start + delta
+                    new_end = end + delta
+                    if new_end <= 0 or new_end <= new_start:
+                        continue
+                    parts[start_idx] = _format_ass_time(max(0.0, new_start))
+                    parts[end_idx] = _format_ass_time(new_end)
+                    out.append(f"{prefix}:{leading_ws}{','.join(parts)}")
+                    continue
+        out.append(raw_line)
+    return "\n".join(out)
+
+
 def _ass_color_to_css(raw: str) -> str:
     """Convert ASS &HAABBGGRR / &HBBGGRR hex to #RRGGBB."""
     cleaned = re.sub(r"[^0-9a-fA-F]", "", raw or "")
@@ -728,6 +785,159 @@ class SubtitleService:
                 log.debug("Could not cache subtitle JSON: %s", exc)
         return payload
 
+    def get_ass(self, video_path: Path, track_id: str,
+                video_start_time: float = 0.0) -> str | None:
+        """Return raw ASS/SSA subtitle text (timestamp-shifted if needed), or None."""
+        cache_path = self._cache_path(video_path, track_id, ext=".ass",
+                                      video_start_time=video_start_time)
+        if cache_path and cache_path.is_file():
+            try:
+                return cache_path.read_text(encoding="utf-8")
+            except OSError:
+                pass
+
+        raw_ass = self._load_raw_ass(video_path, track_id)
+        if raw_ass is None:
+            return None
+        shift = -video_start_time if (track_id.startswith("emb:") and abs(video_start_time) > 0.005) else 0.0
+        text = shift_ass(raw_ass, shift) if abs(shift) > 1e-4 else raw_ass
+        if cache_path:
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text(text, encoding="utf-8", newline="")
+                self._prune_cache()
+            except OSError as exc:
+                log.debug("Could not cache ASS subtitle: %s", exc)
+        return text
+
+    def list_fonts(self, video_path: Path) -> dict[str, Path]:
+        """Collect sidecar and embedded container fonts for full ASS rendering."""
+        fonts: dict[str, Path] = {}
+        parent = video_path.parent
+        for folder_name in ("fonts", "Fonts"):
+            font_dir = parent / folder_name
+            if not is_within(parent, font_dir) or not font_dir.is_dir():
+                continue
+            try:
+                entries = sorted(font_dir.iterdir())
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.suffix.lower() not in FONT_EXTENSIONS:
+                    continue
+                if is_within(parent, entry) and entry.is_file():
+                    fonts[entry.name] = entry
+
+        for name, path in self._extract_embedded_fonts(video_path).items():
+            fonts.setdefault(name, path)
+        return fonts
+
+    def _font_cache_dir(self, video_path: Path) -> Path | None:
+        try:
+            stat = video_path.stat()
+        except OSError:
+            return None
+        key = f"v1|{video_path}|{stat.st_mtime_ns}|{stat.st_size}"
+        digest = hashlib.sha1(key.encode("utf-8")).hexdigest()
+        return self.cache_dir / "fonts" / digest
+
+    def _extract_embedded_fonts(self, video_path: Path) -> dict[str, Path]:
+        out_dir = self._font_cache_dir(video_path)
+        if out_dir is None:
+            return {}
+        done_marker = out_dir / ".done"
+        if done_marker.is_file():
+            return self._read_cached_fonts(out_dir)
+
+        if not self.tools or not self.tools.can_probe or not self.tools.available:
+            return {}
+
+        probe_cmd = [
+            self.tools.ffprobe, "-v", "quiet", "-print_format", "json",
+            "-show_streams", "-select_streams", "t", str(video_path),
+        ]
+        try:
+            probe_res = run_quiet(
+                probe_cmd, timeout=30, cancel_event=getattr(self.tools, "_stop", None)
+            )
+        except (subprocess.SubprocessError, OSError):
+            return {}
+        if probe_res.returncode != 0 or not probe_res.stdout:
+            return {}
+        try:
+            streams = json.loads(probe_res.stdout.decode("utf-8", "replace")).get("streams") or []
+        except ValueError:
+            return {}
+
+        jobs: list[tuple[int, str]] = []
+        used_names: set[str] = set()
+        for t_idx, stream in enumerate(streams):
+            tags = stream.get("tags") or {}
+            raw_name = str(tags.get("filename") or "").strip()
+            mimetype = str(tags.get("mimetype") or "").lower()
+            safe_name = Path(raw_name.replace("\\", "/")).name if raw_name else ""
+            if not safe_name or safe_name in (".", ".."):
+                if "font" in mimetype or "truetype" in mimetype or "opentype" in mimetype:
+                    ext = ".otf" if "opentype" in mimetype else ".ttf"
+                    safe_name = f"font_{t_idx}{ext}"
+                else:
+                    continue
+            ext = Path(safe_name).suffix.lower()
+            is_font = ext in FONT_EXTENSIONS or any(
+                tok in mimetype for tok in ("font", "truetype", "opentype")
+            )
+            if not is_font:
+                continue
+            if ext not in FONT_EXTENSIONS:
+                safe_name = f"{safe_name}.ttf"
+            while safe_name in used_names:
+                stem = Path(safe_name).stem
+                safe_name = f"{stem}_{t_idx}{Path(safe_name).suffix}"
+            used_names.add(safe_name)
+            jobs.append((t_idx, safe_name))
+            if len(jobs) >= 80:
+                break
+
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return {}
+
+        if jobs:
+            dump_cmd = [self.tools.ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-nostdin"]
+            for t_idx, safe_name in jobs:
+                dump_cmd.extend([f"-dump_attachment:t:{t_idx}", str(out_dir / safe_name)])
+            dump_cmd.extend(["-i", str(video_path)])
+            try:
+                run_quiet(dump_cmd, timeout=60, cancel_event=getattr(self.tools, "_stop", None))
+            except (subprocess.SubprocessError, OSError):
+                pass
+
+        try:
+            done_marker.write_text("ok", encoding="utf-8")
+        except OSError:
+            pass
+        return self._read_cached_fonts(out_dir)
+
+    @staticmethod
+    def _read_cached_fonts(out_dir: Path) -> dict[str, Path]:
+        result: dict[str, Path] = {}
+        try:
+            entries = sorted(out_dir.iterdir())
+        except OSError:
+            return result
+        for entry in entries:
+            if entry.name.startswith(".") or not entry.is_file():
+                continue
+            if entry.suffix.lower() not in FONT_EXTENSIONS:
+                continue
+            try:
+                if entry.stat().st_size > 0:
+                    result[entry.name] = entry
+            except OSError:
+                continue
+        return result
+
     def _load_raw_ass(self, video_path: Path, track_id: str) -> str | None:
         kind, _, raw_index = track_id.partition(":")
         if not raw_index.isdigit():
@@ -789,7 +999,7 @@ class SubtitleService:
         """
         try:
             files = [p for p in self.cache_dir.iterdir()
-                     if p.suffix.lower() in (".vtt", ".json")]
+                     if p.suffix.lower() in (".vtt", ".json", ".ass")]
         except OSError:
             return
         if len(files) <= CACHE_LIMIT:

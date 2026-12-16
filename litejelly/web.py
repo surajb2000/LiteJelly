@@ -59,6 +59,10 @@ log = logging.getLogger("litejelly.web")
 # application/octet-stream and some browsers refuse to use them.
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("font/woff", ".woff")
+mimetypes.add_type("font/ttf", ".ttf")
+mimetypes.add_type("font/otf", ".otf")
+mimetypes.add_type("font/collection", ".ttc")
+mimetypes.add_type("application/wasm", ".wasm")
 
 MAX_BODY_BYTES = 64 * 1024
 # Only the subtitle upload may be larger, and only because base64 inflates a
@@ -168,7 +172,8 @@ SECURITY_HEADERS = {
         "default-src 'self'; "
         "img-src 'self' data: blob:; "
         "media-src 'self' blob:; "
-        "script-src 'self'; "
+        "script-src 'self' 'wasm-unsafe-eval'; "
+        "worker-src 'self' blob:; "
         "style-src 'self' 'unsafe-inline'; "
         "font-src 'self'; "
         "connect-src 'self'; "
@@ -372,6 +377,8 @@ class Application:
             ("GET", "/api/details"): Routes.details,
             ("GET", "/api/subtitle"): Routes.subtitle,
             ("GET", "/api/subtitles"): Routes.subtitle_list,
+            ("GET", "/api/subtitle/fonts"): Routes.subtitle_fonts,
+            ("GET", "/media/subfont"): Routes.subtitle_font,
             ("POST", "/api/subtitles/upload"): Routes.subtitle_upload,
             ("GET", "/api/subtitles/search"): Routes.subtitle_search,
             ("POST", "/api/subtitles/fetch"): Routes.subtitle_fetch,
@@ -1442,6 +1449,19 @@ class Routes:
             )
             return
 
+        if fmt == "ass":
+            raw_ass = h.app.subtitles.get_ass(
+                path, track_id, video_start_time=video_start_time)
+            if raw_ass is None:
+                h.send_api_error(HTTPStatus.NOT_FOUND, "ASS subtitle unavailable")
+                return
+            h.send_bytes(
+                raw_ass.encode("utf-8"),
+                content_type="text/plain; charset=utf-8",
+                cache_control="no-cache",
+            )
+            return
+
         vtt = h.app.subtitles.get_vtt(
             path, track_id, offset, video_start_time=video_start_time)
         if vtt is None:
@@ -1465,6 +1485,47 @@ class Routes:
             return
         tracks = discover_subtitles(path, h.app.tools.probe(path))
         h.send_json({"id": video.id, "subtitles": [t.to_dict() for t in tracks]})
+
+    @staticmethod
+    def subtitle_fonts(h, query):
+        """List extracted container and sidecar fonts for client ASS rendering."""
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        video, path = h.app.resolve_video(query, viewer=viewer)
+        if video is None or path is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
+            return
+        fonts = h.app.subtitles.list_fonts(path)
+        items = [
+            {
+                "name": name,
+                "url": "/media/subfont?" + urllib.parse.urlencode({"id": video.id, "f": name}),
+            }
+            for name in sorted(fonts)
+        ]
+        h.send_json({"id": video.id, "fonts": items})
+
+    @staticmethod
+    def subtitle_font(h, query):
+        """Serve an extracted container or sidecar font from the validated map."""
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        video, path = h.app.resolve_video(query, viewer=viewer)
+        if video is None or path is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
+            return
+        name = (query.get("f", [""])[0] or "").strip()
+        if not name:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Font not found")
+            return
+        fonts = h.app.subtitles.list_fonts(path)
+        target = fonts.get(name)
+        if target is None or not target.is_file():
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Font not found")
+            return
+        h.serve_static_file(target, cache_control="public, max-age=604800")
 
     @staticmethod
     def subtitle_upload(h, query):
