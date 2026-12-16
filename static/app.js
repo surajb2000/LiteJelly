@@ -2658,12 +2658,14 @@
    el.pausedIdleOverlay.classList.remove('hidden');
    el.pausedIdleOverlay.setAttribute('aria-hidden', 'false');
   }
+   if (el.player) el.player.classList.add('paused-idle');
    el.osd.classList.add('hidden');
    el.subtitleLayer.classList.remove('raised');
   }
 
  function hidePausedIdleOverlay() {
    clearPausedIdleTimer();
+   if (el.player) el.player.classList.remove('paused-idle');
    if (el.pausedIdleOverlay) {
    el.pausedIdleOverlay.classList.add('hidden');
    el.pausedIdleOverlay.setAttribute('aria-hidden', 'true');

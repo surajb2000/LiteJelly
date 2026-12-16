@@ -435,11 +435,11 @@ input[readonly] { color: var(--muted); }
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  background: rgba(16, 20, 28, 0.98);
+  background: rgba(15, 20, 24, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 14px;
   padding: 14px 20px;
   margin-bottom: 24px;
   box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.5);
@@ -519,12 +519,12 @@ input[readonly] { color: var(--muted); }
 }
 
 .bar {
-  background: rgba(15, 23, 42, 0.98);
+  background: rgba(15, 20, 24, 0.92);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
 
-.bar-inner, .wrap { max-width: 1080px; }
+.bar-inner, .wrap { max-width: 1180px; }
 .panel { padding-bottom: 24px; }
 
 h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
@@ -598,3 +598,82 @@ h2 { font-size: 16px; font-weight: 600; letter-spacing: 0; margin-bottom: 16px; 
 .pill.needs-key { background: rgba(251, 191, 36, 0.16); color: #fbbf24; }
 .pill.unchecked { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
 .pill.rejected { background: rgba(248, 113, 113, 0.16); color: var(--danger); }
+
+/* Two-column Obsidian settings workspace */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.settings-sidebar {
+  position: sticky;
+  top: 84px;
+}
+.settings-content { min-width: 0; }
+.sidebar-node-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  margin-bottom: 14px;
+}
+.sidebar-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.5);
+  flex: 0 0 auto;
+}
+.sidebar-node-title { font-size: 13px; font-weight: 700; color: var(--text); }
+.sidebar-node-sub { font-size: 11px; color: var(--muted); }
+.settings-sidebar .tabs {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  border-bottom: 0;
+  margin-bottom: 0;
+  gap: 4px;
+}
+.settings-sidebar .tab {
+  width: 100%;
+  text-align: left;
+  padding: 10px 14px;
+  margin-bottom: 0;
+  border-radius: 10px;
+  border-bottom: 0;
+  border-left: 3px solid transparent;
+  font-weight: 600;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.settings-sidebar .tab:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.settings-sidebar .tab.active {
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--accent);
+  border-left-color: var(--accent);
+}
+@media (max-width: 859px) {
+  .settings-layout { grid-template-columns: 1fr; gap: 16px; }
+  .settings-sidebar { position: static; }
+  .sidebar-node-card { display: none; }
+  .settings-sidebar .tabs {
+    flex-direction: row;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 6px;
+  }
+  .settings-sidebar .tab {
+    width: auto;
+    white-space: nowrap;
+    border-left: 0;
+    border-radius: 999px;
+  }
+  .settings-sidebar .tab.active {
+    border-left-color: transparent;
+  }
+}

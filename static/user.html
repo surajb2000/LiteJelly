@@ -40,12 +40,24 @@
 </div>
 
 <main id="main" class="wrap" hidden>
-  <nav class="subnav" aria-label="User settings sections">
-    <a class="subnav-link" href="#account">Account</a>
-    <a class="subnav-link" href="#appearance">Appearance</a>
-    <a class="subnav-link" href="#trackers">Trackers</a>
-    <a class="subnav-link" href="#devices" id="nav-devices">Link a TV</a>
-  </nav>
+  <div class="settings-layout">
+    <aside class="settings-sidebar">
+      <div class="sidebar-node-card">
+        <span class="sidebar-dot" aria-hidden="true"></span>
+        <div>
+          <div class="sidebar-node-title">User preferences</div>
+          <div class="sidebar-node-sub">Per-profile customization</div>
+        </div>
+      </div>
+      <nav class="subnav" aria-label="User settings sections">
+        <a class="subnav-link" href="#account">Account</a>
+        <a class="subnav-link" href="#appearance">Appearance</a>
+        <a class="subnav-link" href="#trackers">Trackers</a>
+        <a class="subnav-link" href="#devices" id="nav-devices">Link a TV</a>
+      </nav>
+    </aside>
+
+    <div class="settings-content">
 
   <section class="card" id="account">
     <h2>Account</h2>
@@ -169,6 +181,8 @@
     </form>
     <p id="qc-approve-status" class="save-status qc-status" role="status" aria-live="polite"></p>
   </section>
+    </div>
+  </div>
 </main>
 
 <script src="/static/user.js"></script>

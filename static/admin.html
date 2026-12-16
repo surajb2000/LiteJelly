@@ -190,17 +190,28 @@
   </p>
   <p id="banner" class="banner" hidden></p>
 
-  <nav class="tabs" id="tabs" role="tablist">
-    <button type="button" class="tab" role="tab" data-panel="panel-general" aria-selected="true">General</button>
-    <button type="button" class="tab" role="tab" data-panel="panel-users" aria-selected="false">Users</button>
-    <button type="button" class="tab" role="tab" data-panel="panel-library" aria-selected="false">Library</button>
-    <button type="button" class="tab" role="tab" data-panel="panel-integrations" aria-selected="false">Integrations</button>
-    <button type="button" class="tab" role="tab" data-panel="panel-playback" aria-selected="false">Playback</button>
-    <button type="button" class="tab" role="tab" data-panel="panel-logs" aria-selected="false">Logs</button>
-    <button type="button" class="tab" role="tab" data-panel="panel-advanced" aria-selected="false">Advanced</button>
-  </nav>
+  <div class="settings-layout">
+    <aside class="settings-sidebar">
+      <div class="sidebar-node-card">
+        <span class="sidebar-dot" aria-hidden="true"></span>
+        <div>
+          <div class="sidebar-node-title">Admin console</div>
+          <div class="sidebar-node-sub">Server &amp; media hub</div>
+        </div>
+      </div>
+      <nav class="tabs" id="tabs" role="tablist">
+        <button type="button" class="tab" role="tab" data-panel="panel-general" aria-selected="true">General</button>
+        <button type="button" class="tab" role="tab" data-panel="panel-users" aria-selected="false">Users</button>
+        <button type="button" class="tab" role="tab" data-panel="panel-library" aria-selected="false">Library</button>
+        <button type="button" class="tab" role="tab" data-panel="panel-integrations" aria-selected="false">Integrations</button>
+        <button type="button" class="tab" role="tab" data-panel="panel-playback" aria-selected="false">Playback</button>
+        <button type="button" class="tab" role="tab" data-panel="panel-logs" aria-selected="false">Logs</button>
+        <button type="button" class="tab" role="tab" data-panel="panel-advanced" aria-selected="false">Advanced</button>
+      </nav>
+    </aside>
 
-  <form id="form">
+    <div class="settings-content">
+      <form id="form">
 
     <!-- General -->
     <div class="panel" id="panel-general" role="tabpanel">
@@ -930,7 +941,9 @@
       <span id="save-status" class="save-status" role="status"></span>
       <span id="save-hint" class="save-hint">Saves form fields above</span>
     </div>
-  </form>
+      </form>
+    </div>
+  </div>
 </main>
 
 <div id="denied" class="wrap" hidden>

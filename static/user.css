@@ -67,26 +67,49 @@
 
 .subnav {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 18px;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
 }
 .subnav-link {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  padding: 7px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--panel);
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
   color: var(--muted);
   text-decoration: none;
-  font-size: 0.86rem;
+  font-size: 0.9rem;
   font-weight: 600;
   transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
 }
-.subnav-link:hover {
+.subnav-link:hover,
+.subnav-link:focus {
   color: var(--text);
-  border-color: var(--accent);
+  background: rgba(255, 255, 255, 0.04);
+  border-left-color: var(--accent);
+}
+[data-theme="daylight"] .subnav-link:hover,
+[data-theme="daylight"] .subnav-link:focus {
+  background: rgba(15, 23, 42, 0.05);
+}
+@media (max-width: 859px) {
+  .subnav {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 8px;
+    padding-bottom: 6px;
+  }
+  .subnav-link {
+    white-space: nowrap;
+    border-left: 0;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 7px 14px;
+    background: var(--panel);
+  }
 }
 
 .user-subform h3,

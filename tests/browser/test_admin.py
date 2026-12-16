@@ -80,8 +80,13 @@ class AdminKeyTests(unittest.TestCase):
             self.errors.append("Unexpected external request: " + parsed.netloc)
             route.abort()
             return
-        if parsed.path == "/admin" or parsed.path.startswith("/static/"):
-            relative = "admin.html" if parsed.path == "/admin" else parsed.path[len("/static/"):]
+        if parsed.path in ("/admin", "/user") or parsed.path.startswith("/static/"):
+            if parsed.path == "/admin":
+                relative = "admin.html"
+            elif parsed.path == "/user":
+                relative = "user.html"
+            else:
+                relative = parsed.path[len("/static/"):]
             target = (ROOT / "static" / relative).resolve()
             if ROOT / "static" not in target.parents or not target.is_file():
                 route.fulfill(status=404, body="Missing test asset")
@@ -129,6 +134,15 @@ class AdminKeyTests(unittest.TestCase):
             return
         elif parsed.path == "/api/profiles":
             data = {"profiles": self.profiles, "default": self.profiles[0]["id"]}
+        elif parsed.path == "/api/auth/session":
+            data = {"authenticated": True, "auth_required": True, "has_users": True,
+                    "has_admin": True,
+                    "user": {"id": 1, "username": "alice", "display_name": "Alice",
+                             "role": "member", "profile_id": 1},
+                    "preferences": {"theme": {"surface": "obsidian", "seed": "sky"}},
+                    "accounts": []}
+        elif parsed.path in ("/api/trackers", "/api/trackers/accounts"):
+            data = {"accounts": [], "scrobble_percent": 80}
         elif parsed.path == "/api/admin/setup":
             body = json.loads(route.request.post_data or "{}")
             self.setup_posts = getattr(self, "setup_posts", [])
@@ -338,6 +352,29 @@ class AdminKeyTests(unittest.TestCase):
         self.page.locator("#setup-viewer-password").fill("ViewerPass1!")
         self.page.locator("#setup-open-admin").click()
         expect(self.page.locator("#main")).to_be_visible()
+
+    def test_admin_and_user_two_column_obsidian_layout(self):
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.goto(ORIGIN + "/admin")
+        expect(self.page.locator("#tabs")).to_be_visible()
+        admin_boxes = self.page.evaluate("""() => {
+            const s = document.querySelector('.settings-sidebar').getBoundingClientRect();
+            const c = document.querySelector('.settings-content').getBoundingClientRect();
+            return { sx: s.x, cx: c.x, sy: s.y, cy: c.y };
+        }""")
+        self.assertLess(admin_boxes["sx"], admin_boxes["cx"])
+        self.assertAlmostEqual(admin_boxes["sy"], admin_boxes["cy"], delta=20)
+        expect(self.page.locator("#save-bar")).to_be_visible()
+
+        self.page.goto(ORIGIN + "/user")
+        expect(self.page.locator("#main")).to_be_visible()
+        user_boxes = self.page.evaluate("""() => {
+            const s = document.querySelector('.settings-sidebar').getBoundingClientRect();
+            const c = document.querySelector('.settings-content').getBoundingClientRect();
+            return { sx: s.x, cx: c.x };
+        }""")
+        self.assertLess(user_boxes["sx"], user_boxes["cx"])
+        expect(self.page.locator(".subnav-link")).to_have_count(4)
 
 
 if __name__ == "__main__":
