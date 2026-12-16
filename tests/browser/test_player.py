@@ -889,6 +889,39 @@ class PlayerTests(unittest.TestCase):
         expect(self.page.locator("#subtitle-menu .popup-count")).to_have_text("2 tracks")
         self.page.screenshot(path=str(artifacts / "player_subtitles_phase5.png"))
 
+    def test_rapid_seek_clicks_and_keys_accumulate_burst_toast(self):
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.clock.install()
+        self.page.goto(ORIGIN)
+        self.page.clock.run_for(300)
+        self.page.locator("#rails .card[data-id='fixture']").first.click()
+        self.page.locator("#series-play").click()
+        expect(self.page.locator("#player")).to_be_visible()
+        self.page.clock.run_for(200)
+
+        # Rapid taps on Rewind accumulate -10s -> -20s -> -30s.
+        rewind = self.page.locator("#btn-rewind")
+        rewind.click()
+        expect(self.page.locator("#toast")).to_have_text("-10s")
+        self.page.clock.run_for(250)
+        rewind.click()
+        expect(self.page.locator("#toast")).to_have_text("-20s")
+        self.page.clock.run_for(250)
+        rewind.click()
+        expect(self.page.locator("#toast")).to_have_text("-30s")
+
+        # Waiting past the burst window resets the accumulator back to ±10s.
+        self.page.clock.run_for(1300)
+        self.page.keyboard.press("ArrowRight")
+        expect(self.page.locator("#toast")).to_have_text("+10s")
+        self.page.clock.run_for(200)
+        self.page.keyboard.press("ArrowRight")
+        expect(self.page.locator("#toast")).to_have_text("+20s")
+        # Tapping opposite direction within burst window reflects net change (+10s).
+        self.page.clock.run_for(200)
+        self.page.keyboard.press("ArrowLeft")
+        expect(self.page.locator("#toast")).to_have_text("+10s")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -148,6 +148,7 @@
  const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
  const PROGRESS_SAVE_INTERVAL = 10000;
  const SEEK_COMMIT_DELAY = 300;
+ const SEEK_BURST_WINDOW = 1200;
  const OSD_TIMEOUT = 3500;
  const PAUSED_IDLE_TIMEOUT = 15000;
 
@@ -196,6 +197,8 @@
    restartToken: 0,
    scrubbing: false,
    seekTimer: null,
+   seekBurstDelta: 0,
+   seekBurstTimer: null,
    pendingSeek: null,
    pendingForward: false,
    transport: 'direct',      // 'direct' | 'hls' | 'mse' | 'classic' for the current playback
@@ -1594,6 +1597,7 @@
 
    if (state.playback) saveProgress(true);
    playerSession.begin(videoId);
+   resetSeekBurst();
    loadVideoTiming(videoId);
    state.burnSubtitle = '';
    state.autoplayBlocked = false;
@@ -2028,10 +2032,24 @@
    }, SEEK_COMMIT_DELAY);
   }
 
+ function resetSeekBurst() {
+   clearTimeout(state.seekBurstTimer);
+   state.seekBurstTimer = null;
+   state.seekBurstDelta = 0;
+  }
+
  function seekBy(delta) {
    const base = state.pendingSeek !== null ? state.pendingSeek : displayTime();
    seekTo(base + delta);
-   showToast((delta > 0 ? '+' : '') + delta + 's', 900);
+   state.seekBurstDelta = (state.seekBurstDelta || 0) + delta;
+   clearTimeout(state.seekBurstTimer);
+   state.seekBurstTimer = setTimeout(() => {
+   state.seekBurstDelta = 0;
+   state.seekBurstTimer = null;
+  }, SEEK_BURST_WINDOW);
+   const total = state.seekBurstDelta;
+   showToast((total > 0 ? '+' : '') + total + 's', SEEK_BURST_WINDOW);
+   if (state.view === 'PLAYER' && !el.osd.classList.contains('hidden')) showOSD();
   }
 
  function togglePlayPause() {
@@ -2070,6 +2088,7 @@
    saveProgress(true);
    playerSession.end();
    clearTimeout(state.seekTimer);
+   resetSeekBurst();
    state.pendingSeek = null;
 
    const video = el.video;
@@ -4132,6 +4151,7 @@
 
    el.seekRange.addEventListener('pointerdown', () => {
    state.scrubbing = true;
+   resetSeekBurst();
    showOSD(true);
    });
    el.seekRange.addEventListener('input', () => {
