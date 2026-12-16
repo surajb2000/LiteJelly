@@ -201,6 +201,40 @@ class HlsUnitTests(unittest.TestCase):
             self.assertGreaterEqual(cleared["removed_sessions"], 1)
             mgr.close()
 
+    def test_hls_ensure_session_spawns_real_subprocess_with_stderr_pipe(self):
+        with tempfile.TemporaryDirectory() as td:
+            tools = FFmpegTools(ROOT)
+            mgr = HlsManager(Path(td), tools, max_cache_bytes=64 * 1024 * 1024)
+            ok_script = (
+                "import sys, pathlib; "
+                "d = pathlib.Path(sys.argv[1]); "
+                "(d / 'init.mp4').write_bytes(b'ftyp'); "
+                "(d / 'seg_00000.m4s').write_bytes(b'seg'); "
+                "(d / 'stream.m3u8').write_text('#EXTM3U\\n#EXTINF:2.0,\\nseg_00000.m4s\\n#EXT-X-ENDLIST\\n')"
+            )
+            sess = mgr.ensure_session(
+                "vid-real", "key-real", 0.0,
+                lambda d: [sys.executable, "-c", ok_script, str(d)],
+            )
+            _, playlist = mgr.wait_playlist(sess.run_id, timeout=3.0)
+            self.assertIsNotNone(playlist)
+            deadline = time.time() + 3.0
+            while not sess.done and time.time() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(sess.done)
+            self.assertFalse(sess.failed)
+
+            fail_script = "import sys; sys.stderr.write('hls-boom\\n'); sys.exit(2)"
+            bad = mgr.ensure_session(
+                "vid-fail", "key-fail", 0.0,
+                lambda d: [sys.executable, "-c", fail_script],
+            )
+            _, bad_playlist = mgr.wait_playlist(bad.run_id, timeout=3.0)
+            self.assertIsNone(bad_playlist)
+            self.assertTrue(bad.failed)
+            self.assertIn("hls-boom", bad.error)
+            mgr.close()
+
 
 class HlsHttpTests(unittest.TestCase):
     """HTTP contract, permissions, and Admin cache settings tests."""

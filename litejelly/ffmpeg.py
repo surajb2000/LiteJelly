@@ -137,14 +137,16 @@ def _last_error(stderr: bytes) -> str:
     return lines[-1][:200] if lines else "Failed for no stated reason"
 
 
-def popen_quiet(cmd: list[str], stdout=subprocess.PIPE) -> subprocess.Popen:
+def popen_quiet(
+    cmd: list[str], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+) -> subprocess.Popen:
     # stdin must not be inherited: ffmpeg puts the controlling terminal into
     # no-echo mode to read its interactive keys, and killing the server before
     # ffmpeg restores it leaves the shell with invisible input.
     return subprocess.Popen(
         cmd,
         stdout=stdout,
-        stderr=subprocess.DEVNULL,
+        stderr=stderr,
         stdin=subprocess.DEVNULL,
         creationflags=_CREATION_FLAGS,
     )

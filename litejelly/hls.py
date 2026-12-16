@@ -533,6 +533,11 @@ class HlsManager:
                         pass
                 self._maybe_parse_pts(sess)
         finally:
+            if proc.stderr is not None:
+                try:
+                    proc.stderr.close()
+                except OSError:
+                    pass
             self._forget_stream(proc)
             self.tools.transcode_sem.release()
             self._enforce_quota()
