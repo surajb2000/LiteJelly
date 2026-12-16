@@ -12,8 +12,10 @@
 @font-face{font-family:"Inter";font-style:normal;font-weight:600;font-display:swap;src:url("/static/fonts/Inter-SemiBold.woff2") format("woff2");}
 @font-face{font-family:"Inter";font-style:normal;font-weight:700;font-display:swap;src:url("/static/fonts/Inter-Bold.woff2") format("woff2");}
 @font-face{font-family:"Inter";font-style:normal;font-weight:800;font-display:swap;src:url("/static/fonts/Inter-ExtraBold.woff2") format("woff2");}
+@font-face{font-family:"Plus Jakarta Sans";font-style:normal;font-weight:600;font-display:swap;src:url("/static/fonts/PlusJakartaSans-SemiBold.woff2") format("woff2");}
+@font-face{font-family:"Plus Jakarta Sans";font-style:normal;font-weight:700;font-display:swap;src:url("/static/fonts/PlusJakartaSans-Bold.woff2") format("woff2");}
 :root{--bg:#0f1418;--surface-lowest:#0a0f12;--surface-low:#171c20;--card-bg:#1b2024;--card-border:rgba(62,72,79,0.6);--card-hover:#252b2e;--surface-highest:#303539;--accent:#38bdf8;--accent-ink:#00354a;--accent-glow:rgba(56,189,248,0.32);--accent-secondary:#818cf8;--text-primary:#dee3e8;--text-secondary:#bdc8d1;--text-muted:#87929a;--scrim-edge:rgba(15,20,24,0.97);--scrim-mid:rgba(15,20,24,0.62);--watched-color:#fbbf24;--ok:#34d399;--topbar-height:72px;--border-radius-sm:8px;--border-radius-md:12px;--border-radius-lg:16px;--glass-bg:rgba(15,20,24,0.9);--glass-border:rgba(62,72,79,0.55);--glass-blur:blur(16px);/* The system stack stays behind Inter,so if the file ever fails to load
-the page falls back to exactly the typography it had before. */ --font-stack:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif;/* Type scale. Overridden per device profile below,so every size in the
+the page falls back to exactly the typography it had before. */ --font-stack:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif;--font-display:"Plus Jakarta Sans",var(--font-stack);/* Type scale. Overridden per device profile below,so every size in the
 sheet is expressed once and rescaled in one place. */ --fs-title:1.8rem;--fs-rail:1.15rem;--fs-card:0.95rem;--fs-card-sub:0.8rem;--fs-meta:0.8rem;--fs-body:0.95rem;--fs-control:0.85rem;/* Overscan safe area. Only a television needs one. */ --safe-x:24px;--focus-ring:3px;--focus-scale:1.04;}
 
 /* A remote at three metres. Nothing here may be small: the smallest value
@@ -207,21 +209,24 @@ opacity:1;
 .skip-segment:hover,.skip-segment:focus{outline:none;border-color:var(--accent);background:var(--accent);color:#04121f;}
 
 /* OSD Overlay */
-.osd{position:absolute;top:0;right:0;bottom:0;left:0;z-index:30;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;background:linear-gradient(to bottom,rgba(0,0,0,0.75) 0%,transparent 25%,transparent 65%,rgba(0,0,0,0.85) 100%);transition:opacity 0.3s cubic-bezier(0.16,1,0.3,1);}
+.osd{position:absolute;top:0;right:0;bottom:0;left:0;z-index:30;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;background:none;transition:opacity 0.3s cubic-bezier(0.16,1,0.3,1);}
 .osd.hidden{opacity:0;}
 .osd *{pointer-events:auto;}
 
 /* OSD Top Bar */
-.osd-top{display:flex;align-items:center;justify-content:space-between;padding:24px 32px;gap:16px;}
+.osd-top{display:flex;align-items:center;justify-content:space-between;padding:28px 36px;gap:20px;min-height:100px;}
 .osd-btn{background:rgba(23,28,32,0.85);border:1px solid rgba(255,255,255,0.16);color:#fff;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:all 0.2s;backdrop-filter:blur(10px);flex:0 0 auto;}
 .osd-btn:hover{background:rgba(48,53,57,0.92);transform:scale(1.05);}
 .osd-title-group{flex:1;min-width:0;display:flex;align-items:center;gap:14px;}
-.osd-title-stack{display:flex;flex-direction:column;min-width:0;gap:2px;}
-.osd-sub{font-size:0.84rem;font-weight:500;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.osd-title-stack{display:flex;flex-direction:column;justify-content:center;min-width:0;gap:3px;}
+.osd-sub{font-family:var(--font-display);font-size:0.9rem;font-weight:600;letter-spacing:0.01em;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .osd-sub.hidden{display:none;}
-.osd-ep-code{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-weight:700;color:var(--accent);}
-.osd-movie-title{font-size:1.25rem;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:58vw;}
-.osd-meta-badge{margin-left:auto;background:rgba(23,28,32,0.88);border:1px solid rgba(142,145,150,0.42);color:var(--text-secondary);padding:6px 14px;border-radius:999px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:0.76rem;font-weight:600;white-space:nowrap;flex-shrink:0;backdrop-filter:blur(8px);}
+.osd-ep-code{font-family:var(--font-display);font-weight:700;color:var(--accent);letter-spacing:0.02em;}
+.osd-movie-title{font-family:var(--font-display);font-size:1.35rem;font-weight:700;letter-spacing:-0.015em;line-height:1.22;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:56vw;}
+.osd-meta-badge{margin-left:auto;align-self:center;display:inline-flex;align-items:center;min-height:42px;padding:9px 20px;border-radius:999px;font-family:var(--font-display);font-size:0.9rem;font-weight:700;letter-spacing:0.015em;font-variant-numeric:tabular-nums;line-height:1.2;color:var(--text-primary);white-space:nowrap;flex-shrink:0;background:linear-gradient(135deg,rgba(23,28,32,0.92) 0%,rgba(28,39,51,0.88) 54%,rgba(56,189,248,0.2) 100%);border:1px solid rgba(56,189,248,0.32);box-shadow:0 10px 26px rgba(0,0,0,0.44),inset 0 1px 0 rgba(255,255,255,0.09);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);}
+.osd-badge-sep{color:var(--text-muted);font-weight:600;margin:0 4px;}
+.osd-badge-detail{color:var(--accent);}
+@supports (background:color-mix(in srgb,red,blue)){.osd-meta-badge{background:linear-gradient(135deg,rgba(23,28,32,0.94) 0%,color-mix(in srgb,var(--accent) 16%,rgba(23,28,32,0.92)) 58%,color-mix(in srgb,var(--accent-secondary) 24%,rgba(23,28,32,0.88)) 100%);border-color:color-mix(in srgb,var(--accent) 36%,rgba(255,255,255,0.14));}}
 
 /* OSD Bottom Controls */
 .osd-bottom{padding:0 32px 32px;display:flex;flex-direction:column;gap:16px;}
@@ -848,8 +853,8 @@ margin-bottom:10px;
 /* White text on raw video is unreadable the moment a bright frame arrives,
    so the chrome sits on its own gradient rather than on the picture. */
 .osd::before,.osd::after{content:'';position:absolute;left:0;right:0;pointer-events:none;z-index:0;}
-.osd::before{top:0;height:26%;background:linear-gradient(to bottom,rgba(0,0,0,0.85),rgba(0,0,0,0));}
-.osd::after{bottom:0;height:46%;background:linear-gradient(to top,rgba(0,0,0,0.92),rgba(0,0,0,0));}
+.osd::before{top:0;height:36%;background:linear-gradient(to bottom,rgba(10,15,18,0.92) 0%,rgba(10,15,18,0.56) 46%,rgba(10,15,18,0) 100%);}
+.osd::after{bottom:0;height:46%;background:linear-gradient(to top,rgba(10,15,18,0.94) 0%,rgba(10,15,18,0.56) 52%,rgba(10,15,18,0) 100%);}
 .osd-top,.osd-bottom{position:relative;z-index:1;}
 
 /* The three controls anyone actually uses, centred and large. */
@@ -875,9 +880,10 @@ cuts them to 10 characters;this is the backstop for wide glyphs. */ max-width:11
 [data-profile="phone"] .control-icon-btn{padding:0 10px;min-width:48px;}
 .osd-time{font-size:var(--fs-control);font-weight:600;}
 [data-profile="tv"] .osd-movie-title{font-size:2.4rem;}
-[data-profile="tv"] .osd-meta-badge{font-size:var(--fs-control);}
+[data-profile="tv"] .osd-meta-badge{font-size:1.18rem;padding:12px 26px;min-height:56px;}
 [data-profile="tv"] .osd-top{padding:var(--safe-x);}
-[data-profile="phone"] .osd-meta-badge{font-size:0.68rem;padding:4px 10px;}
+[data-profile="phone"] .osd-top{padding:18px 18px;gap:12px;min-height:68px;}
+[data-profile="phone"] .osd-meta-badge{font-size:0.74rem;padding:6px 13px;min-height:34px;gap:6px;}
 [data-profile="tv"] .osd-bottom{padding:0 var(--safe-x) var(--safe-x);}
 [data-profile="tv"] .progress-bar{height:10px;}
 [data-profile="tv"] .progress-wrap{height:26px;}

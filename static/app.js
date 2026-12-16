@@ -1893,6 +1893,31 @@
    return height + 'p' + (scaled ? ' (from ' + plan.height + 'p)' : '');
   }
 
+ function renderOsdBadge(modeText, detailText) {
+   if (!el.osdBadge) return;
+   const mode = modeText || '';
+   const detail = detailText || '';
+   if (!mode || !detail) {
+    el.osdBadge.textContent = mode || detail;
+    return;
+   }
+   const frag = document.createDocumentFragment();
+   const modeSpan = document.createElement('span');
+   modeSpan.className = 'osd-badge-mode';
+   modeSpan.textContent = mode;
+   const sep = document.createElement('span');
+   sep.className = 'osd-badge-sep';
+   sep.setAttribute('aria-hidden', 'true');
+   sep.textContent = ' \u00b7 ';
+   const detailSpan = document.createElement('span');
+   detailSpan.className = 'osd-badge-detail';
+   detailSpan.textContent = detail;
+   frag.appendChild(modeSpan);
+   frag.appendChild(sep);
+   frag.appendChild(detailSpan);
+   el.osdBadge.replaceChildren(frag);
+  }
+
  function startPlayback(plan, startAt) {
    state.playback = plan;
    state.pendingSeek = null;
@@ -1916,7 +1941,7 @@
 
    updateOsdHeader(current, plan);
    const detail = describeQuality(plan);
-   el.osdBadge.textContent = detail ? plan.badge + ' \u00b7 ' + detail : plan.badge || '';
+   renderOsdBadge(plan.badge || '', detail);
    el.osdBadge.title = describePipeline(plan);
    updateQualityLabel();
    renderQualityMenu();
