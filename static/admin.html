@@ -598,6 +598,33 @@
       </section>
 
       <section class="card">
+        <h2>HLS Streaming &amp; Cache</h2>
+        <div class="field check">
+          <label>
+            <input type="checkbox" id="hls_enabled" name="hls_enabled">
+            Segmented HLS streaming (Recommended)
+          </label>
+          <p class="hint">
+            Streams remuxed and transcoded videos as continuous 4 s chunks so network
+            stalls and internal reconnects stay locked in sync. Direct Play stays unchanged.
+          </p>
+        </div>
+        <div class="field">
+          <label for="hls_max_cache_mb">HLS stream cache limit (MB)</label>
+          <input type="number" id="hls_max_cache_mb" name="hls_max_cache_mb" min="128" max="102400">
+          <p class="hint">
+            Oldest inactive streams and old segments behind the playhead are automatically
+            deleted so HLS segments never exceed this disk allocation.
+          </p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn" id="hls-clear">Clear HLS cache</button>
+          <span id="hls-status" class="save-status" role="status"></span>
+        </div>
+        <p class="hint" id="hls-cache-usage">Usage: —</p>
+      </section>
+
+      <section class="card">
         <h2>Encoder</h2>
         <div class="field">
           <label for="tc_hwaccel">Use hardware for encoding</label>

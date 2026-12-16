@@ -454,7 +454,8 @@ class BrowserFloorTests(unittest.TestCase):
     def test_no_modern_javascript_syntax(self):
         code = "".join(strip_js(read(name)) for name in (
             "app.js", "admin.js", "player-session.js", "transport.js",
-            "player-menus.js", "subtitles.js", "library-view.js", "player-stats.js"
+            "hls-player.js", "player-menus.js", "subtitles.js", "library-view.js",
+            "player-stats.js"
         ))
         self.assertNotIn("?.", code, "optional chaining needs Chrome 80")
         self.assertNotIn("??", code, "nullish coalescing needs Chrome 80")
@@ -699,6 +700,25 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         self.assertIn("Set up in Admin", subs)
         self.assertIn("code + ' \\u00b7 ' + timeText", lib_view)
         self.assertIn("backdrop-filter: blur(12px);", admin_css)
+
+    def test_hls_controls_and_lazy_loader(self):
+        admin_html = read("admin.html")
+        admin_js = read("admin.js")
+        index_html = read("index.html")
+        transport = read("transport.js")
+        hls_player = read("hls-player.js")
+        stats = read("player-stats.js")
+        for el_id in ("hls_enabled", "hls_max_cache_mb", "hls-clear", "hls-cache-usage"):
+            self.assertIn(f'id="{el_id}"', admin_html)
+        self.assertIn("/api/admin/hls/clear", admin_js)
+        self.assertIn("hls_max_cache_mb", admin_js)
+        # Lazy-loaded outside index.html so `/` payload stays within budget.
+        self.assertNotIn("hls.light.min.js", index_html)
+        self.assertNotIn("hls-player.js", index_html)
+        self.assertIn("/static/hls-player.js", transport)
+        self.assertIn("/static/vendor/hls.light.min.js", hls_player)
+        self.assertIn("HLS buffered", stats)
+        self.assertTrue((STATIC / "vendor" / "hls.light.min.js").is_file())
 
 
 if __name__ == "__main__":

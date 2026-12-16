@@ -127,6 +127,7 @@ _INT_BOUNDS: dict[str, tuple[int, int]] = {
     "scan_interval": (5, 86400),
     "thumbnail_workers": (1, 16),
     "max_cache_mb": (50, 50000),
+    "hls_max_cache_mb": (128, 102400),
     "stream_buffer_mb": (1, 512),
     "trickplay_interval": (2, 120),
     "port": (1, 65535),
@@ -135,7 +136,7 @@ _INT_BOUNDS: dict[str, tuple[int, int]] = {
     "tracker_scrobble_percent": (50, 100),
 }
 _BOOL_FIELDS = (
-    "auto_scan", "allow_hevc_direct", "trickplay", "online_metadata",
+    "auto_scan", "hls_enabled", "allow_hevc_direct", "trickplay", "online_metadata",
     "allow_viewer_identify", "require_viewer_login", "log_to_file", "log_to_console",
 )
 _TRANSCODE_NONEMPTY = ("video_codec", "audio_codec", "max_video_bitrate", "audio_bitrate")

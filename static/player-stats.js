@@ -467,8 +467,8 @@
       const syncParts = [];
       if (net.avDeltaMs !== null) syncParts.push('fMP4 V−A ' + formatOffsetMs(net.avDeltaMs));
       else syncParts.push('fMP4 V−A unmeasured');
-      if (net.appliedOffset !== null && state.transport === 'mse') {
-        syncParts.push('MSE offset ' + formatTime(net.appliedOffset));
+      if (net.appliedOffset !== null && (state.transport === 'mse' || state.transport === 'hls')) {
+        syncParts.push((state.transport === 'hls' ? 'HLS offset ' : 'MSE offset ') + formatTime(net.appliedOffset));
       }
       if (net.timelineBias) {
         syncParts.push('bias ' + formatOffsetMs(-Math.round(net.timelineBias * 1000)));
@@ -478,7 +478,8 @@
       }
       addRow(grid, 'Sync', syncParts.join(' · '));
 
-      const delivery = state.transport === 'mse' ? 'MSE buffered'
+      const delivery = state.transport === 'hls' ? 'HLS buffered'
+        : state.transport === 'mse' ? 'MSE buffered'
         : state.transport === 'classic' ? 'Classic pipe' : 'Direct file';
       const streamBits = [delivery + (net.lastFallback ? ' (fallback)' : '')];
       if (net.throughputBps) streamBits.push(formatRate(net.throughputBps));

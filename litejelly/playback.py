@@ -107,6 +107,9 @@ def build_payload(tools: FFmpegTools, config: Config, video: Video, path: Path,
         mode = plan.mode
         badge = "Remuxed" if plan.mode == "remux" else "Transcoded"
         url = "/media/transcode?" + urllib.parse.urlencode(params)
+    hls_url = ""
+    if mode != "direct" and getattr(config, "hls_enabled", True) and tools.available:
+        hls_url = "/media/hls/session?" + urllib.parse.urlencode(params)
     out_width, out_height = tools.output_size(info, plan, config.transcode, quality)
     chosen = info.audio(audio_index)
     return {
@@ -145,6 +148,7 @@ def build_payload(tools: FFmpegTools, config: Config, video: Video, path: Path,
         "exact_seek": plan.video_action == "encode",
         "mime": stream_mime(info, plan, config.transcode, burn_track is not None, audio_index),
         "url": url,
+        "hls_url": hls_url,
         "subtitles": [track.to_dict() for track in tracks],
     }
 
@@ -188,6 +192,34 @@ def build_stream(tools: FFmpegTools, config: Config, video: Video, path: Path,
         audio_index=audio_index, audio_mode=audio_mode,
     )
     return command, f"{video.name} @ {start:.0f}s ({plan.mode}/{quality.id})"
+
+
+def hls_stream_key(tools: FFmpegTools, config: Config, video: Video, path: Path,
+                   query: dict) -> tuple[str, MediaInfo, QualityLevel, int | None, str, PlaybackPlan, int | None, float]:
+    """Return deterministic HLS cache key plus resolved selection tuple."""
+    info, quality, audio_index, audio_mode, plan = _selection(tools, config, path, query)
+    burn_index = None
+    requested_sub = query.get("sub", [""])[0]
+    if requested_sub.startswith("emb:"):
+        tracks = discover_subtitles(path, info)
+        track = next((track for track in tracks if track.id == requested_sub), None)
+        if track is not None and track.burn_in_only:
+            burn_index = int(requested_sub.split(":")[1])
+    delay_ms = _audio_delay_ms(info, plan, query)
+    try:
+        stat = path.stat()
+        sig = f"{stat.st_mtime_ns}:{stat.st_size}"
+    except OSError:
+        sig = "0:0"
+    enc_sig = (
+        f"{config.transcode.video_codec}:{config.transcode.audio_codec}:"
+        f"{config.transcode.crf}:{config.transcode.max_video_bitrate}"
+    )
+    key = (
+        f"{video.id}|{sig}|{quality.id}|{audio_index}|{audio_mode}|"
+        f"{delay_ms:.1f}|{burn_index}|{plan.video_action}:{plan.audio_action}|{enc_sig}"
+    )
+    return key, info, quality, audio_index, audio_mode, plan, burn_index, delay_ms
 
 
 def skip_episode(video: Video) -> tuple[int | None, int | None]:

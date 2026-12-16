@@ -552,7 +552,7 @@ class FFmpegTools:
             return fit_within(info.width, info.height, quality.width, quality.height)
         return fit_within(info.width, info.height, *settings.size)
 
-    def build_stream_command(
+    def _stream_prefix(
         self,
         path: Path,
         plan: PlaybackPlan,
@@ -565,7 +565,7 @@ class FFmpegTools:
         audio_index: int | None = None,
         audio_mode: str = "off",
     ) -> list[str]:
-        """Build an ffmpeg command producing a fragmented MP4 on stdout."""
+        """Build the shared input, mapping, codec, and audio filter args for FFmpeg streams."""
         keep_source = quality is not None and quality.id == "original"
         if quality is not None and quality.height:
             width, height, max_rate = quality.width, quality.height, quality.bitrate
@@ -589,14 +589,71 @@ class FFmpegTools:
         cmd += _stream_mapping_args(burn_subtitle_index, keep_source, scale, audio_index)
         cmd += self._stream_video_args(plan, settings, info, burning, keep_source, max_rate, scale)
         cmd += _stream_audio_args(plan, settings, burning, audio_delay_ms, audio_mode)
+        cmd += ["-avoid_negative_ts", "make_zero"]
+        return cmd
+
+    def build_stream_command(
+        self,
+        path: Path,
+        plan: PlaybackPlan,
+        settings,
+        start: float = 0.0,
+        burn_subtitle_index: int | None = None,
+        quality: QualityLevel | None = None,
+        audio_delay_ms: float = 0.0,
+        info: MediaInfo | None = None,
+        audio_index: int | None = None,
+        audio_mode: str = "off",
+    ) -> list[str]:
+        """Build an ffmpeg command producing a fragmented MP4 on stdout."""
+        cmd = self._stream_prefix(
+            path, plan, settings, start=start,
+            burn_subtitle_index=burn_subtitle_index, quality=quality,
+            audio_delay_ms=audio_delay_ms, info=info,
+            audio_index=audio_index, audio_mode=audio_mode,
+        )
         cmd += [
-            "-avoid_negative_ts", "make_zero",
             # Measured: frag_keyframe alone gave one fragment per GOP (10 s on
             # the reference clip); MSE cannot play a fragment until it is whole.
             "-frag_duration", str(FRAGMENT_MICROSECONDS),
             "-movflags", "frag_keyframe+empty_moov+default_base_moof",
             "-f", "mp4",
             "pipe:1",
+        ]
+        return cmd
+
+    def build_hls_command(
+        self,
+        path: Path,
+        plan: PlaybackPlan,
+        settings,
+        output_dir: Path,
+        start: float = 0.0,
+        burn_subtitle_index: int | None = None,
+        quality: QualityLevel | None = None,
+        audio_delay_ms: float = 0.0,
+        info: MediaInfo | None = None,
+        audio_index: int | None = None,
+        audio_mode: str = "off",
+        segment_seconds: int = 4,
+    ) -> list[str]:
+        """Build an ffmpeg command producing segmented fMP4 HLS in ``output_dir``."""
+        cmd = self._stream_prefix(
+            path, plan, settings, start=start,
+            burn_subtitle_index=burn_subtitle_index, quality=quality,
+            audio_delay_ms=audio_delay_ms, info=info,
+            audio_index=audio_index, audio_mode=audio_mode,
+        )
+        cmd += [
+            "-f", "hls",
+            "-hls_time", str(max(2, int(segment_seconds))),
+            "-hls_list_size", "0",
+            "-hls_playlist_type", "event",
+            "-hls_segment_type", "fmp4",
+            "-hls_fmp4_init_filename", "init.mp4",
+            "-hls_flags", "independent_segments+temp_file",
+            "-hls_segment_filename", str(output_dir / "seg_%05d.m4s"),
+            str(output_dir / "stream.m3u8"),
         ]
         return cmd
 

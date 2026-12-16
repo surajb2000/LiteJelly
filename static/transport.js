@@ -1,4 +1,4 @@
-/* Playback stream transports (direct, MediaSource buffered, and classic pipe). */
+/* Playback stream transports (direct, HLS segmented, MediaSource buffered, and classic pipe). */
 (function () {
   'use strict';
 
@@ -26,6 +26,23 @@
   function streamUrl(plan, ss) {
     const separator = plan.url.indexOf('?') === -1 ? '?' : '&';
     return plan.url + separator + 'ss=' + ss;
+  }
+
+  let hlsAdapterPromise = null;
+  function ensureHlsAdapter() {
+    if (window.LiteJelly && window.LiteJelly.startHlsStream) {
+      return Promise.resolve(window.LiteJelly.startHlsStream);
+    }
+    if (hlsAdapterPromise) return hlsAdapterPromise;
+    hlsAdapterPromise = new Promise(resolve => {
+      const script = document.createElement('script');
+      script.src = '/static/hls-player.js';
+      script.async = true;
+      script.onload = () => resolve((window.LiteJelly && window.LiteJelly.startHlsStream) || null);
+      script.onerror = () => resolve(null);
+      document.head.appendChild(script);
+    });
+    return hlsAdapterPromise;
   }
 
   function readU32(bytes, off) {
@@ -242,6 +259,9 @@
       source: null, buffer: null, objectUrl: null, reader: null,
       queue: [], serial: 0, plan: null, quotaRetries: 0, lastData: 0
     };
+    const hls = {
+      instance: null, serial: 0, anchor: 0, maxLocalEnd: 0, native: false, plan: null
+    };
     const reconnect = { last: 0, quick: 0 };
     let stallOriginTime = null;
     const metrics = {
@@ -252,6 +272,14 @@
       appliedOffset: null, timelineBias: 0,
       videoStartPts: null, audioStartPts: null, avDeltaMs: null
     };
+
+    function resetClockMetrics() {
+      metrics.appliedOffset = null;
+      metrics.timelineBias = 0;
+      metrics.videoStartPts = null;
+      metrics.audioStartPts = null;
+      metrics.avDeltaMs = null;
+    }
 
     function resetMetrics() {
       stallOriginTime = null;
@@ -266,11 +294,7 @@
       metrics.lastFallback = '';
       metrics.sampleAt = 0;
       metrics.sampleBytes = 0;
-      metrics.appliedOffset = null;
-      metrics.timelineBias = 0;
-      metrics.videoStartPts = null;
-      metrics.audioStartPts = null;
-      metrics.avDeltaMs = null;
+      resetClockMetrics();
     }
 
     function streamMayReconnect() {
@@ -291,6 +315,22 @@
       if (!window.MediaSource || typeof MediaSource.isTypeSupported !== 'function') return false;
       if (!window.fetch || !window.ReadableStream || !window.URL || !URL.createObjectURL) return false;
       try { return MediaSource.isTypeSupported(plan.mime); } catch (err) { return false; }
+    }
+
+    function nativeHlsSupported() {
+      if (!video || !video.canPlayType) return false;
+      return !!(video.canPlayType('application/vnd.apple.mpegurl') ||
+        video.canPlayType('application/x-mpegURL'));
+    }
+
+    function hlsSupported(plan) {
+      if (!plan || !plan.hls_url || plan.native_seek) return false;
+      if ((state.hlsFailures || 0) >= 2 || preference() === 'classic') return false;
+      return !!((window.MediaSource && window.fetch) || nativeHlsSupported());
+    }
+
+    function hlsActive() {
+      return state.transport === 'hls' && (!!hls.instance || hls.native);
     }
 
     function active() {
@@ -330,7 +370,20 @@
       return false;
     }
 
+    function teardownHls() {
+      hls.serial++;
+      if (hls.instance) {
+        try { hls.instance.destroy(); } catch (err) { /* ignore */ }
+      }
+      hls.instance = null;
+      hls.native = false;
+      hls.anchor = 0;
+      hls.maxLocalEnd = 0;
+      hls.plan = null;
+    }
+
     function teardown() {
+      teardownHls();
       session.cancel('stream');
       mse.serial++;
       if (mse.reader) { try { mse.reader.cancel(); } catch (err) { /* already closed */ } }
@@ -579,22 +632,7 @@
           metrics.streamTtfbMs = now - reqStart;
         }
         const chunkBytes = result.value ? (result.value.byteLength || 0) : 0;
-        metrics.bytes += chunkBytes;
-        if (!metrics.sampleAt) {
-          metrics.sampleAt = now;
-          metrics.sampleBytes = 0;
-        } else {
-          metrics.sampleBytes += chunkBytes;
-          const elapsed = now - metrics.sampleAt;
-          if (elapsed >= 500) {
-            const instantBps = (metrics.sampleBytes * 1000) / elapsed;
-            metrics.throughputBps = metrics.throughputBps
-              ? Math.round(metrics.throughputBps * 0.6 + instantBps * 0.4)
-              : Math.round(instantBps);
-            metrics.sampleAt = now;
-            metrics.sampleBytes = 0;
-          }
-        }
+        recordChunkMetrics(chunkBytes);
         mse.lastData = now;
 
         if (!headerDone) {
@@ -677,6 +715,7 @@
     }
 
     function describe() {
+      if (state.transport === 'hls') return 'Delivery: segmented HLS stream (reconnect-safe cache)';
       if (state.transport === 'mse') return 'Delivery: buffered stream (seeks inside the buffer are instant)';
       if (state.transport === 'classic') return 'Delivery: classic stream (each seek restarts the pipe)';
       return 'Delivery: direct file';
@@ -688,16 +727,86 @@
       }
     }
 
+    function fallbackFromHls(reason, resumeAt) {
+      if (state.transport !== 'hls') return;
+      const plan = state.playback;
+      state.hlsFailures = (state.hlsFailures || 0) + 1;
+      metrics.lastFallback = reason || 'hls fallback';
+      teardownHls();
+      if (window.console && console.warn) console.warn('HLS fallback: ' + reason);
+      if (!plan) return;
+      const operation = session.next('source');
+      if (supported(plan)) {
+        state.transport = 'mse';
+        loadMse(resumeAt, true, false, operation).then(() => syncBadgeTooltip(plan));
+      } else {
+        state.transport = 'classic';
+        deps.showToast('Switched to classic streaming', 3000);
+        loadClassic(resumeAt, false, operation).then(() => syncBadgeTooltip(plan));
+      }
+    }
+
+    function recordChunkMetrics(chunkBytes) {
+      if (!chunkBytes) return;
+      const now = Date.now();
+      metrics.bytes += chunkBytes;
+      if (!metrics.sampleAt) {
+        metrics.sampleAt = now;
+        metrics.sampleBytes = 0;
+      } else {
+        metrics.sampleBytes += chunkBytes;
+        const elapsed = now - metrics.sampleAt;
+        if (elapsed >= 500) {
+          const instantBps = (metrics.sampleBytes * 1000) / elapsed;
+          metrics.throughputBps = metrics.throughputBps
+            ? Math.round(metrics.throughputBps * 0.6 + instantBps * 0.4)
+            : Math.round(instantBps);
+          metrics.sampleAt = now;
+          metrics.sampleBytes = 0;
+        }
+      }
+    }
+
+    async function loadHls(target, initial, forward, operation) {
+      const plan = state.playback;
+      const startFn = await ensureHlsAdapter();
+      if (!session.current(operation) || state.playback !== plan) return;
+      if (!startFn) {
+        fallbackFromHls('Could not load HLS adapter', target);
+        return;
+      }
+      await startFn({
+        plan: plan,
+        target: target,
+        initial: initial,
+        forward: forward,
+        operation: operation,
+        state: state,
+        session: session,
+        video: video,
+        hls: hls,
+        metrics: metrics,
+        hlsActive: hlsActive,
+        isBuffered: isBuffered,
+        nativeHlsSupported: nativeHlsSupported,
+        teardownHls: teardownHls,
+        fallbackFromHls: fallbackFromHls,
+        recordChunkMetrics: recordChunkMetrics,
+        resolveLanding: deps.resolveLanding,
+        beginPlayback: deps.beginPlayback,
+        attachSubtitleTracks: deps.attachSubtitleTracks,
+        displayTime: deps.displayTime,
+        onRealign: deps.onRealign
+      });
+    }
+
     async function loadClassic(target, forward, operation) {
       const plan = state.playback;
       const point = await deps.resolveLanding(plan, target, forward, operation.signal);
       if (!session.current(operation) || state.playback !== plan) return;
       state.offset = point.landing;
+      resetClockMetrics();
       metrics.appliedOffset = point.landing;
-      metrics.timelineBias = 0;
-      metrics.videoStartPts = null;
-      metrics.audioStartPts = null;
-      metrics.avDeltaMs = null;
       video.src = streamUrl(plan, point.ss);
       deps.beginPlayback(video, operation);
       deps.attachSubtitleTracks();
@@ -748,11 +857,8 @@
 
       if (plan.native_seek) {
         state.offset = 0;
+        resetClockMetrics();
         metrics.appliedOffset = 0;
-        metrics.timelineBias = 0;
-        metrics.videoStartPts = null;
-        metrics.audioStartPts = null;
-        metrics.avDeltaMs = null;
         if (!initial) {
           video.currentTime = target;
           return;
@@ -766,9 +872,11 @@
         if (initial) {
           teardown();
           resetReconnect();
-          state.transport = supported(plan) ? 'mse' : 'classic';
+          if (hlsSupported(plan)) state.transport = 'hls';
+          else state.transport = supported(plan) ? 'mse' : 'classic';
         }
-        if (state.transport === 'mse') await loadMse(target, initial, forward, operation);
+        if (state.transport === 'hls') await loadHls(target, initial, forward, operation);
+        else if (state.transport === 'mse') await loadMse(target, initial, forward, operation);
         else await loadClassic(target, forward, operation);
       }
       if (initial) syncBadgeTooltip(plan);
@@ -776,7 +884,7 @@
 
     function handleEarlyEnd(plan) {
       const duration = deps.displayDuration();
-      if (plan.native_seek || !duration || deps.displayTime() >= duration - 5) return false;
+      if (plan.native_seek || state.transport === 'hls' || !duration || deps.displayTime() >= duration - 5) return false;
       deps.showBuffering(false);
       const idleState = state.restartAt === null && state.pendingSeek === null && !session.planning();
       if (state.transport === 'classic' && idleState) {
@@ -793,6 +901,10 @@
     }
 
     function handleError(errorCode) {
+      if (state.transport === 'hls') {
+        fallbackFromHls('media error ' + errorCode, deps.displayTime());
+        return true;
+      }
       if (state.transport !== 'mse') return false;
       fallback('media error ' + errorCode, deps.displayTime());
       return true;
@@ -830,6 +942,7 @@
         ? rawTime
         : (video.currentTime || 0);
       if (plan.native_seek) return Math.max(0, current);
+      if (state.transport === 'hls') return Math.max(0, hls.anchor + current - metrics.timelineBias);
       if (state.transport === 'mse') return Math.max(0, current - metrics.timelineBias);
       return Math.max(0, state.offset + current);
     }

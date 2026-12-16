@@ -196,7 +196,8 @@
    seekTimer: null,
    pendingSeek: null,
    pendingForward: false,
-   transport: 'direct',      // 'direct' | 'mse' | 'classic' for the current playback
+   transport: 'direct',      // 'direct' | 'hls' | 'mse' | 'classic' for the current playback
+   hlsFailures: 0,
    mseFailures: 0,
    osdTimer: null,
    stallTimer: null,
@@ -1867,14 +1868,14 @@
    $('#icon-pause').classList.toggle('hidden', paused);
   }
 
- function beginPlayback(video, operation) {
+ function beginPlayback(video, operation, skipLoad) {
    playerSession.once(operation, video, 'loadedmetadata', () => {
-   if (state.transport !== 'classic' && playerSession.target > 0) {
+   if (state.transport === 'mse' && playerSession.target > 0) {
     video.currentTime = playerSession.target;
    }
    });
    playerSession.once(operation, video, 'playing', () => { state.restartAt = null; });
-   video.load();
+   if (!skipLoad) video.load();
    const started = video.play();
    if (started && started.catch) {
    // A browser refresh without a gesture (or auto-advance) may block unmuted
@@ -2740,7 +2741,10 @@
  function toggleTransport() {
    const next = transportPreference() === 'classic' ? 'auto' : 'classic';
    try { localStorage.setItem('litejelly_transport', next); } catch (err) { /* private mode */ }
-   if (next === 'auto') state.mseFailures = 0;
+   if (next === 'auto') {
+   state.hlsFailures = 0;
+   state.mseFailures = 0;
+  }
    updateTransportLabel();
    showToast(next === 'classic' ? 'Classic streaming' : 'Buffered streaming when possible', 2000);
    const plan = state.playback;

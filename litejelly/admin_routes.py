@@ -489,6 +489,10 @@ class AdminRoutes:
                 "records": h.app.metadata.cache.count() if h.app.metadata else 0,
                 "shows": _cached_shows(h.app),
             },
+            "hls": h.app.hls.status() if getattr(h.app, "hls", None) is not None else {
+                "bytes": 0, "max_bytes": config.hls_max_cache_mb * 1024 * 1024,
+                "sessions": 0, "active": 0,
+            },
             "ffmpeg": {
                 "available": h.app.tools.available,
                 "can_probe": h.app.tools.can_probe,
@@ -729,6 +733,21 @@ class AdminRoutes:
         app.library.request_scan(force=True)
         log.info("Metadata cache cleared from the admin page (%d records)", removed)
         h.send_json({"ok": True, "removed": removed})
+
+    @staticmethod
+    def admin_hls_clear(h, query):
+        if not h.require_admin(query, write=True):
+            return
+        app = h.app
+        hls = getattr(app, "hls", None)
+        if hls is None:
+            h.send_json({"ok": True, "removed_bytes": 0, "removed_sessions": 0,
+                         "hls": {"bytes": 0, "max_bytes": 0, "sessions": 0, "active": 0}})
+            return
+        removed = hls.clear_cache()
+        log.info("HLS stream cache cleared from the admin page (%d sessions, %d bytes)",
+                 removed["removed_sessions"], removed["removed_bytes"])
+        h.send_json({"ok": True, **removed, "hls": hls.status()})
 
     @staticmethod
     def admin_metadata_forget(h, query):

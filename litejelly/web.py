@@ -33,6 +33,7 @@ from .admin_routes import AdminRoutes, apply_library_identify, get_local_ip, get
 from .auth_routes import AuthRoutes
 from .enrich import Enricher
 from .ffmpeg import FFmpegTools
+from .hls import HlsManager
 from .library import (
     Library, build_continue_watching, episode_order, next_episode,
     previous_episode,
@@ -320,6 +321,14 @@ class Application:
         self._streams: set = set()
         self._streams_lock = threading.Lock()
         self._closing = False
+        hls_bytes = max(64 * 1024 * 1024, getattr(config, "hls_max_cache_mb", 1024) * 1024 * 1024)
+        self.hls = HlsManager(
+            config.cache_dir,
+            self.tools,
+            max_cache_bytes=hls_bytes,
+            track_stream=self.track_stream,
+            forget_stream=self.forget_stream,
+        )
         if self.enricher is not None:
             self.enricher.on_updated = self._on_enriched
 
@@ -388,6 +397,7 @@ class Application:
             ("POST", "/api/admin/metadata/clear"): AdminRoutes.admin_metadata_clear,
             ("POST", "/api/admin/metadata/forget"): AdminRoutes.admin_metadata_forget,
             ("POST", "/api/admin/metadata/test"): AdminRoutes.admin_metadata_test,
+            ("POST", "/api/admin/hls/clear"): AdminRoutes.admin_hls_clear,
             ("GET", "/api/admin/library/items"): AdminRoutes.admin_library_items,
             ("POST", "/api/admin/library/identify"): AdminRoutes.admin_library_identify,
             ("POST", "/api/admin/encoder/test"): AdminRoutes.admin_encoder_test,
@@ -406,6 +416,7 @@ class Application:
             ("POST", "/api/admin/sessions/revoke"): AdminRoutes.admin_sessions_revoke,
             ("GET", "/media/stream"): Routes.stream,
             ("GET", "/media/transcode"): Routes.transcode,
+            ("GET", "/media/hls/session"): Routes.hls_session,
         }
 
     def apply_config(self, new_config) -> None:
@@ -475,6 +486,10 @@ class Application:
             self.thumbnails = thumbnails
             self.trickplay = trickplay
             self.static_dir = static_dir
+            hls_bytes = max(64 * 1024 * 1024, getattr(new_config, "hls_max_cache_mb", 1024) * 1024 * 1024)
+            self.hls.tools = tools
+            self.hls.hls_dir = new_config.cache_dir / "hls"
+            self.hls.update_quota(hls_bytes)
             self.library.metadata = metadata
             self.library.enricher = enricher
             old_thumbnails.close()
@@ -565,6 +580,7 @@ class Application:
             self.enricher.stop()
         self.thumbnails.close()
         self.trickplay.close()
+        self.hls.close()
         self.trackers.stop()
         self.progress.close()
 
@@ -909,6 +925,107 @@ class Routes:
 
         cmd, label = playback.build_stream(app.tools, app.config, video, path, query, start)
         h.pump_process(cmd, label=label)
+
+    @staticmethod
+    def hls_session(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        app = h.app
+        if not getattr(app.config, "hls_enabled", True):
+            h.send_api_error(HTTPStatus.NOT_FOUND, "HLS streaming is disabled")
+            return
+        if not app.tools.available:
+            h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, "ffmpeg is not available")
+            return
+
+        video, path = app.resolve_video(query, viewer=viewer)
+        if path is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
+            return
+
+        start = _query_seconds(h, query, "ss") if "ss" in query else 0.0
+        if start is None:
+            return
+        anchor = _query_seconds(h, query, "anchor") if "anchor" in query else start
+        if anchor is None:
+            return
+
+        stream_key, info, quality, audio_index, audio_mode, plan, burn_index, delay_ms = (
+            playback.hls_stream_key(app.tools, app.config, video, path, query)
+        )
+        try:
+            sess = app.hls.ensure_session(
+                video.id, stream_key, anchor,
+                lambda out_dir: app.tools.build_hls_command(
+                    path, plan, app.config.transcode, out_dir, start=start,
+                    burn_subtitle_index=burn_index, quality=quality,
+                    audio_delay_ms=delay_ms, info=info,
+                    audio_index=audio_index, audio_mode=audio_mode,
+                ),
+            )
+        except RuntimeError as exc:
+            h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, str(exc))
+            return
+
+        sess, playlist = app.hls.wait_playlist(sess.run_id, timeout=15.0)
+        if sess is None or playlist is None:
+            msg = (sess.error if sess and sess.error else "HLS stream timed out")
+            h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, msg)
+            return
+
+        h.send_json({
+            "ok": True,
+            "run_id": sess.run_id,
+            "anchor": sess.anchor,
+            "playlist_url": f"/media/hls/{sess.run_id}/stream.m3u8",
+            "video_start_pts": sess.video_start_pts,
+            "audio_start_pts": sess.audio_start_pts,
+            "av_delta_ms": sess.av_delta_ms,
+        })
+
+    @staticmethod
+    def hls_asset(h, path: str, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        parts = path.strip("/").split("/")
+        # Expected: ["media", "hls", "<run_id>", "<filename>"]
+        if len(parts) != 4:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Not found")
+            return
+        run_id, filename = parts[2], parts[3]
+        app = h.app
+        sess = app.hls.get_session(run_id)
+        if sess is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "HLS session not found")
+            return
+        video, _ = app.resolve_video({"id": [sess.video_id]}, viewer=viewer)
+        if video is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
+            return
+
+        if filename == "stream.m3u8":
+            _, playlist = app.hls.wait_playlist(run_id, timeout=10.0)
+            if playlist is None:
+                h.send_api_error(HTTPStatus.NOT_FOUND, "Playlist not ready")
+                return
+            h.send_bytes(
+                playlist.encode("utf-8"),
+                "application/vnd.apple.mpegurl",
+                cache_control="no-store",
+            )
+            return
+
+        _, target = app.hls.wait_file(run_id, filename, timeout=15.0)
+        if target is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Segment not found")
+            return
+        h.serve_static_file(
+            target,
+            cache_control="public, max-age=3600",
+            content_type="video/mp4",
+        )
 
     @staticmethod
     def thumbnail(h, query):
@@ -1484,6 +1601,10 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
             handler = self.app.routes.get((lookup, path))
             if handler is not None:
                 handler(self, query)
+                return
+
+            if lookup == "GET" and path.startswith("/media/hls/"):
+                Routes.hls_asset(self, path, query)
                 return
 
             if lookup == "GET" and path.startswith("/static/"):

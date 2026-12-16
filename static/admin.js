@@ -304,6 +304,7 @@
   ];
 
   var BOOL_FIELDS = [
+    ['hls_enabled', true],
     ['allow_hevc_direct', false],
     ['trickplay', true],
     ['online_metadata', false],
@@ -316,7 +317,7 @@
 
   var NUMERIC_FIELDS = [
     'port', 'scan_interval', 'thumbnail_workers', 'trickplay_interval',
-    'stream_buffer_mb', 'max_cache_mb', 'log_max_mb', 'log_backups',
+    'stream_buffer_mb', 'max_cache_mb', 'hls_max_cache_mb', 'log_max_mb', 'log_backups',
     'tracker_scrobble_percent'
   ];
 
@@ -443,6 +444,32 @@
                  'and thumbnails and embedded subtitles are unavailable.', 'warn');
     }
     fillMetadata(data.metadata || {});
+    fillHlsUsage(data.hls || {});
+  }
+
+  function fillHlsUsage(info) {
+    var bytes = info && typeof info.bytes === 'number' ? info.bytes : 0;
+    var sessions = info && typeof info.sessions === 'number' ? info.sessions : 0;
+    var active = info && typeof info.active === 'number' ? info.active : 0;
+    var mb = (bytes / (1024 * 1024)).toFixed(1);
+    text($('hls-cache-usage'),
+      'Using ' + mb + ' MB across ' + sessions + ' cached stream' + (sessions === 1 ? '' : 's') +
+      (active ? ' (' + active + ' active)' : ''));
+  }
+
+  function clearHlsCache() {
+    showStatus('hls-status', 'Clearing…');
+    withBusy('hls-clear', function () {
+      return request('POST', '/api/admin/hls/clear', {}).then(function (result) {
+        if (!result.ok) {
+          showStatus('hls-status', errorText(result, 'Clear failed'), 'error');
+          return;
+        }
+        var freedMb = ((result.data.removed_bytes || 0) / (1024 * 1024)).toFixed(1);
+        fillHlsUsage(result.data.hls || {});
+        showStatus('hls-status', 'Freed ' + freedMb + ' MB', 'ok');
+      });
+    });
   }
 
   var identify = {
@@ -1455,6 +1482,7 @@
     $('meta-forget').addEventListener('click', forgetShow);
     $('encoder-test').addEventListener('click', testEncoder);
     $('meta-clear').addEventListener('click', clearMetadata);
+    if ($('hls-clear')) { $('hls-clear').addEventListener('click', clearHlsCache); }
     $('os-save').addEventListener('click', saveOpenSubtitles);
     $('os-test').addEventListener('click', testOpenSubtitles);
     $('os-forget').addEventListener('click', forgetOpenSubtitles);
