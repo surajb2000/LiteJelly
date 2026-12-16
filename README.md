@@ -17,6 +17,28 @@ Heavy media servers like Plex, Jellyfin, or Emby often struggle on low-spec hard
 
 ---
 
+## 🖼️ Visual Tour
+
+Browse the **[Full UI Guide (28 screenshots across every page, tab, modal & theme)](docs/ui-guide/README.md)** for a complete tour. Highlights:
+
+| Desktop Home | Series Detail & Trackers |
+| :---: | :---: |
+| ![Desktop Home](docs/ui-guide/04-home-desktop.png) | ![Series Detail](docs/ui-guide/09-series-detail.png) |
+
+| Player OSD & Synced Subtitles | Live Playback Stats HUD |
+| :---: | :---: |
+| ![Player OSD](docs/ui-guide/14-player-osd.png) | ![Playback Stats HUD](docs/ui-guide/18-player-stats-hud.png) |
+
+| User Settings (`/user`) | Admin HLS Cache & Playback (`/admin`) |
+| :---: | :---: |
+| ![User Settings](docs/ui-guide/19-user-settings-top.png) | ![Admin Playback & HLS Cache](docs/ui-guide/26-admin-playback.png) |
+
+| TV Sign-In (Quick Connect QR) | Mobile Phone Home |
+| :---: | :---: |
+| ![TV Quick Connect](docs/ui-guide/02-signin-tv-quick-connect.png) | ![Phone Home](docs/ui-guide/05-home-phone.png) |
+
+---
+
 ## 📐 Architecture & Technology
 
 ```mermaid
@@ -269,6 +291,7 @@ lucid-fermi/
 │   └── test_trickplay.py   # Sprite sheets, tile geometry, queue limits
 │
 ├── data/                   # Durable litejelly.db: progress and media identities (gitignored)
+├── docs/ui-guide/          # Full screenshot UI guide across every page, menu, and settings tab
 ├── .cache/                 # Regenerable media assets; legacy database retained after migration
 ├── logs/                   # Rotating log files (gitignored)
 │

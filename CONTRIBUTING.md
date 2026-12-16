@@ -210,6 +210,7 @@ No formatter, hook manager, package or browser is installed by these commands.
 ### Regression suites
 
 - Every new core feature or parser modification should include corresponding unit tests, added in the same change rather than deferred.
+- **UI Documentation & Screenshot Sync**: Whenever any PR/commit changes visible UI, routes, modals, dropdowns, themes, or `/user`/`/admin` settings screens, update the affected screenshots under `docs/ui-guide/` (and matching sample embeds in `README.md`) in the same change so the visual UI guide never drifts behind the code.
   - `tests/test_architecture.py` — backend tier DAG, admin `require_admin` guard check, public config isolation, frontend-backend API contract checks, and client payload budget.
   - `tests/test_litejelly.py` — path containment, range parsing, subtitles, title parsing.
   - `tests/test_admin.py` — settings validation, admin access control, library reconfiguration.
