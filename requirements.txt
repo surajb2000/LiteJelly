@@ -1,0 +1,4 @@
+# Optional recommended dependencies.
+# LiteJelly also boots and runs on pure Python 3.10+ stdlib without installing these;
+# when Pillow is present, posters/backdrops/avatars are downscaled and cached as WebP.
+pillow>=10.0.0

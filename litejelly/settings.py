@@ -127,6 +127,7 @@ _INT_BOUNDS: dict[str, tuple[int, int]] = {
     "scan_interval": (5, 86400),
     "thumbnail_workers": (1, 16),
     "max_cache_mb": (50, 50000),
+    "image_max_cache_mb": (32, 16384),
     "hls_max_cache_mb": (128, 102400),
     "stream_buffer_mb": (1, 512),
     "trickplay_interval": (2, 120),

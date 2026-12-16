@@ -498,6 +498,10 @@ class AdminRoutes:
                 "bytes": 0, "max_bytes": config.hls_max_cache_mb * 1024 * 1024,
                 "sessions": 0, "active": 0,
             },
+            "images": h.app.images.status() if getattr(h.app, "images", None) is not None else {
+                "available": False, "webp": False, "version": "",
+                "bytes": 0, "max_bytes": config.image_max_cache_mb * 1024 * 1024, "files": 0,
+            },
             "ffmpeg": {
                 "available": h.app.tools.available,
                 "can_probe": h.app.tools.can_probe,
@@ -753,6 +757,22 @@ class AdminRoutes:
         log.info("HLS stream cache cleared from the admin page (%d sessions, %d bytes)",
                  removed["removed_sessions"], removed["removed_bytes"])
         h.send_json({"ok": True, **removed, "hls": hls.status()})
+
+    @staticmethod
+    def admin_images_clear(h, query):
+        if not h.require_admin(query, write=True):
+            return
+        app = h.app
+        images = getattr(app, "images", None)
+        if images is None:
+            h.send_json({"ok": True, "removed_files": 0, "removed_bytes": 0,
+                         "images": {"available": False, "webp": False, "version": "",
+                                    "bytes": 0, "max_bytes": 0, "files": 0}})
+            return
+        removed = images.clear_cache()
+        log.info("Optimized image cache cleared from the admin page (%d files, %d bytes)",
+                 removed["removed_files"], removed["removed_bytes"])
+        h.send_json({"ok": True, **removed, "images": images.status()})
 
     @staticmethod
     def admin_metadata_forget(h, query):

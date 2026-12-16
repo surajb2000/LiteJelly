@@ -317,8 +317,8 @@
 
   var NUMERIC_FIELDS = [
     'port', 'scan_interval', 'thumbnail_workers', 'trickplay_interval',
-    'stream_buffer_mb', 'max_cache_mb', 'hls_max_cache_mb', 'log_max_mb', 'log_backups',
-    'tracker_scrobble_percent'
+    'stream_buffer_mb', 'max_cache_mb', 'image_max_cache_mb', 'hls_max_cache_mb',
+    'log_max_mb', 'log_backups', 'tracker_scrobble_percent'
   ];
 
   function number(id) {
@@ -445,6 +445,36 @@
     }
     fillMetadata(data.metadata || {});
     fillHlsUsage(data.hls || {});
+    fillImageUsage(data.images || {});
+  }
+
+  function fillImageUsage(info) {
+    var available = !!(info && info.available);
+    var version = info && info.version ? 'Pillow ' + info.version : 'Pillow';
+    var fmtLabel = info && info.webp ? 'WebP active' : 'JPEG active';
+    text($('stat-images'), available ? (version + ' (' + fmtLabel + ')') : 'Not installed (original files)');
+    var bytes = info && typeof info.bytes === 'number' ? info.bytes : 0;
+    var files = info && typeof info.files === 'number' ? info.files : 0;
+    var mb = (bytes / (1024 * 1024)).toFixed(1);
+    text($('image-cache-usage'),
+      available
+        ? 'Using ' + mb + ' MB across ' + files + ' resized image' + (files === 1 ? '' : 's')
+        : 'Pillow not installed — install pillow (pip install pillow) to enable WebP resizing.');
+  }
+
+  function clearImageCache() {
+    showStatus('image-cache-status', 'Clearing…');
+    withBusy('image-cache-clear', function () {
+      return request('POST', '/api/admin/images/clear', {}).then(function (result) {
+        if (!result.ok) {
+          showStatus('image-cache-status', errorText(result, 'Clear failed'), 'error');
+          return;
+        }
+        var freedMb = ((result.data.removed_bytes || 0) / (1024 * 1024)).toFixed(1);
+        fillImageUsage(result.data.images || {});
+        showStatus('image-cache-status', 'Freed ' + freedMb + ' MB', 'ok');
+      });
+    });
   }
 
   function fillHlsUsage(info) {
@@ -1661,6 +1691,7 @@
     $('encoder-test').addEventListener('click', testEncoder);
     $('meta-clear').addEventListener('click', clearMetadata);
     if ($('hls-clear')) { $('hls-clear').addEventListener('click', clearHlsCache); }
+    if ($('image-cache-clear')) { $('image-cache-clear').addEventListener('click', clearImageCache); }
     $('os-save').addEventListener('click', saveOpenSubtitles);
     $('os-test').addEventListener('click', testOpenSubtitles);
     $('os-forget').addEventListener('click', forgetOpenSubtitles);

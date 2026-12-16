@@ -560,7 +560,7 @@
    if (video.has_poster) {
     el.heroPoster.classList.remove('hidden');
     setImage(el.heroPosterImg,
-        api.artwork + '?id=' + encodeURIComponent(video.id));
+        api.artwork + '?id=' + encodeURIComponent(video.id) + '&w=480');
    } else {
     el.heroPoster.classList.add('hidden');
    }
@@ -568,7 +568,7 @@
    // A real backdrop is landscape art. An episode's own frame is only a
    // fallback, and a portrait poster is never used here.
    const src = video.has_backdrop
-    ? api.artwork + '?id=' + encodeURIComponent(video.id) + '&kind=backdrop'
+    ? api.artwork + '?id=' + encodeURIComponent(video.id) + '&kind=backdrop&w=960'
     : api.thumbnail + '?id=' + encodeURIComponent(video.id);
    setImage(el.heroImage, src);
    return video;
@@ -812,14 +812,14 @@
 
    if (data.poster_id) {
     setImage(el.seriesPosterImg,
-        api.artwork + '?id=' + encodeURIComponent(data.poster_id));
+        api.artwork + '?id=' + encodeURIComponent(data.poster_id) + '&w=480');
     el.seriesPoster.classList.remove('hidden');
    } else {
     el.seriesPoster.classList.add('hidden');
    }
 
    const backdrop = data.backdrop_id
-    ? api.artwork + '?id=' + encodeURIComponent(data.backdrop_id) + '&kind=backdrop'
+    ? api.artwork + '?id=' + encodeURIComponent(data.backdrop_id) + '&kind=backdrop&w=960'
     : (count ? api.thumbnail + '?id=' + encodeURIComponent(data.episodes[0].id) : '');
    if (backdrop) setImage(el.seriesBackdrop, backdrop);
   }
@@ -867,14 +867,14 @@
    }
 
    if (video.has_poster) {
-    setImage(el.seriesPosterImg, api.artwork + '?id=' + encodeURIComponent(video.id));
+    setImage(el.seriesPosterImg, api.artwork + '?id=' + encodeURIComponent(video.id) + '&w=480');
     el.seriesPoster.classList.remove('hidden');
    } else {
     el.seriesPoster.classList.add('hidden');
    }
    setImage(el.seriesBackdrop,
     video.has_backdrop
-     ? api.artwork + '?id=' + encodeURIComponent(video.id) + '&kind=backdrop'
+     ? api.artwork + '?id=' + encodeURIComponent(video.id) + '&kind=backdrop&w=960'
      : api.thumbnail + '?id=' + encodeURIComponent(video.id));
   }
 
@@ -898,7 +898,7 @@
 
    const posterId = (data && data.poster_id) || (video.has_poster ? video.id : '');
    if (posterId) {
-    setImage(el.seriesPosterImg, api.artwork + '?id=' + encodeURIComponent(posterId));
+    setImage(el.seriesPosterImg, api.artwork + '?id=' + encodeURIComponent(posterId) + '&w=480');
     el.seriesPoster.classList.remove('hidden');
    } else {
     el.seriesPoster.classList.add('hidden');
@@ -906,7 +906,7 @@
    const backdropId = (data && data.backdrop_id) || (video.has_backdrop ? video.id : '');
    setImage(el.seriesBackdrop,
     backdropId
-     ? api.artwork + '?id=' + encodeURIComponent(backdropId) + '&kind=backdrop'
+     ? api.artwork + '?id=' + encodeURIComponent(backdropId) + '&kind=backdrop&w=960'
      : api.thumbnail + '?id=' + encodeURIComponent(video.id));
   }
 
@@ -1213,7 +1213,7 @@
      img.alt = '';
      img.decoding = 'async';
      img.loading = 'lazy';
-     img.src = api.image + '?h=' + encodeURIComponent(member.image);
+     img.src = api.image + '?h=' + encodeURIComponent(member.image) + '&w=160';
      img.addEventListener('error', showInitial);
      portrait.appendChild(img);
     } else {
@@ -1263,7 +1263,7 @@
    syncSeriesPlay(sorted);
    const lead = sorted[0] || group.newest;
    if (lead && lead.has_poster) {
-    setImage(el.seriesPosterImg, api.artwork + '?id=' + encodeURIComponent(lead.id));
+    setImage(el.seriesPosterImg, api.artwork + '?id=' + encodeURIComponent(lead.id) + '&w=480');
     el.seriesPoster.classList.remove('hidden');
    } else {
     el.seriesPoster.classList.add('hidden');
@@ -1271,7 +1271,7 @@
    if (lead) {
     setImage(el.seriesBackdrop,
      lead.has_backdrop
-      ? api.artwork + '?id=' + encodeURIComponent(lead.id) + '&kind=backdrop'
+      ? api.artwork + '?id=' + encodeURIComponent(lead.id) + '&kind=backdrop&w=960'
       : api.thumbnail + '?id=' + encodeURIComponent(lead.id));
    }
 
@@ -1351,7 +1351,7 @@
    if (shape === 'still' || !video.has_poster) {
     return api.thumbnail + '?id=' + encodeURIComponent(video.id);
    }
-   return api.artwork + '?id=' + encodeURIComponent(video.id);
+   return api.artwork + '?id=' + encodeURIComponent(video.id) + '&w=320';
   }
 
   function buildCard(video, episodeStyle) {

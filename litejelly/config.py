@@ -62,6 +62,7 @@ class Config:
     auto_scan: bool = True
     thumbnail_workers: int = 2
     max_cache_mb: int = 512
+    image_max_cache_mb: int = 256
     hls_enabled: bool = True
     hls_max_cache_mb: int = 1024
     allow_hevc_direct: bool = False
@@ -136,6 +137,7 @@ class Config:
             "auto_scan": self.auto_scan,
             "thumbnail_workers": self.thumbnail_workers,
             "max_cache_mb": self.max_cache_mb,
+            "image_max_cache_mb": self.image_max_cache_mb,
             "hls_enabled": self.hls_enabled,
             "hls_max_cache_mb": self.hls_max_cache_mb,
             "allow_hevc_direct": self.allow_hevc_direct,
@@ -268,6 +270,7 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
         auto_scan=bool(raw.get("auto_scan", True)),
         thumbnail_workers=max(1, _coerce_int(raw.get("thumbnail_workers"), default_thumb_workers)),
         max_cache_mb=max(50, _coerce_int(raw.get("max_cache_mb"), 512)),
+        image_max_cache_mb=min(16384, max(32, _coerce_int(raw.get("image_max_cache_mb"), 256))),
         hls_enabled=bool(raw.get("hls_enabled", True)),
         hls_max_cache_mb=min(102400, max(128, _coerce_int(raw.get("hls_max_cache_mb"), 1024))),
         allow_hevc_direct=bool(raw.get("allow_hevc_direct", False)),

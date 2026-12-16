@@ -48,6 +48,7 @@ from .subtitles import (SubtitleService, discover as discover_subtitles,
                         track_id_for)
 from .opensubtitles import OpenSubtitles, OpenSubtitlesError, movie_hash
 from .thumbnails import ThumbnailService
+from .images import ImageService
 from .tracker_routes import TrackerRoutes
 from .tracker_sync import TrackerSyncWorker
 from .trickplay import TrickplayService
@@ -295,6 +296,8 @@ class Application:
             config.trickplay, config.trickplay_interval,
             max_cache_bytes=half_cache,
         )
+        image_bytes = max(32 * 1024 * 1024, getattr(config, "image_max_cache_mb", 256) * 1024 * 1024)
+        self.images = ImageService(config.cache_dir, max_cache_bytes=image_bytes)
         self.static_dir = config.static_dir.resolve()
 
         self.sessions = admin_accounts.SessionStore()
@@ -398,6 +401,7 @@ class Application:
             ("POST", "/api/admin/metadata/forget"): AdminRoutes.admin_metadata_forget,
             ("POST", "/api/admin/metadata/test"): AdminRoutes.admin_metadata_test,
             ("POST", "/api/admin/hls/clear"): AdminRoutes.admin_hls_clear,
+            ("POST", "/api/admin/images/clear"): AdminRoutes.admin_images_clear,
             ("GET", "/api/admin/library/items"): AdminRoutes.admin_library_items,
             ("POST", "/api/admin/library/identify"): AdminRoutes.admin_library_identify,
             ("POST", "/api/admin/encoder/test"): AdminRoutes.admin_encoder_test,
@@ -486,6 +490,9 @@ class Application:
             self.thumbnails = thumbnails
             self.trickplay = trickplay
             self.static_dir = static_dir
+            image_bytes = max(32 * 1024 * 1024, getattr(new_config, "image_max_cache_mb", 256) * 1024 * 1024)
+            self.images.cache_dir = new_config.cache_dir / "images"
+            self.images.update_quota(image_bytes)
             hls_bytes = max(64 * 1024 * 1024, getattr(new_config, "hls_max_cache_mb", 1024) * 1024 * 1024)
             self.hls.tools = tools
             self.hls.hls_dir = new_config.cache_dir / "hls"
@@ -1034,6 +1041,23 @@ class Routes:
         )
 
     @staticmethod
+    def _serve_image_variant(h, target: Path, query, default_content_type: str | None = None):
+        raw_width = query.get("w", [""])[0]
+        if raw_width and getattr(h.app, "images", None) is not None:
+            fmt = query.get("fmt", ["webp"])[0]
+            resized = h.app.images.resize_for(target, raw_width, fmt=fmt)
+            if resized is not None:
+                resized_path, mime = resized
+                h.serve_static_file(resized_path, cache_control="public, max-age=604800",
+                                    content_type=mime)
+                return
+        if default_content_type:
+            h.serve_static_file(target, cache_control="public, max-age=604800",
+                                content_type=default_content_type)
+        else:
+            h.serve_static_file(target, cache_control="public, max-age=604800")
+
+    @staticmethod
     def thumbnail(h, query):
         ok, viewer = h.require_viewer()
         if not ok:
@@ -1045,8 +1069,7 @@ class Routes:
 
         thumb = h.app.thumbnails.cached(path)
         if thumb is not None:
-            h.serve_static_file(thumb, cache_control="public, max-age=604800",
-                                content_type="image/jpeg")
+            Routes._serve_image_variant(h, thumb, query, default_content_type="image/jpeg")
             return
 
         # Not ready: queue it and answer at once. Blocking here would pin one of
@@ -1140,7 +1163,7 @@ class Routes:
             h.send_api_error(HTTPStatus.NOT_FOUND, "No artwork")
             return
 
-        h.serve_static_file(target, cache_control="public, max-age=604800")
+        Routes._serve_image_variant(h, target, query)
 
     @staticmethod
     def series(h, query):
@@ -1317,7 +1340,7 @@ class Routes:
         if target is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "No artwork")
             return
-        h.serve_static_file(target, cache_control="public, max-age=604800")
+        Routes._serve_image_variant(h, target, query)
 
     @staticmethod
     def details(h, query):

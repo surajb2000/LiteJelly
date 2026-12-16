@@ -61,6 +61,7 @@ MODULE_TIERS: dict[str, int] = {
     "config": 1,
     "subtitles": 1,
     "thumbnails": 1,
+    "images": 1,
     "trickplay": 1,
     "opensubtitles": 1,
     "providers": 1,
