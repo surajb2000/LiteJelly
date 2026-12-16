@@ -1,10 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="100%" stop-color="#818cf8"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="16" fill="url(#g)"/>
-  <path d="M25 19l20 13-20 13z" fill="#07090e"/>
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="#0F1418" stroke="#3E484F" stroke-opacity="0.65" stroke-width="1.5"/>
+  <!-- Left faceted L-stem + lower fold -->
+  <polygon points="15,18 24,13 24,42 15,47" fill="#38BDF8"/>
+  <polygon points="15,18 24,13 32,17.5 32,26.5 24,22 24,35" fill="#7DD3FC"/>
+  <polygon points="24,13 32,17.5 32,26.5 24,22" fill="#0EA5E9"/>
+  <polygon points="15,47 24,42 32,37 32,46.5 24,51" fill="#BAE6FD"/>
+  <polygon points="15,41 28,33 28,39.5 15,47" fill="#38BDF8"/>
+  <!-- Right faceted J-wing + play tip -->
+  <polygon points="34,19 43,24 43,40 34,45" fill="#BAE6FD"/>
+  <polygon points="34,27 43,32 51,27.5 43,24" fill="#38BDF8"/>
+  <polygon points="43,24 51,28.5 51,35.5 43,40" fill="#7DD3FC"/>
+  <polygon points="34,37 43,32 51,35.5 43,40" fill="#BAE6FD"/>
+  <polygon points="43,32 51,28.5 51,35.5" fill="#38BDF8"/>
+  <!-- Clean isometric inner cut separating L and J -->
+  <polygon points="24,23.5 31.5,27.5 31.5,38.5 24,42.5" fill="#0F1418"/>
+  <polygon points="31.5,18 34,19.4 34,44.6 31.5,46" fill="#0F1418"/>
 </svg>

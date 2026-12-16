@@ -159,6 +159,7 @@
    authUser: null,
    accounts: [],
    hasUsers: true,
+   hasAdmin: true,
    preferences: {},
    pendingPairCode: '',
    qcState: null,
@@ -744,7 +745,8 @@
 
  async function refreshQuickConnect() {
    stopQuickConnect();
-   if (state.profile !== 'tv') return;
+   const open = state.profile === 'tv' || (el.authQcBox && el.authQcBox.classList.contains('is-open'));
+   if (!open) return;
    if (el.authQcStatus) el.authQcStatus.textContent = 'Generating code...';
    try {
    const resp = await postJSON(API.quickConnect, {});
@@ -831,11 +833,17 @@
 
    const user = document.createElement('span');
    user.className = 'auth-tile-user';
-   user.textContent = '@' + acct.username + (acct.active ? ' \u2022 Active' : '');
+   const roleLabel = acct.role === 'admin' ? 'Admin' : 'Member';
+   user.textContent = '@' + acct.username + ' \u2022 ' + roleLabel;
+
+   const badge = document.createElement('span');
+   badge.className = 'auth-tile-badge';
+   badge.textContent = acct.active ? 'Active session' : 'Signed in';
 
    pick.appendChild(avatar);
    pick.appendChild(name);
    pick.appendChild(user);
+   pick.appendChild(badge);
    pick.addEventListener('click', () => switchAccount(acct.sid));
 
    const out = document.createElement('button');
@@ -852,6 +860,17 @@
    tile.appendChild(out);
    el.authAccountGrid.appendChild(tile);
    });
+   const addTile = document.createElement('div');
+   addTile.className = 'auth-account-tile';
+   addTile.setAttribute('role', 'listitem');
+   const addLink = document.createElement('a');
+   addLink.href = '/admin#panel-users';
+   addLink.className = 'auth-account-pick auth-account-add';
+   addLink.innerHTML = '<span class="auth-tile-avatar" aria-hidden="true">+</span>' +
+    '<span class="auth-tile-name">Add viewer</span>' +
+    '<span class="auth-tile-user">Create in Admin Users</span>';
+   addTile.appendChild(addLink);
+   el.authAccountGrid.appendChild(addTile);
    if (el.authLogoutAll) el.authLogoutAll.classList.toggle('hidden', list.length < 2);
   }
 
@@ -862,6 +881,10 @@
    if (el.authProfilesView) el.authProfilesView.classList.toggle('hidden', !showProfiles);
    if (el.authSigninView) el.authSigninView.classList.toggle('hidden', showProfiles);
    if (el.authBackLibrary) el.authBackLibrary.classList.toggle('hidden', !state.authUser);
+   if (el.authGateFooter) {
+    const name = (el.serverName && el.serverName.textContent) || 'LiteJelly';
+    el.authGateFooter.textContent = name + ' \u2022 ' + (window.location.host || 'Local Network');
+   }
    if (showProfiles) {
    stopQuickConnect();
    renderAuthProfiles();
@@ -870,7 +893,18 @@
    else if (el.authAddAccount) el.authAddAccount.focus();
    } else {
    if (el.authShowProfiles) el.authShowProfiles.classList.toggle('hidden', !accounts.length);
-   if (el.authNoUsersNote) el.authNoUsersNote.classList.toggle('hidden', !!state.hasUsers);
+   if (el.authNoUsersNote) {
+    if (!state.hasAdmin) {
+     el.authNoUsersNote.innerHTML = 'Server setup is not finished yet. Run the 3-step onboarding wizard first.' +
+      '<div><a class="identify-btn identify-btn-primary auth-notice-cta" href="/admin">Start Initial Setup</a></div>';
+     el.authNoUsersNote.classList.remove('hidden');
+    } else if (!state.hasUsers) {
+     el.authNoUsersNote.innerHTML = 'No viewer accounts exist yet. Create one in <a href="/admin">Admin Settings</a> (the server admin account cannot be used to watch).';
+     el.authNoUsersNote.classList.remove('hidden');
+    } else {
+     el.authNoUsersNote.classList.add('hidden');
+    }
+   }
    if (el.authUsername) el.authUsername.focus();
    refreshQuickConnect();
   }
@@ -1184,6 +1218,7 @@
    const session = await getJSON(API.authSession);
    state.authRequired = !!session.auth_required;
    state.hasUsers = session.has_users !== false;
+   state.hasAdmin = session.has_admin !== false;
    state.accounts = Array.isArray(session.accounts) ? session.accounts : [];
    if (session.authenticated && session.user) {
     completeSignedIn(session.user, session.preferences || {}, state.accounts);
@@ -3030,6 +3065,7 @@
    el.authProfilesView = $('#auth-profiles-view');
    el.authAccountGrid = $('#auth-account-grid');
    el.authAddAccount = $('#auth-add-account');
+   el.authLinkTv = $('#auth-link-tv');
    el.authLogoutAll = $('#auth-logout-all');
    el.authSigninView = $('#auth-signin-view');
    el.authShowProfiles = $('#auth-show-profiles');
@@ -3037,6 +3073,10 @@
    el.authLoginForm = $('#auth-login-form');
    el.authUsername = $('#auth-username');
    el.authPassword = $('#auth-password');
+   el.authPasswordToggle = $('#auth-password-toggle');
+   el.authQcToggle = $('#auth-qc-toggle');
+   el.authSigninCard = $('.auth-signin-card');
+   el.authGateFooter = $('#auth-gate-footer');
    el.authError = $('#auth-error');
    el.authSubmit = $('#auth-submit');
    el.authQcBox = $('#auth-qc-box');
@@ -3679,6 +3719,29 @@
   }
    if (el.authLoginForm) el.authLoginForm.addEventListener('submit', submitAuthLogin);
    if (el.authQcRefresh) el.authQcRefresh.addEventListener('click', refreshQuickConnect);
+   if (el.authPasswordToggle && el.authPassword) {
+    el.authPasswordToggle.addEventListener('click', () => {
+     const show = el.authPassword.type === 'password';
+     el.authPassword.type = show ? 'text' : 'password';
+     el.authPasswordToggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+     el.authPasswordToggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+   }
+   function toggleAuthQc(open) {
+    if (!el.authQcBox) return;
+    const next = typeof open === 'boolean' ? open : !el.authQcBox.classList.contains('is-open');
+    el.authQcBox.classList.toggle('is-open', next);
+    if (el.authSigninCard) el.authSigninCard.classList.toggle('has-qc', next);
+    if (next) refreshQuickConnect();
+    else stopQuickConnect();
+   }
+   if (el.authQcToggle) el.authQcToggle.addEventListener('click', () => toggleAuthQc());
+   if (el.authLinkTv) {
+    el.authLinkTv.addEventListener('click', () => {
+     setAuthView('signin');
+     toggleAuthQc(true);
+    });
+   }
 
    el.identifyClose.addEventListener('click', closeIdentifyModal);
    el.identifyCancel.addEventListener('click', closeIdentifyModal);

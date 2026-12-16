@@ -4,16 +4,16 @@
    it renders on the same old engines as the player. */
 
 :root {
-  --bg: #07090e;
-  --panel: #10141c;
-  --panel-2: #0d1219;
-  --line: rgba(255, 255, 255, 0.10);
-  --text: #f8fafc;
-  --muted: #9fb0c4;
+  --bg: #0f1418;
+  --panel: #171c20;
+  --panel-2: #0a0f12;
+  --line: rgba(62, 72, 79, 0.6);
+  --text: #dee3e8;
+  --muted: #bdc8d1;
   --accent: #38bdf8;
-  --accent-ink: #04121f;
-  --danger: #ff6b6b;
-  --ok: #46c07a;
+  --accent-ink: #00354a;
+  --danger: #ffb4ab;
+  --ok: #34d399;
 }
 /* Same self-hosted Inter as the library, declared again because this page
    loads its own stylesheet. Static weights: the variable file needs Chrome 62
@@ -64,13 +64,18 @@ h2 { font-size: 15px; margin: 0 0 14px; font-weight: 600; letter-spacing: .02em;
 }
 
 .bar-inner {
-  max-width: 940px;
+  max-width: 980px;
   margin: 0 auto;
   padding: 14px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
 }
+.bar-brand { display: flex; align-items: center; gap: 10px; }
+.bar-logo-link { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+.brand-logo { display: block; width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--line); }
+.bar-badge { padding: 4px 10px; border-radius: 999px; background: #214b61; color: #bde5ff; font-size: 11px; font-weight: 600; letter-spacing: .03em; }
 
 .link { color: var(--accent); text-decoration: none; font-size: 14px; }
 .link:hover { text-decoration: underline; }
@@ -89,18 +94,122 @@ h2 { font-size: 15px; margin: 0 0 14px; font-weight: 600; letter-spacing: .02em;
 .gate-wrap {
   min-height: calc(100vh - 68px);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 18px;
   padding: 28px 20px 48px;
-  background: radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.14), transparent 52%);
+  background: radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.13), transparent 48%);
 }
+.setup-stepper {
+  width: 100%;
+  max-width: 672px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.setup-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.setup-step.is-active {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.setup-step.is-done {
+  border-color: rgba(52, 211, 153, 0.5);
+  color: var(--ok);
+}
+.step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #252b2e;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+.setup-step.is-active .step-num { background: var(--accent); color: var(--accent-ink); }
+.setup-step.is-done .step-num { background: rgba(52, 211, 153, 0.18); color: var(--ok); }
 .gate-card {
   width: 100%;
-  max-width: 460px;
+  max-width: 440px;
   margin: 0;
   padding: 28px 30px;
+  border-radius: 16px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
 }
+.gate-card.is-setup { max-width: 672px; }
+.gate-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 600px) {
+  .setup-stepper { grid-template-columns: 1fr; }
+  .gate-pair { grid-template-columns: 1fr; }
+}
+.mono-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important; }
+.input-icon-wrap { position: relative; display: flex; align-items: center; }
+.input-leading-icon { position: absolute; left: 12px; color: #87929a; pointer-events: none; }
+.input-icon-wrap input { padding-left: 38px; }
+.input-icon-wrap.has-trailing input { padding-right: 40px; }
+.pw-toggle-btn {
+  position: absolute;
+  right: 6px;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.pw-toggle-btn:hover, .pw-toggle-btn:focus { color: var(--text); outline: none; }
+.setup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.setup-foot-note { font-size: 12px; color: var(--muted); }
+.gate-card.is-setup .setup-footer .btn { width: auto; margin-top: 0; }
+.setup-dirs-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.setup-dir-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.setup-dir-row code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
+.setup-dir-entry { display: flex; flex-wrap: wrap; gap: 12px; }
+.setup-dir-entry .field { margin-bottom: 10px; }
+.setup-dir-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.gate-card.is-setup .setup-dir-actions .btn { width: auto; margin-top: 0; padding: 8px 14px; }
 .gate-eyebrow {
   display: inline-block;
   margin: 0 0 12px;

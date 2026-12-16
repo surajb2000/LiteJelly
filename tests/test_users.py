@@ -200,6 +200,7 @@ class UserAuthHttpTests(unittest.TestCase):
         self.assertFalse(sess["authenticated"])
         self.assertTrue(sess["auth_required"])
         self.assertFalse(sess["has_users"])
+        self.assertTrue(sess["has_admin"])
 
         # Master admin account cannot sign in on the viewer login endpoint.
         st, _, _ = self._req(

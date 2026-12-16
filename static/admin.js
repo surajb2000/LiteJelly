@@ -1170,13 +1170,15 @@
 
   // -- directory picker ----------------------------------------------------
 
-  var picker = { current: '', target: null, opener: null };
+  var picker = { current: '', target: null, targetInput: null, opener: null };
 
-  function openPicker(row) {
-    picker.target = row;
+  function openPicker(row, targetInput) {
+    picker.target = row || null;
+    picker.targetInput = targetInput || null;
     picker.opener = document.activeElement;
     $('picker').hidden = false;
-    var start = row ? row.querySelector('.dir-path').value.trim() : '';
+    var srcInput = targetInput || (row ? row.querySelector('.dir-path') : null);
+    var start = srcInput ? srcInput.value.trim() : '';
     loadPicker(start);
     $('picker-cancel').focus();
   }
@@ -1225,6 +1227,7 @@
     var opener = picker.opener;
     $('picker').hidden = true;
     picker.target = null;
+    picker.targetInput = null;
     picker.opener = null;
     if (opener && typeof opener.focus === 'function' && document.body.contains(opener)) {
       opener.focus();
@@ -1233,23 +1236,83 @@
 
   // -- session -------------------------------------------------------------
 
+  var setupWizard = {
+    step: 1,
+    dirs: [],
+    adminUsername: ''
+  };
+
+  function setStepper(step) {
+    setupWizard.step = step;
+    var nodes = document.querySelectorAll('#setup-stepper .setup-step');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = parseInt(nodes[i].getAttribute('data-step'), 10);
+      nodes[i].classList.toggle('is-active', n === step);
+      nodes[i].classList.toggle('is-done', n < step);
+    }
+  }
+
+  function renderSetupDirs() {
+    var host = $('setup-dirs-list');
+    if (!host) { return; }
+    clear(host);
+    for (var i = 0; i < setupWizard.dirs.length; i++) {
+      (function (idx, item) {
+        var row = document.createElement('div');
+        row.className = 'setup-dir-row';
+        var label = document.createElement('div');
+        var code = document.createElement('code');
+        code.textContent = item.path;
+        var kind = document.createElement('span');
+        kind.className = 'who';
+        kind.textContent = ' (' + (item.content_type || 'mixed') + ')';
+        label.appendChild(code);
+        label.appendChild(kind);
+        var rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'btn danger';
+        rm.style.padding = '5px 10px';
+        rm.textContent = 'Remove';
+        rm.addEventListener('click', function () {
+          setupWizard.dirs.splice(idx, 1);
+          renderSetupDirs();
+        });
+        row.appendChild(label);
+        row.appendChild(rm);
+        host.appendChild(row);
+      })(i, setupWizard.dirs[i]);
+    }
+  }
+
   function showGate(which) {
     $('gate').hidden = false;
     $('main').hidden = true;
     $('who').hidden = true;
     $('sign-out').hidden = true;
+    var isWizard = which === 'setup' || which === 'setup-folders' || which === 'setup-viewers';
+    if ($('setup-stepper')) { $('setup-stepper').hidden = !isWizard; }
+    if ($('gate-card')) { $('gate-card').classList.toggle('is-setup', isWizard); }
+    if ($('bar-badge')) { text($('bar-badge'), isWizard ? 'Initial Server Setup' : 'Admin settings'); }
     $('setup-form').hidden = which !== 'setup';
+    if ($('setup-step-folders')) { $('setup-step-folders').hidden = which !== 'setup-folders'; }
+    if ($('setup-step-viewers')) { $('setup-step-viewers').hidden = which !== 'setup-viewers'; }
     $('setup-remote').hidden = which !== 'setup-remote';
     $('setup-damaged').hidden = which !== 'setup-damaged';
     $('login-form').hidden = which !== 'login';
+    if (which === 'setup') { setStepper(1); }
+    else if (which === 'setup-folders') { setStepper(2); }
+    else if (which === 'setup-viewers') { setStepper(3); }
     var focus = which === 'setup' ? 'setup-username'
+              : which === 'setup-folders' ? 'setup-dir-path'
+              : which === 'setup-viewers' ? 'setup-viewer-username'
               : which === 'login' ? 'login-username' : null;
-    if (focus) { $(focus).focus(); }
+    if (focus && $(focus)) { $(focus).focus(); }
   }
 
   function showSettings(username) {
     $('gate').hidden = true;
     $('main').hidden = false;
+    if ($('bar-badge')) { text($('bar-badge'), 'Admin settings'); }
     text($('who'), username || '');
     $('who').hidden = !username;
     $('sign-out').hidden = false;
@@ -1266,6 +1329,12 @@
       if (data.state === 'setup') {
         if (data.min_password_length) {
           text($('setup-rule'), 'At least ' + data.min_password_length + ' characters.');
+        }
+        if (data.server_name && $('setup-server-name')) {
+          $('setup-server-name').value = data.server_name;
+        }
+        if (data.port && $('setup-port')) {
+          $('setup-port').value = String(data.port);
         }
         showGate(data.can_set_up_here ? 'setup' : 'setup-remote');
         return false;
@@ -1301,8 +1370,79 @@
       }
       $('setup-password').value = '';
       $('setup-confirm').value = '';
-      showSettings(result.data.username);
-      load();
+      setupWizard.adminUsername = result.data.username || 'admin';
+      var patch = {};
+      var sname = $('setup-server-name') ? $('setup-server-name').value.trim() : '';
+      var portVal = $('setup-port') ? parseInt($('setup-port').value, 10) : NaN;
+      if (sname) { patch.server_name = sname; }
+      if (!isNaN(portVal) && portVal >= 1 && portVal <= 65535) { patch.port = portVal; }
+      var saveMeta = Object.keys(patch).length ? request('POST', API, patch) : Promise.resolve({ ok: true });
+      saveMeta.then(function () {
+        if ($('setup-step-folders')) {
+          renderSetupDirs();
+          showGate('setup-folders');
+        } else {
+          showSettings(setupWizard.adminUsername);
+          load();
+        }
+      });
+    });
+  }
+
+  function addSetupFolderFromInput() {
+    if (!$('setup-dir-path')) { return false; }
+    var path = $('setup-dir-path').value.trim();
+    if (!path) { return false; }
+    var kind = $('setup-dir-type') ? $('setup-dir-type').value : 'mixed';
+    setupWizard.dirs.push({ path: path, content_type: kind, label: '' });
+    $('setup-dir-path').value = '';
+    renderSetupDirs();
+    return true;
+  }
+
+  function saveSetupFolders() {
+    gateError('setup-folders-error', '');
+    addSetupFolderFromInput();
+    if (!setupWizard.dirs.length) {
+      showGate('setup-viewers');
+      return;
+    }
+    request('POST', API, { media_dirs: setupWizard.dirs }).then(function (result) {
+      if (!result.ok) {
+        gateError('setup-folders-error', errorText(result, 'Could not save folders.'));
+        return;
+      }
+      showGate('setup-viewers');
+    });
+  }
+
+  function submitSetupViewer(event) {
+    event.preventDefault();
+    gateError('setup-viewer-error', '');
+    var uname = $('setup-viewer-username') ? $('setup-viewer-username').value.trim() : '';
+    var dname = $('setup-viewer-name') ? $('setup-viewer-name').value.trim() : '';
+    var pw = $('setup-viewer-password') ? $('setup-viewer-password').value : '';
+    if (!uname && !pw) {
+      window.location.href = '/';
+      return;
+    }
+    if (!uname || !pw) {
+      gateError('setup-viewer-error', 'Enter both a viewer username and password, or open Admin Console.');
+      return;
+    }
+    request('POST', '/api/admin/users', {
+      username: uname,
+      display_name: dname || uname,
+      password: pw,
+      role: 'member',
+      allow_all_dirs: true
+    }).then(function (result) {
+      if (!result.ok) {
+        gateError('setup-viewer-error', errorText(result, 'Could not create viewer.'));
+        return;
+      }
+      $('setup-viewer-password').value = '';
+      window.location.href = '/';
     });
   }
 
@@ -1456,13 +1596,40 @@
     });
     $('picker-cancel').addEventListener('click', closePicker);
     $('picker-choose').addEventListener('click', function () {
-      if (picker.target && picker.current) {
-        picker.target.querySelector('.dir-path').value = picker.current;
+      if (picker.current) {
+        if (picker.targetInput) { picker.targetInput.value = picker.current; }
+        else if (picker.target) { picker.target.querySelector('.dir-path').value = picker.current; }
       }
       closePicker();
     });
     $('setup-form').addEventListener('submit', submitSetup);
+    if ($('setup-dir-add')) { $('setup-dir-add').addEventListener('click', addSetupFolderFromInput); }
+    if ($('setup-dir-browse')) {
+      $('setup-dir-browse').addEventListener('click', function () {
+        openPicker(null, $('setup-dir-path'));
+      });
+    }
+    if ($('setup-folders-skip')) {
+      $('setup-folders-skip').addEventListener('click', function () { showGate('setup-viewers'); });
+    }
+    if ($('setup-folders-next')) { $('setup-folders-next').addEventListener('click', saveSetupFolders); }
+    if ($('setup-step-viewers')) { $('setup-step-viewers').addEventListener('submit', submitSetupViewer); }
+    if ($('setup-open-admin')) {
+      $('setup-open-admin').addEventListener('click', function () {
+        showSettings(setupWizard.adminUsername || 'admin');
+        load();
+      });
+    }
     $('login-form').addEventListener('submit', submitLogin);
+    if ($('login-password-toggle') && $('login-password')) {
+      $('login-password-toggle').addEventListener('click', function () {
+        var pw = $('login-password');
+        var show = pw.type === 'password';
+        pw.type = show ? 'text' : 'password';
+        this.setAttribute('aria-pressed', show ? 'true' : 'false');
+        this.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      });
+    }
     $('acct-save').addEventListener('click', submitPassword);
     $('sign-out').addEventListener('click', signOut);
     $('log-refresh').addEventListener('click', loadLogs);

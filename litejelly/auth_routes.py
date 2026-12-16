@@ -113,6 +113,7 @@ class AuthRoutes:
             "authenticated": viewer is not None,
             "auth_required": app.viewer_auth_required(),
             "has_users": app.progress.has_users(),
+            "has_admin": app.credentials is not None,
             "user": public_user(viewer),
             "preferences": prefs,
             "accounts": accounts,

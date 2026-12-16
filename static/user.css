@@ -12,28 +12,29 @@
 
 /* Material You surfaces on /user */
 :root {
-  --accent-ink: #04121f;
+  --accent-ink: #00354a;
   --accent-glow: rgba(56, 189, 248, 0.25);
 }
 [data-theme="oled"] {
   --bg: #000000;
-  --panel: #0c0f16;
-  --panel-2: #07090e;
+  --panel: #0a0c10;
+  --panel-2: #000000;
 }
 [data-theme="slate"] {
-  --bg: #0e1624;
-  --panel: #172235;
-  --panel-2: #111928;
+  --bg: #121923;
+  --panel: #182230;
+  --panel-2: #0c121a;
 }
 [data-theme="daylight"] {
-  --bg: #f1f5f9;
-  --panel: #ffffff;
-  --panel-2: #f8fafc;
-  --border: rgba(15, 23, 42, 0.14);
-  --text: #0f172a;
-  --muted: #475569;
+  --bg: #f5faff;
+  --panel: #eff4f9;
+  --panel-2: #ffffff;
+  --line: rgba(189, 200, 209, 0.85);
+  --border: rgba(189, 200, 209, 0.85);
+  --text: #171c20;
+  --muted: #3e484f;
   --ok: #15803d;
-  --danger: #dc2626;
+  --danger: #ba1a1a;
 }
 [data-theme="daylight"] .bar {
   background: rgba(248, 250, 252, 0.88);

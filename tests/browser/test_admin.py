@@ -90,7 +90,7 @@ class AdminKeyTests(unittest.TestCase):
                           content_type=mimetypes.guess_type(target.name)[0] or "text/plain")
             return
         if parsed.path == "/api/admin/session":
-            data = {"state": "ready", "username": "admin"}
+            data = getattr(self, "session_payload", {"state": "ready", "username": "admin"})
         elif parsed.path == "/api/admin/settings":
             if route.request.method == "POST":
                 self.settings_posts += 1
@@ -129,8 +129,19 @@ class AdminKeyTests(unittest.TestCase):
             return
         elif parsed.path == "/api/profiles":
             data = {"profiles": self.profiles, "default": self.profiles[0]["id"]}
+        elif parsed.path == "/api/admin/setup":
+            body = json.loads(route.request.post_data or "{}")
+            self.setup_posts = getattr(self, "setup_posts", [])
+            self.setup_posts.append(body)
+            data = {"ok": True, "username": body.get("username", "admin")}
         elif parsed.path == "/api/admin/users":
-            data = {"ok": True, "users": [], "sessions": [], "require_viewer_login": True}
+            if route.request.method == "POST":
+                body = json.loads(route.request.post_data or "{}")
+                self.user_posts = getattr(self, "user_posts", [])
+                self.user_posts.append(body)
+                data = {"ok": True, "user": {"id": 1, "username": body.get("username", "")}}
+            else:
+                data = {"ok": True, "users": [], "sessions": [], "require_viewer_login": True}
         elif parsed.path == "/api/admin/hls/clear":
             data = {"ok": True, "removed_bytes": 0,
                     "hls": {"bytes": 0, "sessions": 0, "active": 0}}
@@ -292,6 +303,41 @@ class AdminKeyTests(unittest.TestCase):
         self.page.locator("#save").click()
         expect(self.page.locator("#save-status")).to_contain_text("Saved")
         self.assertFalse(self.settings_payloads[-1]["allow_viewer_identify"])
+
+    def test_first_time_setup_three_step_wizard(self):
+        self.session_payload = {
+            "state": "setup", "can_set_up_here": True,
+            "min_password_length": 8, "server_name": "LiteJelly", "port": 8000,
+        }
+        self.page.goto(ORIGIN + "/admin")
+        expect(self.page.locator("#setup-stepper")).to_be_visible()
+        expect(self.page.locator("#setup-form")).to_be_visible()
+        expect(self.page.locator('#setup-stepper [data-step="1"]')).to_have_class(
+            "setup-step is-active"
+        )
+        self.page.locator("#setup-server-name").fill("Home Cinema")
+        self.page.locator("#setup-password").fill("SetupPass1!")
+        self.page.locator("#setup-confirm").fill("SetupPass1!")
+        self.page.locator("#setup-submit-btn").click()
+
+        expect(self.page.locator("#setup-step-folders")).to_be_visible()
+        expect(self.page.locator('#setup-stepper [data-step="1"]')).to_have_class(
+            "setup-step is-done"
+        )
+        self.assertEqual(self.setup_posts[0]["username"], "admin")
+        self.page.locator("#setup-dir-path").fill("/media/anime")
+        self.page.locator("#setup-dir-type").select_option("anime")
+        self.page.locator("#setup-dir-add").click()
+        expect(self.page.locator("#setup-dirs-list .setup-dir-row")).to_have_count(1)
+        self.page.locator("#setup-folders-next").click()
+
+        expect(self.page.locator("#setup-step-viewers")).to_be_visible()
+        self.assertEqual(self.settings_payloads[-1]["media_dirs"][0]["path"], "/media/anime")
+        self.page.locator("#setup-viewer-username").fill("alice")
+        self.page.locator("#setup-viewer-name").fill("Alice")
+        self.page.locator("#setup-viewer-password").fill("ViewerPass1!")
+        self.page.locator("#setup-open-admin").click()
+        expect(self.page.locator("#main")).to_be_visible()
 
 
 if __name__ == "__main__":

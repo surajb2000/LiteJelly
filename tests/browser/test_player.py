@@ -194,8 +194,12 @@ class PlayerTests(unittest.TestCase):
                 "cast": [],
             }
         elif parsed.path == "/api/auth/session":
-            data = {"authenticated": False, "auth_required": False,
-                    "has_users": False, "accounts": []}
+            data = getattr(self, "auth_session_payload", {
+                "authenticated": False, "auth_required": False,
+                "has_users": False, "has_admin": True, "accounts": [],
+            })
+        elif parsed.path == "/api/auth/quick-connect":
+            data = {"code": "ABC123", "secret": "sec", "qr_svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect width='10' height='10'/></svg>", "status": "pending"}
         elif parsed.path == "/api/auth/preferences":
             data = {"ok": True, "preferences": {}}
         elif parsed.path == "/api/events":
@@ -641,6 +645,32 @@ class PlayerTests(unittest.TestCase):
         self.page.locator("#series-back").click()
         expect(self.page.locator("#series-hero")).to_be_hidden()
         self.assertNotIn("film=", self.page.evaluate("window.location.search"))
+
+    def test_auth_signin_password_toggle_and_whos_watching_cards(self):
+        self.auth_session_payload = {
+            "authenticated": False, "auth_required": True,
+            "has_users": True, "has_admin": True,
+            "accounts": [
+                {"sid": "s1", "username": "alice", "display_name": "Alice", "role": "member", "active": True},
+            ],
+        }
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.goto(ORIGIN)
+        expect(self.page.locator("#auth-profiles-view")).to_be_visible()
+        expect(self.page.locator("#auth-account-grid .auth-account-tile")).to_have_count(2)
+        expect(self.page.locator("#auth-account-grid")).to_contain_text("Alice")
+        expect(self.page.locator("#auth-account-grid")).to_contain_text("Add viewer")
+
+        self.page.locator("#auth-add-account").click()
+        expect(self.page.locator("#auth-signin-view")).to_be_visible()
+        pw = self.page.locator("#auth-password")
+        expect(pw).to_have_attribute("type", "password")
+        self.page.locator("#auth-password-toggle").click()
+        expect(pw).to_have_attribute("type", "text")
+        expect(self.page.locator("#auth-qc-box")).to_be_hidden()
+        self.page.locator("#auth-qc-toggle").click()
+        expect(self.page.locator("#auth-qc-box")).to_be_visible()
+        expect(self.page.locator("#auth-qc-code")).to_have_text("ABC123")
 
 
 if __name__ == "__main__":

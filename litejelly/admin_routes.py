@@ -303,11 +303,16 @@ class AdminRoutes:
             h.send_json({"state": "damaged"})
             return
         if app.credentials is None:
-            h.send_json({
+            can_here = admin_auth.is_loopback(client)
+            payload = {
                 "state": "setup",
-                "can_set_up_here": admin_auth.is_loopback(client),
+                "can_set_up_here": can_here,
                 "min_password_length": admin_accounts.MIN_PASSWORD_LENGTH,
-            })
+            }
+            if can_here:
+                payload["server_name"] = app.config.server_name
+                payload["port"] = app.config.port
+            h.send_json(payload)
             return
 
         username = app.sessions.validate(admin_auth.session_token(h.headers))
