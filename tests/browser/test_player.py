@@ -209,6 +209,8 @@ class PlayerTests(unittest.TestCase):
             return
         elif parsed.path == "/api/skip":
             data = {"skip_segments": [], "skip_pending": False}
+        elif parsed.path == "/api/trackers/item":
+            data = {"mappings": {}, "synced": {}, "providers": ["anilist", "mal", "trakt"]}
         elif parsed.path == "/api/profiles":
             data = {"profiles": self.profiles, "default": self.profiles[0]["id"]}
         elif parsed.path == "/api/config":
@@ -766,6 +768,66 @@ class PlayerTests(unittest.TestCase):
         expect(search).to_have_value("")
         expect(self.page.locator("#search-clear")).to_be_hidden()
         expect(self.page.locator("#active-filter-bar")).to_be_hidden()
+
+    def test_series_detail_theme_studio_and_tracker_modal(self):
+        artifacts = ROOT / "test-results" / "browser"
+        artifacts.mkdir(parents=True, exist_ok=True)
+        self.library_videos = [
+            {
+                "id": "ep1", "title": "The Mentalist", "name": "Pilot",
+                "filename": "The Mentalist S01E01.mkv", "category": "shows",
+                "series_id": "ment1", "series_title": "The Mentalist",
+                "season": 1, "episode": 1, "episode_title": "Pilot",
+                "extension": "mkv", "size": 1024, "modified_ts": 10,
+                "modified": "2026-01-01T00:00:00Z", "genres": ["Crime"],
+            },
+            {
+                "id": "ep2", "title": "The Mentalist", "name": "Red Hair",
+                "filename": "The Mentalist S02E01.mkv", "category": "shows",
+                "series_id": "ment1", "series_title": "The Mentalist",
+                "season": 2, "episode": 1, "episode_title": "Red Hair",
+                "extension": "mkv", "size": 1024, "modified_ts": 20,
+                "modified": "2026-01-02T00:00:00Z", "genres": ["Crime"],
+            },
+        ]
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.goto(ORIGIN)
+
+        self.page.locator("#main-nav .nav-link[data-category='shows']").click()
+        self.page.locator("#video-grid .series-card").first.click()
+        expect(self.page.locator("#series-hero")).to_be_visible()
+        expect(self.page.locator("#season-episode-count")).to_have_text("2 episodes")
+        expect(self.page.locator("#season-chips .pill-glider")).to_have_count(1)
+
+        self.page.locator("#season-chips .chip[data-season='1']").click()
+        expect(self.page.locator("#season-episode-count")).to_have_text("1 episode")
+        watch_btn = self.page.locator(".episode-watch").first
+        watch_btn.click()
+        expect(watch_btn).to_have_class(re.compile(r"\bis-watched\b"))
+        self.page.screenshot(path=str(artifacts / "series_detail_phase4_desktop.png"))
+
+        # User dropdown shows active surface tag and opens two-column Theme Studio.
+        self.page.locator("#account-btn").click()
+        expect(self.page.locator("#menu-theme-tag")).to_have_text("Obsidian")
+        self.page.locator("#menu-theme").click()
+        expect(self.page.locator("#theme-modal")).to_be_visible()
+        self.page.locator("#theme-surface-group button[data-surface='slate']").click()
+        self.page.locator("#theme-seed-group button[data-seed='amber']").click()
+        expect(self.page.locator("html")).to_have_attribute("data-theme", "slate")
+        expect(self.page.locator("#theme-seed-label")).to_have_text("Cinema Amber")
+        expect(self.page.locator("#menu-theme-tag")).to_have_text("Slate")
+        self.page.screenshot(path=str(artifacts / "themes_studio_phase4_desktop.png"))
+        self.page.locator("#theme-done").click()
+        expect(self.page.locator("#theme-modal")).to_be_hidden()
+
+        # Trackers modal uses Tap Pill Glide on provider chips.
+        self.page.locator("#series-tracker-btn").click()
+        expect(self.page.locator("#trackers-modal")).to_be_visible()
+        trakt_btn = self.page.locator("#tracker-provider-group button[data-tracker-provider='trakt']")
+        trakt_btn.click()
+        expect(trakt_btn).to_have_class(re.compile(r"\bactive\b"))
+        expect(self.page.locator("#tracker-provider-group .pill-glider")).to_have_count(1)
+        self.page.locator("#trackers-close").click()
 
 
 if __name__ == "__main__":

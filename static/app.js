@@ -685,6 +685,24 @@
     ? theme.custom
     : (SEED_HEX[theme.seed] || '#38bdf8');
   }
+   if (el.menuThemeTag) {
+   const surfNames = { obsidian: 'Obsidian', oled: 'OLED', slate: 'Slate', daylight: 'Daylight' };
+   el.menuThemeTag.textContent = surfNames[theme.surface] || 'Obsidian';
+  }
+   if (el.themeSeedLabel) {
+   const seedNames = {
+    sky: 'Glacier Sky', amber: 'Cinema Amber', rose: 'Sakura Rose',
+    emerald: 'Sage Mint', violet: 'Twilight Violet', cobalt: 'Cobalt'
+   };
+   el.themeSeedLabel.textContent = theme.seed === 'custom' && theme.custom
+    ? String(theme.custom).toUpperCase()
+    : (seedNames[theme.seed] || 'Glacier Sky');
+  }
+   if (el.themeSavedNote) {
+   const who = (state.authUser && (state.authUser.display_name || state.authUser.username))
+    || (state.viewer && state.viewer.name) || '';
+   el.themeSavedNote.textContent = who ? 'Saved for ' + who : 'Saved per user';
+  }
   }
 
  function themeModalOpen() {
@@ -1089,10 +1107,15 @@
 
  function setTrackerSearchProvider(provider) {
    state.trackerProvider = provider || 'anilist';
+   let activeBtn = null;
    if (el.trackerProviderGroup) {
    $$('button[data-tracker-provider]', el.trackerProviderGroup).forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.trackerProvider === state.trackerProvider);
+    const on = btn.dataset.trackerProvider === state.trackerProvider;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    if (on) activeBtn = btn;
    });
+   glidePill(el.trackerProviderGroup, activeBtn);
   }
   }
 
@@ -1167,6 +1190,7 @@
    if (el.trackerSearchInput) el.trackerSearchInput.value = itemTitle || '';
    setTrackerSearchProvider(mediaKind === 'anime' ? 'anilist' : 'trakt');
    el.trackersModal.classList.remove('hidden');
+   glidePill(el.trackerProviderGroup, $('.chip.active', el.trackerProviderGroup), true);
    if (el.trackersClose) el.trackersClose.focus();
    await refreshTrackersState();
   }
@@ -3070,6 +3094,7 @@
    el.userMenuName = $('#user-menu-name');
    el.userMenuSub = $('#user-menu-sub');
    el.menuTheme = $('#menu-theme');
+   el.menuThemeTag = $('#menu-theme-tag');
    el.menuUserSettings = $('#menu-user-settings');
    el.menuAdmin = $('#menu-admin');
    el.menuSwitchUser = $('#menu-switch-user');
@@ -3077,10 +3102,13 @@
    el.menuLogout = $('#menu-logout');
    el.themeModal = $('#theme-modal');
    el.themeClose = $('#theme-close');
+   el.themeDone = $('#theme-done');
    el.themeReset = $('#theme-reset');
    el.themeSurfaceGroup = $('#theme-surface-group');
    el.themeSeedGroup = $('#theme-seed-group');
    el.themeCustomColor = $('#theme-custom-color');
+   el.themeSeedLabel = $('#theme-seed-label');
+   el.themeSavedNote = $('#theme-saved-note');
    el.authGate = $('#auth-gate');
    el.authBackLibrary = $('#auth-back-library');
    el.authProfilesView = $('#auth-profiles-view');
@@ -3156,6 +3184,7 @@
    el.seriesPlay = $('#series-play');
    el.seriesTrackerBtn = $('#series-tracker-btn');
    el.episodeSection = $('#episode-list-section');
+   el.seasonEpisodeCount = $('#season-episode-count');
    el.episodeList = $('#episode-list');
    el.castSection = $('#cast-section');
    el.castRow = $('#cast-row');
@@ -3289,6 +3318,7 @@
    if (el.seasonChips) glidePill(el.seasonChips, $('.chip.active', el.seasonChips), snap);
    if (el.identifyKindGroup) glidePill(el.identifyKindGroup, $('.chip.active', el.identifyKindGroup), snap);
    if (el.identifyScopeGroup) glidePill(el.identifyScopeGroup, $('.chip.active', el.identifyScopeGroup), snap);
+   if (el.trackerProviderGroup) glidePill(el.trackerProviderGroup, $('.chip.active', el.trackerProviderGroup), snap);
   }
 
  function syncChipGroup(group, key) {
@@ -3400,6 +3430,8 @@
    el.identifySearchBtn.disabled = false;
 
    el.identifyModal.classList.remove('hidden');
+   glidePill(el.identifyKindGroup, $('.chip.active', el.identifyKindGroup), true);
+   if (hasFolder) glidePill(el.identifyScopeGroup, $('.chip.active', el.identifyScopeGroup), true);
    el.identifyQuery.focus();
    el.identifyQuery.select();
   }
@@ -3819,6 +3851,9 @@
   }
    if (el.themeReset) {
    el.themeReset.addEventListener('click', () => applyTheme(DEFAULT_THEME, true));
+  }
+   if (el.themeDone) {
+   el.themeDone.addEventListener('click', closeThemeModal);
   }
    if (el.authLoginForm) el.authLoginForm.addEventListener('submit', submitAuthLogin);
    if (el.authQcRefresh) el.authQcRefresh.addEventListener('click', refreshQuickConnect);

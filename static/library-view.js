@@ -966,6 +966,11 @@
    const visible = state.season === 'all'
     ? rows : rows.filter(row => String(row.season) === state.season);
 
+   if (el.seasonEpisodeCount) {
+    const n = visible.length;
+    el.seasonEpisodeCount.textContent = n + (n === 1 ? ' episode' : ' episodes');
+   }
+
    const fragment = document.createDocumentFragment();
    visible.forEach(row => fragment.appendChild(buildEpisodeRow(row)));
    el.episodeList.replaceChildren(fragment);

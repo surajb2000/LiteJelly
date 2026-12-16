@@ -33,7 +33,7 @@
 <button id="account-btn" type="button" class="viewer-btn account-chip hidden" title="Account menu" aria-label="User menu" aria-haspopup="menu" aria-expanded="false" aria-controls="user-menu"></button>
 <div id="user-menu" class="user-menu hidden" role="menu" aria-labelledby="account-btn">
 <div class="user-menu-head"><div id="user-menu-name" class="user-menu-name"></div><div id="user-menu-sub" class="user-menu-sub"></div></div>
-<button id="menu-theme" class="user-menu-item" type="button" role="menuitem"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg><span>Themes</span></button>
+<button id="menu-theme" class="user-menu-item" type="button" role="menuitem"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg><span class="user-menu-label">Themes</span><span id="menu-theme-tag" class="user-menu-tag">Obsidian</span></button>
 <a id="menu-user-settings" class="user-menu-item" href="/user" role="menuitem"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg><span>User settings</span></a>
 <a id="menu-admin" class="user-menu-item user-menu-admin" href="/admin" role="menuitem"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg><span>Admin panel</span></a>
 <button id="menu-switch-user" class="user-menu-item" type="button" role="menuitem"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg><span>Switch user</span></button>
@@ -78,7 +78,7 @@
 </div>
 </section>
 <div id="season-chips" class="filter-chips season-chips hidden" role="group" aria-label="Filter by season"></div>
-<section id="episode-list-section" class="episode-section hidden"><h2 class="rail-title">Episodes</h2><div id="episode-list" class="episode-list"></div></section>
+<section id="episode-list-section" class="episode-section hidden"><div class="episode-section-head"><h2 class="rail-title">Episodes</h2><span id="season-episode-count" class="episode-count"></span></div><div id="episode-list" class="episode-list"></div></section>
 
 <section id="cast-section" class="rail-section hidden" aria-labelledby="cast-heading"><h2 id="cast-heading" class="rail-title">Cast</h2><div id="cast-row" class="rail cast-rail" role="list"></div></section>
 <section id="continue-section" class="rail-section hidden" aria-labelledby="continue-heading"><h2 id="continue-heading" class="rail-title">Continue watching</h2><div id="continue-row" class="rail" role="list"></div></section>
@@ -255,18 +255,19 @@
 </div>
 </div>
 <div id="theme-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="theme-modal-title">
-<div class="identify-panel account-panel">
+<div class="identify-panel theme-panel">
 <div class="identify-head">
-<div class="identify-head-text"><h2 id="theme-modal-title">Theme &amp; Colors</h2><p class="identify-sub">Material You surface and accent colors. Saved per user.</p></div>
+<div class="identify-head-text"><h2 id="theme-modal-title">Themes &amp; Appearance</h2><p class="identify-sub">Choose your surface palette and Material You accent seed</p></div>
 <button id="theme-close" class="icon-btn identify-close" type="button" aria-label="Close theme dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
 </div>
-<div class="identify-controls">
+<div class="theme-studio-grid">
+<div class="theme-studio-controls">
 <div class="identify-field"><span class="identify-label">Surface</span>
-<div id="theme-surface-group" class="identify-chip-group" role="radiogroup" aria-label="Surface style">
-<button type="button" class="chip active" data-surface="obsidian" aria-checked="true">Obsidian</button>
-<button type="button" class="chip" data-surface="oled" aria-checked="false">OLED Black</button>
-<button type="button" class="chip" data-surface="slate" aria-checked="false">Cinema Slate</button>
-<button type="button" class="chip" data-surface="daylight" aria-checked="false">Daylight</button>
+<div id="theme-surface-group" class="theme-surface-grid" role="radiogroup" aria-label="Surface style">
+<button type="button" class="surface-card active" data-surface="obsidian" aria-checked="true"><span class="surface-mini surface-mini-obsidian" aria-hidden="true"><span class="surface-mini-bar"></span><span class="surface-mini-card"></span></span><span class="surface-card-name">Obsidian</span><span class="surface-card-sub">Default Studio</span></button>
+<button type="button" class="surface-card" data-surface="oled" aria-checked="false"><span class="surface-mini surface-mini-oled" aria-hidden="true"><span class="surface-mini-bar"></span><span class="surface-mini-card"></span></span><span class="surface-card-name">OLED Black</span><span class="surface-card-sub">Pure #000</span></button>
+<button type="button" class="surface-card" data-surface="slate" aria-checked="false"><span class="surface-mini surface-mini-slate" aria-hidden="true"><span class="surface-mini-bar"></span><span class="surface-mini-card"></span></span><span class="surface-card-name">Cinema Slate</span><span class="surface-card-sub">Cool Dusk</span></button>
+<button type="button" class="surface-card" data-surface="daylight" aria-checked="false"><span class="surface-mini surface-mini-daylight" aria-hidden="true"><span class="surface-mini-bar"></span><span class="surface-mini-card"></span></span><span class="surface-card-name">Daylight</span><span class="surface-card-sub">High Contrast</span></button>
 </div></div>
 <div class="identify-field"><span class="identify-label">Material You Seed</span>
 <div id="theme-seed-group" class="theme-swatches" role="radiogroup" aria-label="Accent color preset">
@@ -277,9 +278,21 @@
 <button type="button" class="theme-swatch" data-seed="violet" title="Twilight Violet" aria-label="Twilight Violet" style="background:#a78bfa"></button>
 <button type="button" class="theme-swatch" data-seed="cobalt" title="Cobalt" aria-label="Cobalt" style="background:#60a5fa"></button>
 <label class="theme-custom-wrap" title="Pick custom seed color"><span class="sr-only">Custom accent color</span><input id="theme-custom-color" type="color" value="#38bdf8"></label>
+<span id="theme-seed-label" class="theme-seed-label">Glacier Sky</span>
 </div></div>
 </div>
-<div class="identify-actions"><button id="theme-reset" class="identify-btn identify-btn-secondary" type="button">Reset default</button></div>
+<div class="theme-preview-col" aria-hidden="true">
+<div class="theme-preview-head"><span class="identify-label">Live preview</span><span id="theme-saved-note" class="theme-saved-note">Saved per user</span></div>
+<div class="theme-preview-stage">
+<div class="theme-preview-nav"><span class="theme-preview-dot"></span><span class="theme-preview-pill active">Home</span><span class="theme-preview-pill">Shows</span><span class="theme-preview-pill">Films</span></div>
+<div class="theme-preview-card">
+<div class="theme-preview-thumb"><span class="theme-preview-badge">MKV</span><span class="theme-preview-progress"><span></span></span></div>
+<div class="theme-preview-meta"><span class="theme-preview-title">Featured Showcase</span><span class="theme-preview-sub">4K HDR • 68% watched</span><span class="theme-preview-cta">▶ Resume</span></div>
+</div>
+</div>
+</div>
+</div>
+<div class="identify-actions theme-actions"><button id="theme-reset" class="identify-btn identify-btn-secondary" type="button">Reset default</button><button id="theme-done" class="identify-btn identify-btn-primary" type="button">Done</button></div>
 </div>
 </div>
 <div id="viewer-picker" class="viewer-picker hidden" role="dialog" aria-modal="true" aria-labelledby="viewer-picker-title">
