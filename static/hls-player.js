@@ -36,12 +36,16 @@
     const hls = ctx.hls;
     const metrics = ctx.metrics;
 
-    if (!initial && ctx.hlsActive()) {
-      const localTarget = Math.max(0, target - hls.anchor + metrics.timelineBias);
-      if (localTarget >= 0 && (ctx.isBuffered(localTarget) ||
-          (hls.maxLocalEnd > 0 && localTarget <= hls.maxLocalEnd + 2))) {
-        video.currentTime = localTarget;
-        return;
+    if (!initial && !ctx.forceRestart && ctx.hlsActive()) {
+      const rawLocal = target - hls.anchor + metrics.timelineBias;
+      const minStart = typeof hls.minLocalStart === 'number' ? hls.minLocalStart : 0;
+      if (rawLocal >= -0.25 && rawLocal >= minStart - 0.25) {
+        const localTarget = Math.max(0, rawLocal);
+        if (ctx.isBuffered(localTarget) ||
+            (hls.maxLocalEnd > 0 && localTarget <= hls.maxLocalEnd + 2)) {
+          video.currentTime = localTarget;
+          return;
+        }
       }
     }
 
@@ -83,6 +87,7 @@
     ctx.teardownHls();
     const serial = hls.serial;
     hls.plan = plan;
+    hls.lastData = Date.now();
     hls.anchor = typeof sessData.anchor === 'number' ? sessData.anchor : point.landing;
     state.offset = hls.anchor;
     metrics.appliedOffset = hls.anchor;
@@ -93,30 +98,82 @@
 
     const startPos = Math.max(0, target - hls.anchor + metrics.timelineBias);
 
+    let recoveryStarted = false;
+    function recoverHls(resumeAt, reason) {
+      if (recoveryStarted || serial !== hls.serial || !ctx.session.active || state.playback !== plan) return;
+      recoveryStarted = true;
+      if ((hls.sessionRecoveries || 0) >= 2) {
+        ctx.fallbackFromHls(reason, resumeAt);
+        return;
+      }
+      hls.sessionRecoveries = (hls.sessionRecoveries || 0) + 1;
+      metrics.reconnects++;
+      metrics.lastReconnectAt = Date.now();
+      if (ctx.showBuffering) ctx.showBuffering(true);
+      const nextOp = ctx.session.next('source');
+      startHlsStream({
+        plan: plan,
+        target: Math.max(0, resumeAt || 0),
+        initial: false,
+        forward: false,
+        forceRestart: true,
+        operation: nextOp,
+        state: state,
+        session: ctx.session,
+        video: video,
+        hls: hls,
+        metrics: metrics,
+        hlsActive: ctx.hlsActive,
+        isBuffered: ctx.isBuffered,
+        nativeHlsSupported: ctx.nativeHlsSupported,
+        teardownHls: ctx.teardownHls,
+        fallbackFromHls: ctx.fallbackFromHls,
+        recordChunkMetrics: ctx.recordChunkMetrics,
+        resolveLanding: ctx.resolveLanding,
+        beginPlayback: ctx.beginPlayback,
+        attachSubtitleTracks: ctx.attachSubtitleTracks,
+        showBuffering: ctx.showBuffering,
+        showToast: ctx.showToast,
+        displayTime: ctx.displayTime,
+        onRealign: ctx.onRealign
+      });
+    }
+    hls.recoverFn = recoverHls;
+
     if (useHlsJs) {
       const inst = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
-        maxBufferLength: 45,
-        maxMaxBufferLength: 90,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 60,
         backBufferLength: 30,
-        fragLoadingMaxRetry: 6,
-        manifestLoadingMaxRetry: 4,
-        levelLoadingMaxRetry: 4,
+        maxBufferHole: 0.5,
+        fragLoadingMaxRetry: 4,
+        manifestLoadingMaxRetry: 3,
+        levelLoadingMaxRetry: 3,
         startPosition: startPos > 0.25 ? startPos : -1
       });
       hls.instance = inst;
       let networkRetries = 0;
+      let mediaRetries = 0;
+      let lastMediaRecover = 0;
 
       inst.on(Hls.Events.LEVEL_UPDATED, (ev, data) => {
         if (serial !== hls.serial) return;
         const details = data && data.details;
+        if (details && Array.isArray(details.fragments) && details.fragments.length) {
+          const firstFrag = details.fragments[0];
+          const lastFrag = details.fragments[details.fragments.length - 1];
+          if (typeof firstFrag.start === 'number') hls.minLocalStart = firstFrag.start;
+          if (typeof lastFrag.end === 'number') hls.maxLocalEnd = Math.max(hls.maxLocalEnd, lastFrag.end);
+        }
         if (details && typeof details.totalduration === 'number') {
           hls.maxLocalEnd = Math.max(hls.maxLocalEnd, details.totalduration);
         }
       });
       inst.on(Hls.Events.FRAG_LOADED, (ev, data) => {
         if (serial !== hls.serial) return;
+        hls.lastData = Date.now();
         const stats = data && data.frag && data.frag.stats;
         const bytes = stats ? (stats.total || stats.loaded || 0) : 0;
         ctx.recordChunkMetrics(bytes);
@@ -124,9 +181,26 @@
           hls.maxLocalEnd = Math.max(hls.maxLocalEnd, data.frag.end);
         }
         networkRetries = 0;
+        hls.sessionRecoveries = 0;
       });
       inst.on(Hls.Events.ERROR, (ev, data) => {
         if (serial !== hls.serial || !data || !data.fatal) return;
+        const status = data.response && data.response.code;
+        if (status === 410) {
+          recoverHls(ctx.displayTime(), 'HLS session ended early');
+          return;
+        }
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+          const now = Date.now();
+          if (now - lastMediaRecover > 3000) {
+            mediaRetries++;
+            lastMediaRecover = now;
+            metrics.reconnects++;
+            metrics.lastReconnectAt = now;
+            inst.recoverMediaError();
+            return;
+          }
+        }
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
           networkRetries++;
           metrics.reconnects++;
@@ -134,7 +208,7 @@
           inst.startLoad();
           return;
         }
-        ctx.fallbackFromHls('HLS ' + (data.details || 'error'), ctx.displayTime());
+        recoverHls(ctx.displayTime(), 'HLS ' + (data.details || 'error'));
       });
 
       inst.loadSource(sessData.playlist_url);

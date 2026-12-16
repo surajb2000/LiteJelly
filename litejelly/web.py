@@ -1008,7 +1008,10 @@ class Routes:
         if filename == "stream.m3u8":
             _, playlist = app.hls.wait_playlist(run_id, timeout=10.0)
             if playlist is None:
-                h.send_api_error(HTTPStatus.NOT_FOUND, "Playlist not ready")
+                if sess.failed or (sess.done and not sess.complete):
+                    h.send_api_error(HTTPStatus.GONE, "HLS session ended early")
+                else:
+                    h.send_api_error(HTTPStatus.NOT_FOUND, "Playlist not ready")
                 return
             h.send_bytes(
                 playlist.encode("utf-8"),
@@ -1019,7 +1022,10 @@ class Routes:
 
         _, target = app.hls.wait_file(run_id, filename, timeout=15.0)
         if target is None:
-            h.send_api_error(HTTPStatus.NOT_FOUND, "Segment not found")
+            if sess.failed or (sess.done and not sess.complete):
+                h.send_api_error(HTTPStatus.GONE, "HLS session ended early")
+            else:
+                h.send_api_error(HTTPStatus.NOT_FOUND, "Segment not found")
             return
         h.serve_static_file(
             target,

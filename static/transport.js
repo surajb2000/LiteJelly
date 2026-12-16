@@ -260,7 +260,8 @@
       queue: [], serial: 0, plan: null, quotaRetries: 0, lastData: 0
     };
     const hls = {
-      instance: null, serial: 0, anchor: 0, maxLocalEnd: 0, native: false, plan: null
+      instance: null, serial: 0, anchor: 0, minLocalStart: 0, maxLocalEnd: 0,
+      lastData: 0, sessionRecoveries: 0, recoverFn: null, native: false, plan: null
     };
     const reconnect = { last: 0, quick: 0 };
     let stallOriginTime = null;
@@ -295,6 +296,7 @@
       metrics.sampleAt = 0;
       metrics.sampleBytes = 0;
       resetClockMetrics();
+      hls.sessionRecoveries = 0;
     }
 
     function streamMayReconnect() {
@@ -378,7 +380,10 @@
       hls.instance = null;
       hls.native = false;
       hls.anchor = 0;
+      hls.minLocalStart = 0;
       hls.maxLocalEnd = 0;
+      hls.lastData = 0;
+      hls.recoverFn = null;
       hls.plan = null;
     }
 
@@ -689,7 +694,7 @@
     }
 
     function watchStall() {
-      if (state.transport !== 'mse' || !session.active) return;
+      if ((state.transport !== 'mse' && state.transport !== 'hls') || !session.active) return;
       clearTimeout(state.stallTimer);
       state.stallTimer = setTimeout(checkStall, STALL_WATCH_MS);
     }
@@ -697,6 +702,17 @@
     function checkStall() {
       state.stallTimer = null;
       const plan = state.playback;
+      if (state.transport === 'hls') {
+        if (!plan || !hlsActive() || video.paused || video.seeking) return;
+        if (bufferedAhead() > 0.5) return;
+        if (hls.lastData && Date.now() - hls.lastData < STALL_WATCH_MS) { watchStall(); return; }
+        metrics.stallChecks++;
+        metrics.lastStallCheckAt = Date.now();
+        const at = deps.displayTime();
+        if (typeof hls.recoverFn === 'function') hls.recoverFn(at, 'HLS stream stalled');
+        else fallbackFromHls('HLS stream stalled', at);
+        return;
+      }
       if (!plan || !active() || video.paused || video.seeking) return;
       if (bufferedAhead() > 0.5) return;
       if (Date.now() - mse.lastData < STALL_WATCH_MS) { watchStall(); return; }
@@ -735,6 +751,7 @@
       teardownHls();
       if (window.console && console.warn) console.warn('HLS fallback: ' + reason);
       if (!plan) return;
+      session.target = resumeAt;
       const operation = session.next('source');
       if (supported(plan)) {
         state.transport = 'mse';
@@ -795,6 +812,8 @@
         resolveLanding: deps.resolveLanding,
         beginPlayback: deps.beginPlayback,
         attachSubtitleTracks: deps.attachSubtitleTracks,
+        showBuffering: deps.showBuffering,
+        showToast: deps.showToast,
         displayTime: deps.displayTime,
         onRealign: deps.onRealign
       });
@@ -844,6 +863,7 @@
       if (window.console && console.warn) console.warn('MediaSource fallback: ' + reason);
       deps.showToast('Switched to classic streaming', 3000);
       if (!plan) return;
+      session.target = resumeAt;
       const operation = session.next('source');
       loadClassic(resumeAt, false, operation).then(() => syncBadgeTooltip(plan));
     }

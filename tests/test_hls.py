@@ -233,6 +233,27 @@ class HlsUnitTests(unittest.TestCase):
             self.assertIsNone(bad_playlist)
             self.assertTrue(bad.failed)
             self.assertIn("hls-boom", bad.error)
+
+            # Truncated / killed session (wrote m3u8 then died mid-stream) must not be reused.
+            mid_dir = mgr.hls_dir / mgr.make_run_id("vid-mid", "key-mid", 0.0)
+            mid_dir.mkdir(parents=True, exist_ok=True)
+            killed_proc = _FakeProc(mid_dir, hang=True)
+            with mock.patch("litejelly.hls.popen_quiet", return_value=killed_proc):
+                mid1 = mgr.ensure_session("vid-mid", "key-mid", 0.0, lambda d: ["ffmpeg", str(d / "stream.m3u8")])
+            mgr._stop_session_process(mid1, reason="test kill")
+            deadline = time.time() + 3.0
+            while not mid1.done and time.time() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(mid1.failed)
+            self.assertFalse(mid1.complete)
+            _, gone_playlist = mgr.wait_playlist(mid1.run_id, timeout=1.0)
+            self.assertIsNone(gone_playlist)
+
+            fresh_proc = _FakeProc(mid_dir, hang=False)
+            with mock.patch("litejelly.hls.popen_quiet", return_value=fresh_proc):
+                mid2 = mgr.ensure_session("vid-mid", "key-mid", 0.0, lambda d: ["ffmpeg", str(d / "stream.m3u8")])
+            self.assertTrue(mid2.complete)
+            self.assertFalse(mid2.failed)
             mgr.close()
 
 
@@ -399,6 +420,37 @@ class HlsHttpTests(unittest.TestCase):
         self.assertEqual(self.app.config.hls_max_cache_mb, 2048)
         st, _, _ = self._req("GET", f"/media/hls/session?id={self.anime_video.id}", cookie=viewer_cookie)
         self.assertEqual(st, 404)
+
+        # Re-enable HLS and verify a stopped/failed session returns 410 Gone on assets/playlist.
+        st, _, _ = self._req("POST", "/api/admin/settings", {"hls_enabled": True}, cookie=admin_cookie)
+        self.assertEqual(st, 200)
+        hung = []
+
+        def _fake_hung(cmd, **_kwargs):
+            proc = _FakeProc(Path(cmd[-1]).parent, hang=True)
+            hung.append(proc)
+            return proc
+
+        with mock.patch.object(self.app.tools, "probe", return_value=fake_info), \
+             mock.patch("litejelly.hls.popen_quiet", side_effect=_fake_hung):
+            st, sess_raw, _ = self._req(
+                "GET", f"/media/hls/session?id={self.anime_video.id}&ss=10&anchor=10", cookie=viewer_cookie,
+            )
+            self.assertEqual(st, 200)
+            sess_hung = json.loads(sess_raw.decode("utf-8"))
+            self.app.hls._stop_session_process(
+                self.app.hls.get_session(sess_hung["run_id"]), reason="cache budget",
+            )
+            deadline = time.time() + 2.0
+            while not self.app.hls.get_session(sess_hung["run_id"]).done and time.time() < deadline:
+                time.sleep(0.02)
+            st, _, _ = self._req("GET", sess_hung["playlist_url"], cookie=viewer_cookie)
+            self.assertEqual(st, 410)
+            st, _, _ = self._req(
+                "GET", sess_hung["playlist_url"].replace("stream.m3u8", "seg_00099.m4s"),
+                cookie=viewer_cookie,
+            )
+            self.assertEqual(st, 410)
 
 
 if __name__ == "__main__":

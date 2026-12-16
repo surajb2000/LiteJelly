@@ -22,7 +22,7 @@ from .streaming import terminate_process
 log = logging.getLogger("litejelly.hls")
 
 HLS_SEGMENT_SECONDS = 4
-IDLE_TIMEOUT_SECONDS = 45.0
+IDLE_TIMEOUT_SECONDS = 300.0
 KEEP_BEHIND_SEGMENTS = 12
 REAPER_INTERVAL_SECONDS = 5.0
 WAIT_POLL_SECONDS = 0.08
@@ -297,7 +297,9 @@ class HlsSession:
     latest_requested_seg: int = -1
     proc: subprocess.Popen | None = None
     done: bool = False
+    complete: bool = False
     failed: bool = False
+    stopped_reason: str = ""
     error: str = ""
     video_start_pts: float | None = None
     audio_start_pts: float | None = None
@@ -357,6 +359,7 @@ class HlsManager:
                     created_at=float(meta.get("created_at") or child.stat().st_mtime),
                     last_access=float(child.stat().st_mtime),
                     done=True,
+                    complete=True,
                 )
                 self._maybe_parse_pts(sess)
                 self._sessions[sess.run_id] = sess
@@ -389,6 +392,8 @@ class HlsManager:
 
     def _stop_session_process(self, sess: HlsSession, reason: str = "") -> None:
         with self._lock:
+            if reason and not sess.stopped_reason:
+                sess.stopped_reason = reason
             proc = sess.proc
         if proc is not None and proc.poll() is None:
             log.debug("Stopping HLS session %s (%s)", sess.run_id, reason or "stopped")
@@ -440,11 +445,13 @@ class HlsManager:
 
         with self._lock:
             existing = self._sessions.get(run_id)
-            if existing is not None and not existing.failed:
+            if existing is not None and not existing.failed and (existing.is_active() or existing.complete):
                 has_data = (existing.output_dir / "init.mp4").is_file() or existing.is_active()
                 if has_data:
                     existing.last_access = time.time()
                     return existing
+                self._sessions.pop(run_id, None)
+            elif existing is not None:
                 self._sessions.pop(run_id, None)
 
             for other_id, other in list(self._sessions.items()):
@@ -521,12 +528,12 @@ class HlsManager:
                 sess.proc = None
                 if code != 0 and not self._stop.is_set():
                     err_text = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()
-                    # Terminating mid-stream on seek/idle returns signal code; only mark failed if no usable output.
-                    m3u8 = sess.output_dir / "stream.m3u8"
-                    if not m3u8.is_file():
-                        sess.failed = True
-                        sess.error = err_text or f"ffmpeg exited with status {code}"
+                    sess.failed = True
+                    sess.error = err_text or sess.stopped_reason or f"ffmpeg exited with status {code}"
+                    if not sess.stopped_reason:
+                        log.warning("HLS ffmpeg exited (%s) for %s: %s", code, sess.run_id, sess.error[:300])
                 elif code == 0 and sess.output_dir.is_dir():
+                    sess.complete = True
                     try:
                         (sess.output_dir / COMPLETE_MARKER).write_text("1", encoding="utf-8")
                     except OSError:
@@ -558,6 +565,8 @@ class HlsManager:
         init_path = sess.output_dir / "init.mp4"
 
         while not self._stop.is_set():
+            if sess.done and not sess.complete:
+                return sess, None
             if m3u8_path.is_file() and init_path.is_file():
                 try:
                     raw = m3u8_path.read_text(encoding="utf-8", errors="replace")
@@ -571,6 +580,8 @@ class HlsManager:
                 break
             time.sleep(WAIT_POLL_SECONDS)
 
+        if sess.done and not sess.complete:
+            return sess, None
         if m3u8_path.is_file():
             try:
                 raw = m3u8_path.read_text(encoding="utf-8", errors="replace")
@@ -670,7 +681,7 @@ class HlsManager:
             for sess in active:
                 if total <= limit:
                     break
-                ahead_limit = max(12, sess.latest_requested_seg + 20)
+                ahead_limit = max(30, sess.latest_requested_seg + 45)
                 if sess.output_dir.is_dir():
                     highest = -1
                     for entry in sess.output_dir.iterdir():

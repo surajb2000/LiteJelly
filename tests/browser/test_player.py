@@ -159,6 +159,8 @@ class PlayerTests(unittest.TestCase):
             return
         if parsed.path == "/api/playback":
             plan = playback_plan(query)
+            if getattr(self, "playback_override", None):
+                plan.update(self.playback_override)
             if getattr(self, "playback_subtitles", None):
                 plan["subtitles"] = self.playback_subtitles
             if self.held_plans:
@@ -211,6 +213,15 @@ class PlayerTests(unittest.TestCase):
             return
         elif parsed.path == "/api/skip":
             data = {"skip_segments": [], "skip_pending": False}
+        elif parsed.path == "/media/hls/session":
+            anchor = float(query.get("anchor", [0])[0])
+            self.hls_sessions = getattr(self, "hls_sessions", [])
+            self.hls_sessions.append({"ss": query.get("ss", ["0"])[0], "anchor": anchor})
+            data = {
+                "ok": True, "run_id": f"run{len(self.hls_sessions):013d}",
+                "anchor": anchor, "playlist_url": f"/media/hls/run{len(self.hls_sessions):013d}/stream.m3u8",
+                "video_start_pts": 0.0, "audio_start_pts": 0.0, "av_delta_ms": 0,
+            }
         elif parsed.path == "/api/subtitle":
             route.fulfill(status=200,
                           body="WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nSample dialogue.\n",
@@ -921,6 +932,68 @@ class PlayerTests(unittest.TestCase):
         self.page.clock.run_for(200)
         self.page.keyboard.press("ArrowLeft")
         expect(self.page.locator("#toast")).to_have_text("+10s")
+
+    def test_hls_seek_to_zero_restarts_from_beginning_and_recovers_on_410(self):
+        self.playback_override = {
+            "mode": "remux", "native_seek": False, "exact_seek": False,
+            "hls_url": "/media/hls/session?id=fixture",
+            "resume": {"position": 776.0},
+        }
+        hls_stub = """
+        window.hlsInstances = [];
+        window.Hls = class FakeHls {
+          static isSupported() { return true; }
+          constructor(opts) { this.opts = opts; this.handlers = {}; window.hlsInstances.push(this); }
+          on(ev, fn) { (this.handlers[ev] = this.handlers[ev] || []).push(fn); }
+          emit(ev, data) { (this.handlers[ev] || []).forEach(fn => fn(ev, data)); }
+          loadSource(url) { this.url = url; }
+          attachMedia(v) {
+            this.video = v;
+            setTimeout(() => {
+              this.emit('hlsLevelUpdated', { details: { fragments: [{ start: 0, end: 12 }], totalduration: 24 } });
+              this.emit('hlsFragLoaded', { frag: { end: 12, stats: { loaded: 4096 } } });
+            }, 20);
+          }
+          startLoad() {}
+          recoverMediaError() {}
+          destroy() { this.destroyed = true; }
+        };
+        window.Hls.Events = {
+          LEVEL_UPDATED: 'hlsLevelUpdated',
+          FRAG_LOADED: 'hlsFragLoaded',
+          ERROR: 'hlsError',
+        };
+        window.Hls.ErrorTypes = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' };
+        """
+        self.page.add_init_script(hls_stub)
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.goto(ORIGIN)
+        self.page.locator("#rails .card[data-id='fixture']").first.click()
+        self.page.locator("#series-play").click()
+        expect(self.page.locator("#player")).to_be_visible()
+        self.page.wait_for_function("() => window.hlsInstances && window.hlsInstances.length === 1")
+        self.assertAlmostEqual(self.hls_sessions[0]["anchor"], 776.0, places=1)
+        # Wait until LEVEL_UPDATED populates maxLocalEnd.
+        self.page.wait_for_timeout(80)
+
+        # Seeking to 0s when resumed at 776s must spawn a NEW HLS session at 0s (not clamp to local 0 = 776s!).
+        self.page.evaluate("""() => {
+            const sr = document.getElementById('seek-range');
+            sr.value = '0';
+            sr.dispatchEvent(new Event('input', { bubbles: true }));
+            sr.dispatchEvent(new Event('change', { bubbles: true }));
+        }""")
+        self.page.wait_for_function("() => window.hlsInstances && window.hlsInstances.length === 2")
+        self.assertEqual(self.hls_sessions[1]["ss"], "0.00")
+        self.assertEqual(self.hls_sessions[1]["anchor"], 0.0)
+        expect(self.page.locator("#current-time")).to_have_text("0:00")
+
+        # Fatal HTTP 410 (stopped/expired HLS session mid-playback) triggers seamless HLS session restart.
+        self.page.evaluate("""() => {
+            const inst = window.hlsInstances[window.hlsInstances.length - 1];
+            inst.emit('hlsError', { fatal: true, type: 'networkError', details: 'fragLoadError', response: { code: 410 } });
+        }""")
+        self.page.wait_for_function("() => window.hlsInstances && window.hlsInstances.length === 3")
 
 
 if __name__ == "__main__":

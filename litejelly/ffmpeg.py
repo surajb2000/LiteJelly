@@ -591,7 +591,7 @@ class FFmpegTools:
         cmd += _stream_mapping_args(burn_subtitle_index, keep_source, scale, audio_index)
         cmd += self._stream_video_args(plan, settings, info, burning, keep_source, max_rate, scale)
         cmd += _stream_audio_args(plan, settings, burning, audio_delay_ms, audio_mode)
-        cmd += ["-avoid_negative_ts", "make_zero"]
+        cmd += ["-avoid_negative_ts", "make_zero", "-max_muxing_queue_size", "1024"]
         return cmd
 
     def build_stream_command(
