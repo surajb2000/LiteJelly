@@ -495,6 +495,26 @@
    return episodes[0];
   }
 
+  function renderMetaLine(target, rating, parts) {
+   if (!target) return;
+   const frag = document.createDocumentFragment();
+   const clean = (parts || []).filter(item => item !== null && item !== undefined && String(item) !== '');
+   if (rating != null && rating !== '') {
+    const badge = document.createElement('span');
+    badge.className = 'meta-rating';
+    const star = document.createElement('span');
+    star.className = 'meta-star';
+    star.setAttribute('aria-hidden', 'true');
+    star.textContent = '\u2605';
+    badge.appendChild(star);
+    badge.appendChild(document.createTextNode(' ' + rating));
+    frag.appendChild(badge);
+    if (clean.length) frag.appendChild(document.createTextNode(' \u00b7 '));
+   }
+   if (clean.length) frag.appendChild(document.createTextNode(clean.join(' \u00b7 ')));
+   target.replaceChildren(frag);
+  }
+
   function renderHero(pool) {
    const subject = heroSubject(pool);
    if (!subject) {
@@ -513,12 +533,11 @@
      : (video.category === 'unrecognized' ? 'Unrecognized file' : 'Film you have not started'));
    el.heroTitle.textContent = video.title || video.name;
 
+   const rating = video.imdb_rating != null ? video.imdb_rating : video.rating;
    const bits = [];
-   if (video.imdb_rating != null) bits.push('\u2605 ' + video.imdb_rating);
-   else if (video.rating != null) bits.push('\u2605 ' + video.rating);
    if (video.year) bits.push(video.year);
    if (video.category === 'anime') bits.push('Anime');
-   el.heroMeta.textContent = bits.join(' \u00b7 ');
+   renderMetaLine(el.heroMeta, rating, bits);
 
    el.heroPlot.textContent = '';
    loadHeroPlot(video);
@@ -772,7 +791,6 @@
 
    const bits = [];
    const rating = data.imdb_rating != null ? data.imdb_rating : data.rating;
-   if (rating != null) bits.push('\u2605 ' + rating);
    if (data.year) bits.push(data.year);
    const seasons = {};
    (data.episodes || []).forEach(ep => { seasons[ep.season] = true; });
@@ -781,7 +799,7 @@
    const count = (data.episodes || []).length;
    bits.push(count + (count === 1 ? ' episode' : ' episodes'));
    if (data.genres && data.genres.length) bits.push(data.genres.slice(0, 3).join(', '));
-   el.seriesMeta.textContent = bits.join(' \u00b7 ');
+   renderMetaLine(el.seriesMeta, rating, bits);
    el.seriesSummary.textContent = data.plot || '';
 
    syncSeriesPlay(data.episodes || []);
@@ -806,18 +824,17 @@
    if (backdrop) setImage(el.seriesBackdrop, backdrop);
   }
 
-  function formatMovieMeta(source) {
+  function renderMovieMetaLine(source) {
    const bits = [];
    const rating = source.imdb_rating != null ? source.imdb_rating : source.rating;
-   if (rating != null) bits.push('\u2605 ' + rating);
    if (source.year) bits.push(source.year);
    if (source.runtime) bits.push(source.runtime + ' min');
    if (source.genres && source.genres.length) bits.push(source.genres.slice(0, 3).join(', '));
-   if (!bits.length) {
+   if (!bits.length && rating == null) {
     if (source.size_human) bits.push(source.size_human);
     if (source.extension) bits.push(String(source.extension).toUpperCase());
    }
-   return bits.join(' \u00b7 ');
+   renderMetaLine(el.seriesMeta, rating, bits);
   }
 
   function syncMoviePlay(video, progressRow) {
@@ -838,7 +855,7 @@
 
    el.seriesHero.classList.remove('hidden');
    el.seriesTitle.textContent = video.title || video.name || '';
-   el.seriesMeta.textContent = formatMovieMeta(video);
+   renderMovieMetaLine(video);
    el.seriesSummary.textContent = '';
    el.seriesSummary.classList.remove('is-empty');
    syncMoviePlay(video, null);
@@ -873,7 +890,7 @@
     size_human: (data && data.size_human) || video.size_human,
     extension: (data && data.extension) || video.extension
    };
-   el.seriesMeta.textContent = formatMovieMeta(merged);
+   renderMovieMetaLine(merged);
    const plot = (data && data.plot) || ((data && data.metadata && data.metadata.plot) || '');
    el.seriesSummary.textContent = plot || 'No synopsis available.';
    el.seriesSummary.classList.toggle('is-empty', !plot);
@@ -952,6 +969,9 @@
    if (!state.seriesId) {
     el.episodeList.replaceChildren();
     return;
+   }
+   if (el.seasonChips && !el.seasonChips.classList.contains('hidden')) {
+    glidePill(el.seasonChips, $('.chip.active', el.seasonChips), true);
    }
 
    // Fall back to the library listing when the detail call has not landed.
@@ -1050,28 +1070,91 @@
    const button = document.createElement('button');
    button.type = 'button';
    button.className = 'episode-watch';
-   paintWatched(button, row.finished);
+   paintWatched(button, row);
    button.addEventListener('click', () => toggleWatched(row, button));
    return button;
   }
 
-  function paintWatched(button, finished) {
-   button.classList.toggle('is-watched', !!finished);
-   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  function episodeWatchState(row) {
+   if (row && typeof row === 'object') {
+    if (row.finished) return 'watched';
+    if (row.duration > 0 && row.position > 0) return 'in-progress';
+    return 'not-started';
+   }
+   return row ? 'watched' : 'not-started';
+  }
+
+  function watchStateSvg(stateName) {
+   const ns = 'http://www.w3.org/2000/svg';
+   const svg = document.createElementNS(ns, 'svg');
    svg.setAttribute('viewBox', '0 0 24 24');
    svg.setAttribute('fill', 'none');
-   svg.setAttribute('stroke', 'currentColor');
-   svg.setAttribute('stroke-width', '2.8');
-   svg.setAttribute('stroke-linecap', 'round');
-   svg.setAttribute('stroke-linejoin', 'round');
    svg.setAttribute('aria-hidden', 'true');
-   const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-   poly.setAttribute('points', '20 6 9 17 4 12');
-   svg.appendChild(poly);
-   button.replaceChildren(svg);
-   button.title = finished ? 'Mark as unwatched' : 'Mark as watched';
-   button.setAttribute('aria-label', button.title);
-   button.setAttribute('aria-pressed', finished ? 'true' : 'false');
+   if (stateName === 'watched') {
+    const bg = document.createElementNS(ns, 'circle');
+    bg.setAttribute('cx', '12');
+    bg.setAttribute('cy', '12');
+    bg.setAttribute('r', '9');
+    bg.setAttribute('fill', 'currentColor');
+    bg.setAttribute('opacity', '0.18');
+    const ring = document.createElementNS(ns, 'circle');
+    ring.setAttribute('cx', '12');
+    ring.setAttribute('cy', '12');
+    ring.setAttribute('r', '9');
+    ring.setAttribute('stroke', 'currentColor');
+    ring.setAttribute('stroke-width', '2');
+    const poly = document.createElementNS(ns, 'polyline');
+    poly.setAttribute('points', '8.5 12.5 10.8 14.8 15.8 9.6');
+    poly.setAttribute('stroke', 'currentColor');
+    poly.setAttribute('stroke-width', '2.2');
+    poly.setAttribute('stroke-linecap', 'round');
+    poly.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(bg);
+    svg.appendChild(ring);
+    svg.appendChild(poly);
+   } else if (stateName === 'in-progress') {
+    const ring = document.createElementNS(ns, 'circle');
+    ring.setAttribute('cx', '12');
+    ring.setAttribute('cy', '12');
+    ring.setAttribute('r', '9');
+    ring.setAttribute('stroke', 'currentColor');
+    ring.setAttribute('stroke-width', '2');
+    const arc = document.createElementNS(ns, 'path');
+    arc.setAttribute('d', 'M12 7a5 5 0 0 1 5 5h-5V7z');
+    arc.setAttribute('fill', 'currentColor');
+    svg.appendChild(ring);
+    svg.appendChild(arc);
+   } else {
+    const ring = document.createElementNS(ns, 'circle');
+    ring.setAttribute('cx', '12');
+    ring.setAttribute('cy', '12');
+    ring.setAttribute('r', '8.5');
+    ring.setAttribute('stroke', 'currentColor');
+    ring.setAttribute('stroke-width', '2');
+    svg.appendChild(ring);
+   }
+   return svg;
+  }
+
+  function paintWatched(button, row) {
+   const status = episodeWatchState(row);
+   button.classList.toggle('is-watched', status === 'watched');
+   button.classList.toggle('is-in-progress', status === 'in-progress');
+   button.classList.toggle('is-not-started', status === 'not-started');
+   button.dataset.watchState = status;
+
+   const label = status === 'watched' ? 'Watched'
+    : (status === 'in-progress' ? 'In progress' : 'Not started');
+   const actionLabel = status === 'watched' ? 'Watched \u2014 mark as unwatched' : label + ' \u2014 mark as watched';
+
+   const tooltip = document.createElement('span');
+   tooltip.className = 'watch-tooltip';
+   tooltip.setAttribute('aria-hidden', 'true');
+   tooltip.textContent = label;
+
+   button.replaceChildren(watchStateSvg(status), tooltip);
+   button.setAttribute('aria-label', actionLabel);
+   button.setAttribute('aria-pressed', status === 'watched' ? 'true' : 'false');
   }
 
   async function toggleWatched(row, button) {
@@ -1093,7 +1176,7 @@
 
    row.finished = finished;
    row.position = finished ? duration : 0;
-   paintWatched(button, finished);
+   paintWatched(button, row);
    state.progress[row.id] = { position: row.position, duration: duration,
                 finished: finished };
    const bar = $('.episode-progress', button.parentElement);
@@ -1209,7 +1292,9 @@
    const chip = document.createElement('button');
    chip.type = 'button';
    chip.className = 'chip' + (state.season === value ? ' active' : '');
+   chip.setAttribute('role', 'tab');
    chip.dataset.season = value;
+   chip.setAttribute('aria-selected', state.season === value ? 'true' : 'false');
    chip.setAttribute('aria-pressed', state.season === value ? 'true' : 'false');
    chip.textContent = label;
    chip.addEventListener('click', () => {
@@ -1218,6 +1303,7 @@
     $$('.chip', el.seasonChips).forEach(other => {
      const on = other.dataset.season === value;
      other.classList.toggle('active', on);
+     other.setAttribute('aria-selected', on ? 'true' : 'false');
      other.setAttribute('aria-pressed', on ? 'true' : 'false');
      if (on) activeChip = other;
     });

@@ -159,6 +159,11 @@ class PlayerTests(unittest.TestCase):
             return
         if parsed.path == "/api/playback":
             plan = playback_plan(query)
+            req_id = query.get("id", [""])[0]
+            matched = next((v for v in getattr(self, "library_videos", []) if v.get("id") == req_id), None)
+            if matched:
+                plan["id"] = matched["id"]
+                plan["title"] = matched.get("title") or matched.get("name") or plan["title"]
             if getattr(self, "playback_override", None):
                 plan.update(self.playback_override)
             if getattr(self, "playback_subtitles", None):
@@ -185,15 +190,23 @@ class PlayerTests(unittest.TestCase):
         elif parsed.path == "/api/series":
             series_id = query.get("id", [""])[0]
             videos = [v for v in getattr(self, "library_videos", [VIDEO]) if v.get("series_id") == series_id]
+            prog = getattr(self, "library_progress", {})
+            lead = videos[0] if videos else {}
             data = {
                 "id": series_id,
-                "title": videos[0].get("series_title") if videos else series_id,
+                "title": lead.get("series_title") or series_id,
+                "imdb_rating": lead.get("imdb_rating"),
+                "year": lead.get("year"),
+                "genres": lead.get("genres") or [],
                 "plot": "Series plot",
                 "episodes": [
                     {
                         "id": v["id"], "season": v.get("season", 1), "episode": v.get("episode", i + 1),
                         "title": v.get("episode_title") or v["name"], "plot": "", "aired": "",
-                        "runtime": 1440, "position": 0, "duration": 1440, "finished": False,
+                        "runtime": 43,
+                        "position": (prog.get(v["id"]) or {}).get("position", 0),
+                        "duration": (prog.get(v["id"]) or {}).get("duration", 1440),
+                        "finished": bool((prog.get(v["id"]) or {}).get("finished", False)),
                     }
                     for i, v in enumerate(videos)
                 ],
@@ -796,33 +809,69 @@ class PlayerTests(unittest.TestCase):
                 "filename": "The Mentalist S01E01.mkv", "category": "shows",
                 "series_id": "ment1", "series_title": "The Mentalist",
                 "season": 1, "episode": 1, "episode_title": "Pilot",
+                "imdb_rating": 8.8, "year": 2008,
                 "extension": "mkv", "size": 1024, "modified_ts": 10,
                 "modified": "2026-01-01T00:00:00Z", "genres": ["Crime"],
+            },
+            {
+                "id": "ep1b", "title": "The Mentalist", "name": "Seeing Red",
+                "filename": "The Mentalist S01E02.mkv", "category": "shows",
+                "series_id": "ment1", "series_title": "The Mentalist",
+                "season": 1, "episode": 2, "episode_title": "Seeing Red",
+                "imdb_rating": 8.8, "year": 2008,
+                "extension": "mkv", "size": 1024, "modified_ts": 15,
+                "modified": "2026-01-01T12:00:00Z", "genres": ["Crime"],
             },
             {
                 "id": "ep2", "title": "The Mentalist", "name": "Red Hair",
                 "filename": "The Mentalist S02E01.mkv", "category": "shows",
                 "series_id": "ment1", "series_title": "The Mentalist",
                 "season": 2, "episode": 1, "episode_title": "Red Hair",
+                "imdb_rating": 8.8, "year": 2008,
                 "extension": "mkv", "size": 1024, "modified_ts": 20,
                 "modified": "2026-01-02T00:00:00Z", "genres": ["Crime"],
             },
         ]
+        self.library_progress = {
+            "ep1b": {"position": 420.0, "duration": 1440.0, "finished": False},
+        }
         self.page.set_viewport_size({"width": 1280, "height": 800})
         self.page.goto(ORIGIN)
 
         self.page.locator("#main-nav .nav-link[data-category='shows']").click()
         self.page.locator("#video-grid .series-card").first.click()
         expect(self.page.locator("#series-hero")).to_be_visible()
-        expect(self.page.locator("#season-episode-count")).to_have_text("2 episodes")
+        expect(self.page.locator("#series-meta .meta-rating")).to_contain_text("8.8")
+        expect(self.page.locator("#episode-list-section .episode-head-left #season-chips")).to_be_visible()
+        expect(self.page.locator("#season-episode-count")).to_have_text("3 episodes")
         expect(self.page.locator("#season-chips .pill-glider")).to_have_count(1)
 
         self.page.locator("#season-chips .chip[data-season='1']").click()
-        expect(self.page.locator("#season-episode-count")).to_have_text("1 episode")
-        watch_btn = self.page.locator(".episode-watch").first
+        expect(self.page.locator("#season-episode-count")).to_have_text("2 episodes")
+        watch_btn = self.page.locator(".episode-watch").nth(0)
+        in_prog_btn = self.page.locator(".episode-watch").nth(1)
+        expect(watch_btn).to_have_class(re.compile(r"\bis-not-started\b"))
+        expect(watch_btn.locator(".watch-tooltip")).to_have_text("Not started")
+        expect(in_prog_btn).to_have_class(re.compile(r"\bis-in-progress\b"))
+        expect(in_prog_btn.locator(".watch-tooltip")).to_have_text("In progress")
         watch_btn.click()
         expect(watch_btn).to_have_class(re.compile(r"\bis-watched\b"))
+        expect(watch_btn.locator(".watch-tooltip")).to_have_text("Watched")
         self.page.screenshot(path=str(artifacts / "series_detail_phase4_desktop.png"))
+
+        # Launch Series episode playback to verify 2-line OSD header & far-right badge.
+        self.page.locator("#episode-list .episode-main").first.click()
+        expect(self.page.locator("#player")).to_be_visible()
+        expect(self.page.locator("#osd-sub")).to_contain_text("The Mentalist")
+        expect(self.page.locator("#osd-sub .osd-ep-code")).to_have_text("S01E01")
+        expect(self.page.locator("#osd-title")).to_have_text("Pilot")
+        # #osd-badge sits outside .osd-title-group on the right edge of .osd-top.
+        expect(self.page.locator(".osd-top > #osd-badge")).to_be_visible()
+        badge_box = self.page.locator("#osd-badge").bounding_box()
+        title_box = self.page.locator("#osd-title").bounding_box()
+        self.assertGreater(badge_box["x"], title_box["x"] + title_box["width"])
+        self.page.locator("#player-back-btn").click()
+        expect(self.page.locator("#player")).to_be_hidden()
 
         # User dropdown shows active surface tag and opens two-column Theme Studio.
         self.page.locator("#account-btn").click()

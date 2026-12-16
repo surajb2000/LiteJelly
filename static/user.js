@@ -28,6 +28,9 @@
   const el = {
     who: $('#who'),
     signOut: $('#sign-out'),
+    sidebarAvatar: $('#user-sidebar-avatar'),
+    sidebarName: $('#user-sidebar-name'),
+    sidebarSub: $('#user-sidebar-sub'),
     gate: $('#gate'),
     main: $('#main'),
     accountNoLoginNote: $('#account-nologin-note'),
@@ -352,19 +355,25 @@
   function applySessionHeader(user) {
     if (user) {
       const label = user.display_name || user.username || 'Account';
+      const roleLabel = user.role === 'admin' ? 'Admin' : 'Member';
       if (el.who) {
         el.who.textContent = label + ' (@' + user.username + ')';
         el.who.hidden = false;
       }
+      if (el.sidebarAvatar) el.sidebarAvatar.textContent = label.charAt(0).toUpperCase();
+      if (el.sidebarName) el.sidebarName.textContent = label;
+      if (el.sidebarSub) el.sidebarSub.textContent = '@' + user.username + ' \u2022 ' + roleLabel;
       if (el.signOut) el.signOut.hidden = false;
       if (el.displayName) el.displayName.value = label;
       if (el.accountMeta) {
-        const roleLabel = user.role === 'admin' ? 'Admin' : 'Member';
         el.accountMeta.textContent = 'Username @' + user.username + ' \u2022 ' + roleLabel;
       }
     } else {
       if (el.who) el.who.hidden = true;
       if (el.signOut) el.signOut.hidden = true;
+      if (el.sidebarAvatar) el.sidebarAvatar.textContent = 'L';
+      if (el.sidebarName) el.sidebarName.textContent = 'Local viewer';
+      if (el.sidebarSub) el.sidebarSub.textContent = 'Profile #' + (state.profileId || 1) + ' \u2022 No-login mode';
     }
   }
 

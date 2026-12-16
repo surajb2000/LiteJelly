@@ -860,6 +860,17 @@
 
   function renderUsers(users, sessions) {
     state.userCount = (users || []).length;
+    if ($('tab-users-count')) {
+      text($('tab-users-count'), String(state.userCount));
+      $('tab-users-count').hidden = state.userCount === 0;
+    }
+    if ($('admin-node-title') && $('server_name') && $('server_name').value.trim()) {
+      text($('admin-node-title'), $('server_name').value.trim());
+    }
+    if ($('admin-node-sub')) {
+      var addr = ($('host') && $('host').value.trim()) ? ($('host').value.trim() + ':' + (($('port') && $('port').value) || '8000')) : 'Online';
+      text($('admin-node-sub'), addr + ' \u2022 ' + state.userCount + (state.userCount === 1 ? ' viewer' : ' viewers'));
+    }
     syncProfilesCard();
     var host = $('users-list');
     if (host) {

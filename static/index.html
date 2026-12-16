@@ -77,8 +77,7 @@
 </div>
 </div>
 </section>
-<div id="season-chips" class="filter-chips season-chips hidden" role="group" aria-label="Filter by season"></div>
-<section id="episode-list-section" class="episode-section hidden"><div class="episode-section-head"><h2 class="rail-title">Episodes</h2><span id="season-episode-count" class="episode-count"></span></div><div id="episode-list" class="episode-list"></div></section>
+<section id="episode-list-section" class="episode-section hidden"><div class="episode-section-head"><div class="episode-head-left"><h2 class="rail-title">Episodes</h2><div id="season-chips" class="filter-chips season-chips hidden" role="tablist" aria-label="Filter by season"></div></div><span id="season-episode-count" class="episode-count"></span></div><div id="episode-list" class="episode-list"></div></section>
 
 <section id="cast-section" class="rail-section hidden" aria-labelledby="cast-heading"><h2 id="cast-heading" class="rail-title">Cast</h2><div id="cast-row" class="rail cast-rail" role="list"></div></section>
 <section id="continue-section" class="rail-section hidden" aria-labelledby="continue-heading"><h2 id="continue-heading" class="rail-title">Continue watching</h2><div id="continue-row" class="rail" role="list"></div></section>
@@ -111,19 +110,22 @@
 </div>
 </div>
 <div id="paused-idle-overlay" class="paused-idle-overlay hidden" aria-hidden="true">
+<div class="paused-idle-top"><img class="paused-idle-logo" src="/static/favicon.svg" alt="LiteJelly" width="36" height="36"></div>
 <div class="paused-idle-content">
 <p class="paused-idle-eyebrow">You're watching</p>
 <h2 id="paused-idle-title" class="paused-idle-title"></h2>
-<p id="paused-idle-ep" class="paused-idle-ep hidden"></p>
+<p id="paused-idle-ep-code" class="paused-idle-ep-code hidden"></p>
+<h3 id="paused-idle-ep" class="paused-idle-ep hidden"></h3>
 <p id="paused-idle-plot" class="paused-idle-plot hidden"></p>
 </div>
-<div class="paused-idle-hint">Paused <span aria-hidden="true">&bull;</span> Click or move to show controls</div>
+<div class="paused-idle-footer"><div class="paused-idle-hint">Paused <span aria-hidden="true">&bull;</span> Click anywhere to show controls</div></div>
 </div>
 <!-- On-Screen Display -->
 <div id="osd" class="osd hidden">
 <div class="osd-top">
 <button id="player-back-btn" class="osd-btn back-btn" title="Back to library" aria-label="Back to library"><svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.5" fill="none" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
-<div class="osd-title-group"><h2 id="osd-title" class="osd-movie-title"></h2><span id="osd-badge" class="osd-meta-badge"></span></div>
+<div class="osd-title-group"><div class="osd-title-stack"><p id="osd-sub" class="osd-sub hidden"></p><h2 id="osd-title" class="osd-movie-title"></h2></div></div>
+<span id="osd-badge" class="osd-meta-badge"></span>
 </div>
 <div class="osd-transport">
 <button id="btn-rewind" class="transport-btn" title="Rewind 10 seconds" aria-label="Rewind 10 seconds"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg><span class="btn-subtext">10</span></button>

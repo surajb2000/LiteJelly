@@ -1607,7 +1607,7 @@
    el.video.pause();
    el.video.removeAttribute('src');
    cancelUpNext();
-   el.osdTitle.textContent = video.name;
+   updateOsdHeader(video, null);
    el.osdBadge.textContent = 'Loading...';
    if (playerStats) playerStats.reset();
    showPlayerView(videoId, options);
@@ -1830,6 +1830,39 @@
 
  // "Remuxed" only changes the container, which is easy to mistake for a
  // re-encode, so spell out what happens to each stream.
+ function updateOsdHeader(video, plan) {
+   const v = video || {};
+   const epCode = window.LiteJelly.episodeCode ? window.LiteJelly.episodeCode(v) : '';
+   const isEp = Boolean(v.series_id || (epCode && v.title));
+   if (el.osdSub) {
+    el.osdSub.replaceChildren();
+    if (isEp) {
+     const seriesName = v.series_title || v.title || '';
+     if (seriesName) el.osdSub.appendChild(document.createTextNode(seriesName + (epCode ? ' \u2022 ' : '')));
+     if (epCode) {
+      const code = document.createElement('span');
+      code.className = 'osd-ep-code';
+      code.textContent = epCode;
+      el.osdSub.appendChild(code);
+     }
+     el.osdSub.classList.toggle('hidden', !seriesName && !epCode);
+    } else {
+     const subParts = [];
+     if (v.year) subParts.push(String(v.year));
+     if (v.category === 'anime') subParts.push('Anime');
+     else if (v.category === 'movies') subParts.push('Film');
+     const subText = subParts.join(' \u2022 ');
+     if (subText) el.osdSub.textContent = subText;
+     el.osdSub.classList.toggle('hidden', !subText);
+    }
+   }
+   let headline = (plan && plan.title) || v.title || v.name || '';
+   if (isEp) {
+    headline = v.episode_title || (v.episode != null ? 'Episode ' + v.episode : headline);
+   }
+   if (el.osdTitle) el.osdTitle.textContent = headline;
+  }
+
  function describePipeline(plan) {
    const lines = [];
    const sourceVideo = codecLabel(plan.video_codec);
@@ -1881,7 +1914,7 @@
    const current = state.videos.find(item => item.id === plan.id);
    state.trackScope = (current && (current.series_id || current.id)) || plan.id;
 
-   el.osdTitle.textContent = plan.title || '';
+   updateOsdHeader(current, plan);
    const detail = describeQuality(plan);
    el.osdBadge.textContent = detail ? plan.badge + ' \u00b7 ' + detail : plan.badge || '';
    el.osdBadge.title = describePipeline(plan);
@@ -2639,22 +2672,28 @@
    const mainTitle = seriesTitle || plan.title || video.title || video.name || '';
    if (el.pausedIdleTitle) el.pausedIdleTitle.textContent = mainTitle;
 
-   let epText = '';
-   if (video.season != null && video.episode != null) {
-   epText = 'Season ' + video.season + ': Ep. ' + video.episode;
-   if (video.episode_title) epText += ' \u00b7 ' + video.episode_title;
-  } else if (video.episode_title) {
-   epText = video.episode_title;
+   let epRow = null;
+   if (state.seriesData && Array.isArray(state.seriesData.episodes)) {
+   epRow = state.seriesData.episodes.find(e => e.id === plan.id) || null;
   }
+   const epCode = (video.season != null && video.episode != null)
+   ? 'Season ' + video.season + ': Ep. ' + video.episode
+   : '';
+   if (el.pausedIdleEpCode) {
+   el.pausedIdleEpCode.textContent = epCode;
+   el.pausedIdleEpCode.classList.toggle('hidden', !epCode);
+  }
+   const epName = video.episode_title || (epRow && epRow.title) || '';
    if (el.pausedIdleEp) {
-   el.pausedIdleEp.textContent = epText;
-   el.pausedIdleEp.classList.toggle('hidden', !epText);
+   el.pausedIdleEp.textContent = epName;
+   el.pausedIdleEp.classList.toggle('hidden', !epName);
   }
 
    let plot = video.plot || plan.plot || '';
-   if (!plot && state.seriesData && Array.isArray(state.seriesData.episodes)) {
-   const epRow = state.seriesData.episodes.find(e => e.id === plan.id);
-   plot = (epRow && epRow.plot) || state.seriesData.plot || '';
+   if (!plot && epRow) {
+   plot = epRow.plot || state.seriesData.plot || '';
+  } else if (!plot && state.seriesData) {
+   plot = state.seriesData.plot || '';
   }
    if (!plot && state.detailData && state.detailData.id === plan.id) {
    plot = state.detailData.plot || (state.detailData.metadata && state.detailData.metadata.plot) || '';
@@ -3325,9 +3364,11 @@
    el.buffering = $('#buffering');
    el.pausedIdleOverlay = $('#paused-idle-overlay');
    el.pausedIdleTitle = $('#paused-idle-title');
+   el.pausedIdleEpCode = $('#paused-idle-ep-code');
    el.pausedIdleEp = $('#paused-idle-ep');
    el.pausedIdlePlot = $('#paused-idle-plot');
    el.osd = $('#osd');
+   el.osdSub = $('#osd-sub');
    el.osdTitle = $('#osd-title');
    el.osdBadge = $('#osd-badge');
    el.progressWrap = $('#progress-container');
