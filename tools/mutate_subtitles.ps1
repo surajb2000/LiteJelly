@@ -2,11 +2,11 @@
 $ErrorActionPreference = 'Stop'
 
 $mutations = @(
-    @{ file = 'static/subtitles.js';     name = 'offset back in the URL';     from = "'&track=' + encodeURIComponent(track.id) +";            to = "'&track=' + encodeURIComponent(track.id) + '&offset=0.00' +" }
-    @{ file = 'static/subtitles.js';     name = 'lookup by currentTime';      from = 'cuesAt(cues, deps.displayTime()';                       to = 'cuesAt(cues, el.video.currentTime' }
-    @{ file = 'static/subtitles.js';     name = 'rebuild on every restart';   from = 'if (state.subtitleSignature === subtitleSignature(plan) && $$(';  to = 'if (false && $$(' }
+    @{ file = 'static/subtitles.js';     name = 'offset back in the URL';     from = "'&track=' + encodeURIComponent(track.id) +`n        (attempt ? '&retry=' + attempt : '');"; to = "'&track=' + encodeURIComponent(track.id) + '&offset=0.00' +`n        (attempt ? '&retry=' + attempt : '');" }
+    @{ file = 'static/subtitles.js';     name = 'lookup by currentTime';      from = '? mediaTime : deps.displayTime();';                     to = '? mediaTime : el.video.currentTime;' }
+    @{ file = 'static/subtitles.js';     name = 'rebuild on every restart';   from = 'if (state.subtitleSignature === subtitleSignature(plan) &&'; to = 'if (false &&' }
     @{ file = 'static/subtitles.js';     name = 'clear cues on every restart'; from = 'if (state.subtitleSignature && state.subtitleSignature !== subtitleSignature(plan)) {'; to = 'if (true) {' }
-    @{ file = 'static/app.js';           name = 'deselect on restart';        from = "    state.appliedAudioOffset = state.audioOffset;`n    state.lastSavedPosition = -1;"; to = "    state.activeSubtitle = 'off';`n    state.appliedAudioOffset = state.audioOffset;`n    state.lastSavedPosition = -1;" }
+    @{ file = 'static/app.js';           name = 'deselect on restart';        from = "   state.appliedAudioOffset = state.audioOffset;`n   state.lastSavedPosition = -1;"; to = "   state.activeSubtitle = 'off';`n   state.appliedAudioOffset = state.audioOffset;`n   state.lastSavedPosition = -1;" }
     @{ file = 'static/subtitles.js';     name = 'no retry on failure';        from = 'addSubtitleTrack(plan, track, attempt + 1);';           to = 'void 0;' }
     @{ file = 'static/subtitles.js';     name = 'silent give-up';             from = "deps.showToast('Could not load ' + track.label + ' subtitles', 4000);"; to = 'void 0;' }
     @{ file = 'static/subtitles.js';     name = 'reuse the dead element';     from = '        element.remove();';                             to = '        void 0;' }
@@ -17,7 +17,7 @@ $mutations = @(
     @{ file = 'static/subtitles.js';     name = 'cue pinned to the screen';   from = "el.subtitleLayer.style.setProperty('--subtitle-rest', Math.round(rest) + 'px');"; to = 'void 0;' }
     @{ file = 'static/subtitles.js';     name = 'fill treated as letterbox';  from = "if (state.aspect === 'contain' && video.videoWidth"; to = 'if (video.videoWidth' }
     @{ file = 'static/subtitles.js';     name = 'raised under the dock';      from = 'const raised = Math.max(box.height * 0.2, rest);'; to = 'const raised = rest;' }
-    @{ file = 'static/app.js';           name = 'not redone on a new file'; from = "video.addEventListener('loadedmetadata', () => {`n      placeSubtitleLayer();"; to = "video.addEventListener('loadedmetadata', () => {" }
+    @{ file = 'static/app.js';           name = 'not redone on a new file'; from = "video.addEventListener('loadedmetadata', () => {`n   placeSubtitleLayer();"; to = "video.addEventListener('loadedmetadata', () => {" }
     @{ file = 'static/app.js';           name = 'not redone on resize';       from = 'else placeSubtitleLayer();'; to = 'else void 0;' }
 )
 $mutations | ConvertTo-Json -Depth 5 -Compress | python "$PSScriptRoot/mutation_runner.py" --suite tests.test_subtitles
