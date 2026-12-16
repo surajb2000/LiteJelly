@@ -159,6 +159,8 @@ class PlayerTests(unittest.TestCase):
             return
         if parsed.path == "/api/playback":
             plan = playback_plan(query)
+            if getattr(self, "playback_subtitles", None):
+                plan["subtitles"] = self.playback_subtitles
             if self.held_plans:
                 self.pending_plans.append((route, plan))
                 return
@@ -209,6 +211,11 @@ class PlayerTests(unittest.TestCase):
             return
         elif parsed.path == "/api/skip":
             data = {"skip_segments": [], "skip_pending": False}
+        elif parsed.path == "/api/subtitle":
+            route.fulfill(status=200,
+                          body="WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nSample dialogue.\n",
+                          content_type="text/vtt")
+            return
         elif parsed.path == "/api/trackers/item":
             data = {"mappings": {}, "synced": {}, "providers": ["anilist", "mal", "trakt"]}
         elif parsed.path == "/api/profiles":
@@ -828,6 +835,59 @@ class PlayerTests(unittest.TestCase):
         expect(trakt_btn).to_have_class(re.compile(r"\bactive\b"))
         expect(self.page.locator("#tracker-provider-group .pill-glider")).to_have_count(1)
         self.page.locator("#trackers-close").click()
+
+    def test_player_paused_idle_overlay_and_subtitle_popover(self):
+        artifacts = ROOT / "test-results" / "browser"
+        artifacts.mkdir(parents=True, exist_ok=True)
+        self.playback_subtitles = [
+            {"id": "s1", "label": "English (Full)", "kind": "embedded"},
+            {"id": "s2", "label": "Signs / Songs", "kind": "external"},
+        ]
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.clock.install()
+        self.page.goto(ORIGIN)
+        # Advance initial library/event timers cleanly then launch playback.
+        self.page.clock.run_for(300)
+        self.page.locator("#rails .card[data-id='fixture']").first.click()
+        self.page.locator("#series-play").click()
+        expect(self.page.locator("#player")).to_be_visible()
+        self.page.clock.run_for(200)
+
+        # Pause video: OSD stays up initially, then transitions to Paused Idle Overlay after 15s.
+        self.page.evaluate("() => document.getElementById('video-player').pause()")
+        expect(self.page.locator("#osd")).not_to_have_class(re.compile(r"\bhidden\b"))
+        expect(self.page.locator("#paused-idle-overlay")).to_be_hidden()
+
+        self.page.clock.run_for(15500)
+        expect(self.page.locator("#paused-idle-overlay")).to_be_visible()
+        expect(self.page.locator("#paused-idle-title")).to_have_text("Fixture Film")
+        expect(self.page.locator("#osd")).to_have_class(re.compile(r"\bhidden\b"))
+        self.page.screenshot(path=str(artifacts / "player_paused_overlay_phase5.png"))
+
+        # Stationary tap / click on idle overlay dismisses it back to the paused OSD without unpausing.
+        self.page.locator("#paused-idle-overlay").dispatch_event("click")
+        expect(self.page.locator("#paused-idle-overlay")).to_be_hidden()
+        expect(self.page.locator("#osd")).not_to_have_class(re.compile(r"\bhidden\b"))
+        self.assertTrue(self.page.evaluate("() => document.getElementById('video-player').paused"))
+
+        # After idling paused again, moving mouse or pressing a key also returns to paused OSD.
+        self.page.clock.run_for(15500)
+        expect(self.page.locator("#paused-idle-overlay")).to_be_visible()
+        self.page.mouse.move(420, 320)
+        expect(self.page.locator("#paused-idle-overlay")).to_be_hidden()
+        expect(self.page.locator("#osd")).not_to_have_class(re.compile(r"\bhidden\b"))
+
+        self.page.clock.run_for(15500)
+        expect(self.page.locator("#paused-idle-overlay")).to_be_visible()
+        self.page.keyboard.press("ArrowRight")
+        expect(self.page.locator("#paused-idle-overlay")).to_be_hidden()
+        expect(self.page.locator("#osd")).not_to_have_class(re.compile(r"\bhidden\b"))
+
+        # Subtitles popover shows track count header and structured track list.
+        self.page.locator("#btn-subtitles").click()
+        expect(self.page.locator("#subtitle-menu")).to_be_visible()
+        expect(self.page.locator("#subtitle-menu .popup-count")).to_have_text("2 tracks")
+        self.page.screenshot(path=str(artifacts / "player_subtitles_phase5.png"))
 
 
 if __name__ == "__main__":

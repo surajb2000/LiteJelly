@@ -564,7 +564,17 @@
       const menu = el.subtitleMenu;
       menu.replaceChildren();
       updateSubtitleLabel();
-      menu.appendChild(window.LiteJelly.popupHeading('Subtitles'));
+      const headRow = document.createElement('div');
+      headRow.className = 'popup-head-row';
+      headRow.appendChild(window.LiteJelly.popupHeading('Subtitles'));
+      if (state.subtitleTracks.length) {
+        const count = document.createElement('span');
+        count.className = 'popup-count';
+        count.textContent = state.subtitleTracks.length +
+          (state.subtitleTracks.length === 1 ? ' track' : ' tracks');
+        headRow.appendChild(count);
+      }
+      menu.appendChild(headRow);
 
       const makeItem = (id, label, detail) => {
         const item = window.LiteJelly.popupItem({

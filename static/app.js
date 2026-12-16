@@ -149,6 +149,7 @@
  const PROGRESS_SAVE_INTERVAL = 10000;
  const SEEK_COMMIT_DELAY = 300;
  const OSD_TIMEOUT = 3500;
+ const PAUSED_IDLE_TIMEOUT = 15000;
 
  const state = {
    view: 'LIBRARY',
@@ -201,6 +202,7 @@
    hlsFailures: 0,
    mseFailures: 0,
    osdTimer: null,
+   pausedIdleTimer: null,
    stallTimer: null,
    lastSave: 0,
    lastSavedPosition: -1,
@@ -2058,6 +2060,7 @@
   }
 
  function exitPlayer(skipHistory) {
+   hidePausedIdleOverlay();
    cancelUpNext();
    cancelSkipRetry();
    resetTrickplay();
@@ -2600,11 +2603,93 @@
   }
 
  // --- OSD -------------------------------------------------------------
+ function pausedIdleOpen() {
+   return !!el.pausedIdleOverlay && !el.pausedIdleOverlay.classList.contains('hidden');
+  }
+
+ function clearPausedIdleTimer() {
+   clearTimeout(state.pausedIdleTimer);
+   state.pausedIdleTimer = null;
+  }
+
+ function populatePausedIdleOverlay() {
+   if (!el.pausedIdleOverlay) return;
+   const plan = state.playback || {};
+   const video = state.videos.find(item => item.id === plan.id) || {};
+   const seriesTitle = (video.series_id && video.title) || plan.series_title || '';
+   const mainTitle = seriesTitle || plan.title || video.title || video.name || '';
+   if (el.pausedIdleTitle) el.pausedIdleTitle.textContent = mainTitle;
+
+   let epText = '';
+   if (video.season != null && video.episode != null) {
+   epText = 'Season ' + video.season + ': Ep. ' + video.episode;
+   if (video.episode_title) epText += ' \u00b7 ' + video.episode_title;
+  } else if (video.episode_title) {
+   epText = video.episode_title;
+  }
+   if (el.pausedIdleEp) {
+   el.pausedIdleEp.textContent = epText;
+   el.pausedIdleEp.classList.toggle('hidden', !epText);
+  }
+
+   let plot = video.plot || plan.plot || '';
+   if (!plot && state.seriesData && Array.isArray(state.seriesData.episodes)) {
+   const epRow = state.seriesData.episodes.find(e => e.id === plan.id);
+   plot = (epRow && epRow.plot) || state.seriesData.plot || '';
+  }
+   if (!plot && state.detailData && state.detailData.id === plan.id) {
+   plot = state.detailData.plot || (state.detailData.metadata && state.detailData.metadata.plot) || '';
+  }
+   if (el.pausedIdlePlot) {
+   el.pausedIdlePlot.textContent = plot;
+   el.pausedIdlePlot.classList.toggle('hidden', !plot);
+  }
+  }
+
+ function showPausedIdleOverlay() {
+   clearPausedIdleTimer();
+   if (state.view !== 'PLAYER' || !el.video || !el.video.paused || !state.playback || state.scrubbing || pendingUpNext()) return;
+   if (menusOpen()) {
+   schedulePausedIdle();
+   return;
+  }
+   populatePausedIdleOverlay();
+   if (el.pausedIdleOverlay) {
+   el.pausedIdleOverlay.classList.remove('hidden');
+   el.pausedIdleOverlay.setAttribute('aria-hidden', 'false');
+  }
+   el.osd.classList.add('hidden');
+   el.subtitleLayer.classList.remove('raised');
+  }
+
+ function hidePausedIdleOverlay() {
+   clearPausedIdleTimer();
+   if (el.pausedIdleOverlay) {
+   el.pausedIdleOverlay.classList.add('hidden');
+   el.pausedIdleOverlay.setAttribute('aria-hidden', 'true');
+  }
+  }
+
+ function dismissPausedIdleOverlay() {
+   if (!pausedIdleOpen()) return;
+   hidePausedIdleOverlay();
+   showOSD(true);
+   schedulePausedIdle();
+  }
+
+ function schedulePausedIdle() {
+   clearPausedIdleTimer();
+   if (state.view !== 'PLAYER' || !el.video || !el.video.paused || !state.playback || state.scrubbing) return;
+   state.pausedIdleTimer = setTimeout(showPausedIdleOverlay, PAUSED_IDLE_TIMEOUT);
+  }
+
  function showOSD(sticky) {
+   hidePausedIdleOverlay();
    el.osd.classList.remove('hidden');
    el.player.classList.remove('idle');
    el.subtitleLayer.classList.add('raised');
    clearTimeout(state.osdTimer);
+   if (el.video && el.video.paused) schedulePausedIdle();
    if (sticky) return;
    state.osdTimer = setTimeout(() => {
    if (!el.video.paused && !menusOpen() && !state.scrubbing) {
@@ -2990,6 +3075,12 @@
    // 10009 (Tizen) and 461 (webOS) are the remote's Back button.
    const isBackKey = event.keyCode === 10009 || event.keyCode === 461;
 
+   if (pausedIdleOpen()) {
+   event.preventDefault();
+   dismissPausedIdleOverlay();
+   return;
+  }
+
    if (searchPanelOpen()) {
    if (trapFocus(el.searchPanel, event)) return;
    if (event.key === 'Escape' || event.key === 'BrowserBack' || isBackKey ||
@@ -3211,6 +3302,10 @@
    el.subtitleLayer = $('#subtitle-layer');
    el.subtitleStage = $('#subtitle-stage');
    el.buffering = $('#buffering');
+   el.pausedIdleOverlay = $('#paused-idle-overlay');
+   el.pausedIdleTitle = $('#paused-idle-title');
+   el.pausedIdleEp = $('#paused-idle-ep');
+   el.pausedIdlePlot = $('#paused-idle-plot');
    el.osd = $('#osd');
    el.osdTitle = $('#osd-title');
    el.osdBadge = $('#osd-badge');
@@ -3991,6 +4086,10 @@
    });
 
    $('#player-touch-area').addEventListener('click', () => {
+   if (pausedIdleOpen()) {
+    dismissPausedIdleOverlay();
+    return;
+   }
    if (menusOpen()) {
     closeMenus();
     return;
@@ -4002,10 +4101,21 @@
     showOSD();
    }
    });
+   if (el.pausedIdleOverlay) {
+   el.pausedIdleOverlay.addEventListener('click', event => {
+    event.stopPropagation();
+    dismissPausedIdleOverlay();
+   });
+  }
 
    // The hidden OSD has pointer-events disabled, so listen on the container.
    el.player.addEventListener('mousemove', () => {
    const now = Date.now();
+   if (pausedIdleOpen()) {
+    state.lastPointerMove = now;
+    dismissPausedIdleOverlay();
+    return;
+   }
    if (!el.osd.classList.contains('hidden') && now - state.lastPointerMove < 120) return;
    state.lastPointerMove = now;
    showOSD();
@@ -4083,6 +4193,7 @@
 
    video.addEventListener('play', () => {
    state.autoplayBlocked = false;
+   hidePausedIdleOverlay();
    syncPlayPauseIcon();
    acquireWakeLock();
    });
@@ -4090,7 +4201,10 @@
    video.addEventListener('pause', () => {
    syncPlayPauseIcon();
    // The centred transport already shows the state, so keep it on screen.
-   if (state.playback) showOSD(true);
+   if (state.playback) {
+    showOSD(true);
+    schedulePausedIdle();
+   }
    saveProgress(true);
    releaseWakeLock();
    });
