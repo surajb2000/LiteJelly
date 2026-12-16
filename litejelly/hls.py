@@ -523,22 +523,23 @@ class HlsManager:
                     if sum(len(c) for c in stderr_chunks) < 16384:
                         stderr_chunks.append(chunk)
             code = proc.wait()
+            output_ok = code == 0 and sess.output_dir.is_dir()
             with self._lock:
-                sess.done = True
-                sess.proc = None
                 if code != 0 and not self._stop.is_set():
                     err_text = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()
                     sess.failed = True
                     sess.error = err_text or sess.stopped_reason or f"ffmpeg exited with status {code}"
                     if not sess.stopped_reason:
                         log.warning("HLS ffmpeg exited (%s) for %s: %s", code, sess.run_id, sess.error[:300])
-                elif code == 0 and sess.output_dir.is_dir():
+                elif output_ok:
                     sess.complete = True
                     try:
                         (sess.output_dir / COMPLETE_MARKER).write_text("1", encoding="utf-8")
                     except OSError:
                         pass
                 self._maybe_parse_pts(sess)
+                sess.proc = None
+                sess.done = True
         finally:
             if proc.stderr is not None:
                 try:
@@ -637,8 +638,11 @@ class HlsManager:
         if total <= limit:
             return
 
-        # 1. Evict least-recently-used inactive sessions completely.
-        inactive = sorted((s for s in sessions if not s.is_active()), key=lambda s: s.last_access)
+        # 1. Evict incomplete/abandoned inactive sessions before completed ones, oldest first.
+        inactive = sorted(
+            (s for s in sessions if not s.is_active()),
+            key=lambda s: (bool(s.complete), s.last_access),
+        )
         for sess in inactive:
             if total <= limit:
                 break

@@ -142,16 +142,19 @@
 
     if (useHlsJs) {
       const inst = new Hls({
-        enableWorker: true,
+        enableWorker: false,
         lowLatencyMode: false,
         maxBufferLength: 30,
         maxMaxBufferLength: 60,
+        maxBufferSize: 120 * 1000 * 1000,
         backBufferLength: 30,
         maxBufferHole: 0.5,
         fragLoadingMaxRetry: 4,
+        fragLoadingTimeOut: 20000,
         manifestLoadingMaxRetry: 3,
+        manifestLoadingTimeOut: 15000,
         levelLoadingMaxRetry: 3,
-        startPosition: startPos > 0.25 ? startPos : -1
+        startPosition: startPos
       });
       hls.instance = inst;
       let networkRetries = 0;

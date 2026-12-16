@@ -150,11 +150,6 @@ opacity:1;
 .card:hover .card-play-icon,.card.focused .card-play-icon{transform:scale(1);}
 
 /* Badges */
-.card-badge{position:absolute;top:8px;right:8px;padding:3px 8px;border-radius:6px;font-size:0.68rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;backdrop-filter:blur(8px);z-index:2;background:rgba(10,15,18,0.82);border:1px solid rgba(255,255,255,0.14);color:#eef2f6;}
-.card-badge.ext-mp4,.card-badge.ext-m4v{background:rgba(16,185,129,0.88);border-color:rgba(52,211,153,0.45);color:#fff;}
-.card-badge.ext-mkv{background:rgba(245,158,11,0.9);border-color:rgba(251,191,36,0.45);color:#0f1418;}
-.card-badge.ext-webm,.card-badge.ext-avi{background:rgba(14,165,233,0.88);border-color:rgba(56,189,248,0.45);color:#fff;}
-.card-badge.badge-series{background:rgba(10,15,18,0.82);border-color:rgba(56,189,248,0.35);color:var(--accent);}
 .card-status{position:absolute;top:8px;left:8px;padding:3px 8px;border-radius:6px;font-size:0.66rem;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;backdrop-filter:blur(8px);z-index:2;background:rgba(10,15,18,0.84);border:1px solid rgba(251,191,36,0.4);color:var(--watched-color);}
 
 /* Card Info */
@@ -459,18 +454,15 @@ about how long the segment is. */ top:-2px;bottom:-2px;min-width:4px;border-radi
 @keyframes pausedOverlayIn{from{opacity:0;}to{opacity:1;}}
 .paused-idle-top{flex:0 0 auto;display:flex;align-items:center;}
 .paused-idle-logo{display:block;width:36px;height:36px;border-radius:9px;opacity:0.92;}
-.paused-idle-content{max-width:62ch;margin:auto 0;}
+.paused-idle-content{max-width:62ch;margin:auto 0;padding-bottom:24px;}
 .paused-idle-eyebrow{font-size:0.8rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-secondary);margin-bottom:8px;}
 .paused-idle-title{font-size:clamp(1.75rem,3.4vw,2.75rem);font-weight:800;letter-spacing:-0.03em;line-height:1.08;color:#f8fafc;margin-bottom:6px;}
 .paused-idle-ep-code{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:0.95rem;font-weight:700;color:var(--accent);margin-bottom:6px;}
 .paused-idle-ep{font-size:1.25rem;font-weight:700;color:#f8fafc;margin-bottom:10px;}
 .paused-idle-plot{font-size:0.96rem;line-height:1.55;color:#94a3b8;max-height:4.6em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;}
-.paused-idle-footer{flex:0 0 auto;display:flex;justify-content:flex-end;}
-.paused-idle-hint{flex:0 0 auto;padding:8px 16px;border-radius:999px;background:rgba(15,20,24,0.82);border:1px solid rgba(255,255,255,0.16);backdrop-filter:blur(10px);font-size:0.8rem;font-weight:600;color:#cbd5e1;white-space:nowrap;}
 [data-profile="tv"] .paused-idle-overlay{padding:48px var(--safe-x);}
-[data-profile="tv"] .paused-idle-hint{font-size:1rem;padding:10px 22px;}
 [data-profile="phone"] .paused-idle-overlay{padding:24px 20px;gap:14px;}
-[data-profile="phone"] .paused-idle-footer{justify-content:flex-start;}
+[data-profile="phone"] .paused-idle-content{padding-bottom:0;}
 [data-profile="phone"] .paused-idle-plot{display:none;}
 
 /* Subtitle rendering: cues are drawn into our own layer so they can sit above

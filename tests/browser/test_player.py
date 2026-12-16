@@ -773,9 +773,10 @@ class PlayerTests(unittest.TestCase):
         self.page.set_viewport_size({"width": 1280, "height": 800})
         self.page.goto(ORIGIN)
 
-        # Browse Films and confirm Watched badge is shown on finished film.
+        # Browse Films and confirm Watched badge is shown without extension/series corner pills.
         self.page.locator("#main-nav .nav-link[data-category='movies']").click()
         expect(self.page.locator("#video-grid .card")).to_have_count(2)
+        expect(self.page.locator(".card-badge")).to_have_count(0)
         expect(self.page.locator("#video-grid .card[data-id='done_film'] .card-status")).to_contain_text("Watched")
         expect(self.page.locator("#active-filter-bar")).to_be_hidden()
 
@@ -921,6 +922,9 @@ class PlayerTests(unittest.TestCase):
         self.page.clock.run_for(15500)
         expect(self.page.locator("#paused-idle-overlay")).to_be_visible()
         expect(self.page.locator("#paused-idle-title")).to_have_text("Fixture Film")
+        expect(self.page.locator(".paused-idle-hint")).to_have_count(0)
+        content_box = self.page.locator(".paused-idle-content").bounding_box()
+        self.assertLess(content_box["x"], 120)
         expect(self.page.locator("#osd")).to_have_class(re.compile(r"\bhidden\b"))
         self.page.screenshot(path=str(artifacts / "player_paused_overlay_phase5.png"))
 

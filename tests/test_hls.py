@@ -252,6 +252,9 @@ class HlsUnitTests(unittest.TestCase):
             fresh_proc = _FakeProc(mid_dir, hang=False)
             with mock.patch("litejelly.hls.popen_quiet", return_value=fresh_proc):
                 mid2 = mgr.ensure_session("vid-mid", "key-mid", 0.0, lambda d: ["ffmpeg", str(d / "stream.m3u8")])
+            deadline = time.time() + 3.0
+            while not mid2.done and time.time() < deadline:
+                time.sleep(0.02)
             self.assertTrue(mid2.complete)
             self.assertFalse(mid2.failed)
             mgr.close()

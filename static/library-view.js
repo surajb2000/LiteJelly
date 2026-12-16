@@ -1376,10 +1376,6 @@
     sub.classList.remove('hidden');
    }
 
-   const badge = $('.card-badge', card);
-   badge.textContent = (video.extension || '').toUpperCase();
-   badge.classList.add('ext-' + (video.extension || 'unknown').toLowerCase());
-
    const status = $('.card-status', card);
    if (status && watchStateOf(video) === 'watched') {
     status.textContent = '\u2713 Watched';
@@ -1432,10 +1428,6 @@
 
    $('.card-size', card).textContent = humanSize(group.size);
    $('.card-date', card).textContent = group.newest ? formatDate(group.newest.modified) : '';
-
-   const badge = $('.card-badge', card);
-   badge.textContent = group.category === 'anime' ? 'ANIME' : 'SERIES';
-   badge.classList.add('badge-series');
 
    const status = $('.card-status', card);
    if (status && count > 0 && group.episodes.every(ep => state.progress[ep.id] && state.progress[ep.id].finished)) {
