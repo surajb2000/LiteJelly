@@ -1870,7 +1870,7 @@
 
  function beginPlayback(video, operation, skipLoad) {
    playerSession.once(operation, video, 'loadedmetadata', () => {
-   if (state.transport === 'mse' && playerSession.target > 0) {
+   if ((state.transport === 'direct' || state.transport === 'mse') && playerSession.target > 0) {
     video.currentTime = playerSession.target;
    }
    });

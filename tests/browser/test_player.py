@@ -141,12 +141,13 @@ class PlayerTests(unittest.TestCase):
                 route.fulfill(status=404, body="Missing test asset")
                 return
             payload = target.read_bytes()
-            if relative == "app.js":
+            if relative in ("app.js", "transport.js"):
                 source = payload.decode("utf-8")
-                marker = "if (document.readyState === 'loading') {"
-                self.assertEqual(source.count(marker), 1)
-                source = source.replace(marker,
-                    "window.fixturePlayer = { state, paintCues, stopSubtitleTicker };\n " + marker)
+                if relative == "app.js":
+                    marker = "if (document.readyState === 'loading') {"
+                    self.assertEqual(source.count(marker), 1)
+                    source = source.replace(marker,
+                        "window.fixturePlayer = { state, paintCues, stopSubtitleTicker };\n " + marker)
                 if self.without_clock_guard:
                     guard = "if (state.restartAt !== null) return state.restartAt;"
                     self.assertEqual(source.count(guard), 1)
