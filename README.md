@@ -212,22 +212,26 @@ it. Images no record mentions any more are removed on the next scan.
 ```
 lucid-fermi/
 ├── config.json             # Server and transcoding configuration
+├── requirements.txt        # Optional runtime packages (Pillow WebP optimization)
 ├── settings.json           # Written by the admin page; overrides config.json (gitignored)
 ├── credentials.json        # Admin username and password hash (gitignored)
 ├── server.py               # CLI entry point and server startup
 ├── ffmpeg.exe              # Optional portable FFmpeg binary
 ├── ffprobe.exe             # Optional portable FFprobe binary
 │
-├── litejelly/              # Core Python package (Zero pip dependencies)
+├── litejelly/              # Core Python package (Runs on pure Python stdlib; Pillow optional)
 │   ├── __init__.py         # Version info
 │   ├── admin.py            # Admin access control: session cookies, CSRF guard
 │   ├── admin_routes.py     # Admin and account handlers: setup, sign-in, settings, keys
 │   ├── auth.py             # Password hashing, credential storage, sessions, lockout
+│   ├── auth_routes.py      # Viewer auth, Quick-Connect QR/code, and per-user preferences
 │   ├── chapters.py         # Chapter markers and the Skip intro / credits segments
 │   ├── codecs.py           # Codec policies, RFC 6381 MIME strings, media models and CapacityLimiter
 │   ├── config.py           # Configuration loading, validation, and CLI overrides
 │   ├── enrich.py           # Background metadata lookups, kept out of every request
 │   ├── ffmpeg.py           # Media probe, playback planner, quality ladders, transcode commands
+│   ├── hls.py              # Segmented fMP4 HLS transcoding/remux manager with LRU quota
+│   ├── images.py           # Optional Pillow WebP resizing & disk cache (fallback when absent)
 │   ├── library.py          # Media scanner, title cleanup, series grouping, SxxExx parser
 │   ├── logs.py             # Verbosity, rotating log file, and reading it back
 │   ├── metadata.py         # Kodi .nfo sidecars and local artwork discovery
@@ -237,29 +241,38 @@ lucid-fermi/
 │   ├── playback.py         # Request-local playback options, payloads and commands
 │   ├── provider_parsers.py # Pure response parsers and data models for online metadata
 │   ├── providers.py        # TVmaze, AniList, AniSkip, TheIntroDB, TMDb and OMDb clients with a versioned on-disk cache
+│   ├── qr.py               # Zero-dependency SVG QR generator for TV Quick Connect
 │   ├── settings.py         # settings.json load/save and admin input validation
 │   ├── store.py            # Per-profile progress, media identities and database upgrades
 │   ├── streaming.py        # Per-viewer ranges, buffered output and process cleanup
-│   ├── subtitles.py        # Sidecar discovery, SRT->VTT parser, cue shifting, burn-in logic
+│   ├── subtitles.py        # Sidecar discovery, SRT/ASS parsing, VTT/ASS shifting, font extraction
 │   ├── thumbnails.py       # Single-flight thumbnail worker pool with fallback seeking
+│   ├── tracker_routes.py   # Per-user AniList / MAL / Trakt OAuth & item match routes
+│   ├── tracker_sync.py     # Automatic background watch-progress scrobbling worker
+│   ├── trackers.py         # AniList, MyAnimeList, and Trakt.tv API clients
 │   ├── trickplay.py        # Sprite sheets of frames for the seek-bar preview
 │   └── web.py              # Application lifecycle, HTTP validation and API orchestration
 │
 ├── static/                 # Frontend assets, no build step and no CDN
 │   ├── index.html          # Semantic HTML5 layout with accessible templates
-│   ├── style.css           # Device profiles, tile shapes, player OSD, @supports layer
+│   ├── style.css           # Device profiles, Obsidian/Material You themes, player OSD, @supports
 │   ├── app.js              # State machine, spatial navigation, custom video controls
+│   ├── hls-player.js       # Lazy hls.js integration and reconnect recovery
 │   ├── library-view.js     # Browsing filters, grouping, search, hero/rails, series detail & thumbs
 │   ├── player-menus.js     # Unified popup menu controller and focus restoration
 │   ├── player-session.js   # Playback lifetime, operation cancellation and held timeline
 │   ├── player-stats.js     # Live bottleneck diagnostics overlay (browser, server, network)
-│   ├── subtitles.js        # Subtitle cues, track retries, local uploads and OpenSubtitles search
-│   ├── transport.js        # Direct, MediaSource buffered, and classic stream transports
-│   ├── admin.html          # Settings page, served at /admin (separate from the TV UI)
-│   ├── admin.css           # Settings page styling, sharing the library's tokens
-│   ├── admin.js            # Settings form, directory picker, save/validation handling
-│   ├── fonts/              # Self-hosted Inter (SIL Open Font License 1.1)
-│   ├── favicon.svg         # SVG vector favicon
+│   ├── subtitles.js        # JASSUB WASM ASS renderer, DOM cue fallback, OpenSubtitles & timing
+│   ├── transport.js        # Direct, MediaSource buffered, HLS, and classic stream transports
+│   ├── admin.html          # Admin console & 3-step onboarding UI, served at /admin
+│   ├── admin.css           # Admin console styling, sharing the library's tokens
+│   ├── admin.js            # Settings form, users, directory picker, cache controls & validation
+│   ├── user.html           # Per-viewer settings, password, theme & trackers (/user)
+│   ├── user.css            # User settings styling
+│   ├── user.js             # User settings controller
+│   ├── fonts/              # Self-hosted Inter & Plus Jakarta Sans WOFF2 (SIL OFL 1.1)
+│   ├── vendor/             # Bundled lazy runtime libraries (hls.light.min.js, jassub/*)
+│   ├── favicon.svg         # Faceted prism SVG vector logo & favicon
 │   └── site.webmanifest    # Web app manifest for mobile home screen installs
 │
 ├── tests/                  # Automated test suite
@@ -313,34 +326,114 @@ lucid-fermi/
 
 ---
 
-## ⚡ Quick Start
+## ⚡ Quick Start & Platform Installation
 
-### 1. Prerequisites
-- Python 3.10 or higher.
-- *(Optional but strongly recommended)*: **FFmpeg & FFprobe**.
-  - Drop `ffmpeg.exe` and `ffprobe.exe` directly into the repository root, or ensure they are available on your system `PATH`.
+LiteJelly runs on **Python 3.10+** with **zero required pip dependencies**. Installing **FFmpeg/FFprobe** enables transcoding, HLS segmentation, video thumbnails, and embedded subtitle/font extraction, and installing **Pillow** (`requirements.txt`) enables fast server-side WebP poster/avatar resizing (if Pillow is absent, LiteJelly serves original artwork automatically).
 
-### 2. Run the Server
+### 1. Linux (Debian/Ubuntu, Fedora, Arch)
+Install system prerequisites (`python3`, `ffmpeg`, `git`):
 ```bash
-# That's it. Everything else is set up in the browser.
-python server.py
+# Ubuntu / Debian
+sudo apt update && sudo apt install -y python3 python3-venv python3-pip ffmpeg git
 
-# Optional: choose the port or bind address
-python server.py --host 0.0.0.0 --port 8000
+# Fedora
+sudo dnf install -y python3 ffmpeg git
 
-# Optional: serve a folder for this run without saving it
-python server.py --dir "D:\Movies"
+# Arch Linux
+sudo pacman -S --needed python python-pip ffmpeg git
 ```
 
-`--dir` replaces the saved media folders for that run only, and says so in the
-log when saved folders exist. Saving the admin page while it is in effect
-stores whatever the form then shows.
+Clone and run (with optional Pillow artwork optimization inside a virtualenv):
+```bash
+git clone https://github.com/surajb2000/LiteJelly.git
+cd LiteJelly
 
-On the first run the library is empty. Open **`http://127.0.0.1:<port>/admin`**,
-add your media folders and save. Settings persist, so from then on
-`python server.py` is all you need.
+# Optional (recommended): enable WebP poster/avatar resizing via Pillow
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 
-### 3. Open on Your TV or Mobile Device
+# Start the server (or run directly with `python3 server.py` without a venv)
+python server.py --host 0.0.0.0 --port 8000
+```
+*If using `ufw`, allow LAN devices through the firewall: `sudo ufw allow 8000/tcp`.*
+
+### 2. macOS
+Install prerequisites with [Homebrew](https://brew.sh):
+```bash
+brew install python ffmpeg git
+```
+
+Clone and run:
+```bash
+git clone https://github.com/surajb2000/LiteJelly.git
+cd LiteJelly
+
+# Optional (recommended): enable WebP poster/avatar resizing via Pillow
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+python server.py --host 0.0.0.0 --port 8000
+```
+*Approve the macOS firewall prompt if asked so TVs and phones on your Wi-Fi can reach port `8000`.*
+
+### 3. Android (Termux)
+Use the F-Droid / GitHub build of [Termux](https://termux.dev) rather than the deprecated Play Store build.
+
+1. Grant shared storage access so LiteJelly can read `/sdcard/...` or `/storage/emulated/0/...`:
+   ```bash
+   termux-setup-storage
+   ```
+2. Install Python, FFmpeg, Git, and Termux's prebuilt Pillow package (avoids compiling native C wheels on phone):
+   ```bash
+   pkg update && pkg upgrade -y
+   pkg install -y python ffmpeg python-pillow git
+   ```
+3. Clone and start LiteJelly:
+   ```bash
+   git clone https://github.com/surajb2000/LiteJelly.git
+   cd LiteJelly
+
+   # Optional: keep CPU/Wi-Fi awake while streaming in the background
+   termux-wake-lock
+   python server.py --host 0.0.0.0 --port 8000
+   ```
+*On Termux, LiteJelly automatically lowers default `thumbnail_workers` to `1` to avoid thermal throttling. When adding media folders in `/admin`, browse under `/storage/emulated/0/Movies` (or `/sdcard/Movies`).*
+
+### 4. Windows
+- Install **Python 3.10+** and either place `ffmpeg.exe` + `ffprobe.exe` in the repository root (`bin/` is also searched) or add them to your system `PATH`.
+- Optional WebP image optimization:
+  ```powershell
+  pip install -r requirements.txt
+  ```
+- Start the server:
+  ```powershell
+  python server.py --host 0.0.0.0 --port 8000
+  ```
+
+### 5. CLI Options & First-Run Setup
+```bash
+# Default start using saved config.json / settings.json
+python3 server.py
+
+# Choose listen port or restrict to localhost only
+python3 server.py --port 8096
+python3 server.py --local
+
+# Serve temporary folder(s) for this run without overwriting saved folders
+python3 server.py --dir "/path/to/Movies" --dir "/path/to/Anime"
+
+# Verbose debug logging or reset forgotten admin credentials (interactive)
+python3 server.py --verbose
+python3 server.py --reset-admin
+```
+
+`--dir` replaces the saved media folders for that run only, and notes it in the log when saved folders exist. Saving from `/admin` persists whatever the form shows.
+
+On first launch, open **`http://127.0.0.1:8000/admin`** from the machine running LiteJelly to complete the 3-step **Initial Setup Wizard** (`1. Server & Admin` → `2. Media Folders` → `3. Viewer Profiles`). Settings persist across restarts, so afterwards `python3 server.py` (or `python server.py`) is all you need.
+
+### 6. Open on Your TV or Mobile Device
 Upon launch, LiteJelly prints the network URL:
 ```
 ============================================================
@@ -348,14 +441,14 @@ Upon launch, LiteJelly prints the network URL:
  Local:   http://127.0.0.1:8000
  Network: http://192.168.1.50:8000
  Admin:   http://127.0.0.1:8000/admin
- ffmpeg:  7.1-essentials (ffmpeg.exe)
- ffprobe: 7.1-essentials (ffprobe.exe)
+ ffmpeg:  7.1 (ffmpeg)
+ ffprobe: 7.1 (ffprobe)
  Videos:  66
  Media directories:
-   - [shows] D:\TV Shows
+   - [shows] /home/user/Media/Shows
 ============================================================
 ```
-Type the **Network URL** (e.g., `http://192.168.1.50:8000`) into your TV's browser or mobile browser and bookmark it!
+Type the **Network URL** (e.g., `http://192.168.1.50:8000`) into your TV, laptop, or mobile browser and bookmark it! On TVs, use **Quick Connect** (6-digit code + QR) from a signed-in browser/phone to authorize without typing passwords with a remote.
 
 ---
 
