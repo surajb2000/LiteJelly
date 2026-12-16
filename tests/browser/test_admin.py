@@ -24,6 +24,7 @@ SETTINGS = {
     "tmdb_api_key": "", "omdb_api_key": "saved-but-wrong", "stream_buffer_mb": 8,
     "ffmpeg_path": "", "ffprobe_path": "", "log_verbosity": "info", "log_to_file": True,
     "log_to_console": False, "log_max_mb": 2, "log_backups": 3,
+    "hls_enabled": True, "hls_max_cache_mb": 2048,
     "transcode": {"preset": "veryfast", "hwaccel": "none", "crf": 22, "max_concurrent": 2,
                   "max_video_bitrate": "3000k", "audio_bitrate": "160k",
                   "resolution": "1280x720"},
@@ -99,7 +100,8 @@ class AdminKeyTests(unittest.TestCase):
                     "hwaccels": ["none"], "restart_required_fields": ["port", "host"],
                     "library": {"count": 0}, "metadata": {"enabled": True, "records": 0,
                                                           "shows": []},
-                    "ffmpeg": {"available": True}, "version": "test"}
+                    "ffmpeg": {"available": True},
+                    "hls": {"bytes": 0, "sessions": 0, "active": 0}, "version": "test"}
         elif parsed.path == "/api/admin/metadata/test":
             body = json.loads(route.request.post_data or "{}")
             self.key_checks.append((body.get("provider"), body.get("key")))
@@ -127,6 +129,11 @@ class AdminKeyTests(unittest.TestCase):
             return
         elif parsed.path == "/api/profiles":
             data = {"profiles": self.profiles, "default": self.profiles[0]["id"]}
+        elif parsed.path == "/api/admin/users":
+            data = {"ok": True, "users": [], "sessions": [], "require_viewer_login": True}
+        elif parsed.path == "/api/admin/hls/clear":
+            data = {"ok": True, "removed_bytes": 0,
+                    "hls": {"bytes": 0, "sessions": 0, "active": 0}}
         elif parsed.path.startswith("/api/admin/profiles"):
             self.change_profiles(route, parsed.path, json.loads(route.request.post_data or "{}"))
             return

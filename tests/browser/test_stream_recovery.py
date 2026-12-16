@@ -81,7 +81,7 @@ class StreamRecoveryTests(unittest.TestCase):
                         *CLIP_ARGS, str(media / "Recovery Clip.mp4")], check=True, timeout=180)
         (root / "config.json").write_text(json.dumps({
             "port": 0, "host": "127.0.0.1", "media_dirs": [str(media)],
-            "stream_buffer_mb": 1,
+            "stream_buffer_mb": 1, "hls_enabled": False,
             "ffmpeg_path": ffmpeg,
             "ffprobe_path": str(Path(ffmpeg).with_name("ffprobe.exe")) if Path(ffmpeg).name == "ffmpeg.exe"
             else "",

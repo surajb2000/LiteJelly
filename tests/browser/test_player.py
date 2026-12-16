@@ -143,10 +143,10 @@ class PlayerTests(unittest.TestCase):
             payload = target.read_bytes()
             if relative == "app.js":
                 source = payload.decode("utf-8")
-                marker = "  if (document.readyState === 'loading') {"
+                marker = "if (document.readyState === 'loading') {"
                 self.assertEqual(source.count(marker), 1)
                 source = source.replace(marker,
-                    "  window.fixturePlayer = { state, paintCues, stopSubtitleTicker };\n" + marker)
+                    "window.fixturePlayer = { state, paintCues, stopSubtitleTicker };\n " + marker)
                 if self.without_clock_guard:
                     guard = "if (state.restartAt !== null) return state.restartAt;"
                     self.assertEqual(source.count(guard), 1)
@@ -192,6 +192,16 @@ class PlayerTests(unittest.TestCase):
                 ],
                 "cast": [],
             }
+        elif parsed.path == "/api/auth/session":
+            data = {"authenticated": False, "auth_required": False,
+                    "has_users": False, "accounts": []}
+        elif parsed.path == "/api/auth/preferences":
+            data = {"ok": True, "preferences": {}}
+        elif parsed.path == "/api/events":
+            route.fulfill(status=200, body=": ok\n\n", content_type="text/event-stream")
+            return
+        elif parsed.path == "/api/skip":
+            data = {"skip_segments": [], "skip_pending": False}
         elif parsed.path == "/api/profiles":
             data = {"profiles": self.profiles, "default": self.profiles[0]["id"]}
         elif parsed.path == "/api/config":
@@ -251,7 +261,7 @@ class PlayerTests(unittest.TestCase):
                 ],
                 "metadata": {"plot": "A gripping story about streaming on a home network."},
             }
-        elif parsed.path in ("/api/thumbnail", "/favicon.ico"):
+        elif parsed.path in ("/api/thumbnail", "/api/artwork", "/favicon.ico"):
             route.fulfill(status=404, body="No fixture image")
             return
         elif parsed.path == "/api/progress":
