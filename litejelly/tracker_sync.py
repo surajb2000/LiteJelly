@@ -35,19 +35,23 @@ def applicable_providers(media_kind: str) -> tuple[str, ...]:
 class TrackerSyncWorker:
     """Non-blocking durable scrobble queue drained on a background thread."""
 
-    def __init__(self, store, config_getter, on_event=None):
+    def __init__(self, store, config_getter, on_event=None, *, auto_start: bool = True):
         self.store = store
         self._config_getter = config_getter
         self._on_event = on_event
+        self._auto_start = bool(auto_start)
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._lock = threading.Lock()
+        self._run_lock = threading.Lock()
         self._thread: threading.Thread | None = None
 
     def _config(self):
         return self._config_getter()
 
     def ensure_started(self) -> None:
+        if not self._auto_start:
+            return
         with self._lock:
             if self._stop.is_set() or (self._thread and self._thread.is_alive()):
                 return
@@ -131,14 +135,15 @@ class TrackerSyncWorker:
 
     def process_due_once(self) -> int:
         """Process currently due jobs synchronously (returns count handled)."""
-        jobs = self.store.due_tracker_jobs(limit=10)
-        handled = 0
-        for job in jobs:
-            if self._stop.is_set():
-                break
-            self._run_job(job)
-            handled += 1
-        return handled
+        with self._run_lock:
+            jobs = self.store.due_tracker_jobs(limit=10)
+            handled = 0
+            for job in jobs:
+                if self._stop.is_set():
+                    break
+                self._run_job(job)
+                handled += 1
+            return handled
 
     def _loop(self) -> None:
         while not self._stop.is_set():

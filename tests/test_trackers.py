@@ -226,7 +226,7 @@ class TrackerSyncWorkerTests(unittest.TestCase):
             mal_client_id="mc", trakt_client_id="tc", trakt_client_secret="ts",
             tracker_scrobble_percent=85,
         )
-        self.worker = TrackerSyncWorker(self.store, lambda: self.cfg)
+        self.worker = TrackerSyncWorker(self.store, lambda: self.cfg, auto_start=False)
 
     def tearDown(self):
         self.worker.stop()
@@ -288,7 +288,6 @@ class TrackerSyncWorkerTests(unittest.TestCase):
 
         with mock.patch("litejelly.trackers.open_remote", side_effect=fake_open):
             handled = self.worker.process_due_once()
-            self.worker.stop()
         self.assertEqual(handled, 2)
         self.assertEqual(self.store.count_tracker_queue(self.profile_id), 0)
         # Verify refreshed MAL token was persisted & AniList mapping cached.
@@ -366,6 +365,7 @@ class TrackerHttpRoutesTests(unittest.TestCase):
         )
         cfg.cache_dir.mkdir(parents=True, exist_ok=True)
         self.app = Application(cfg)
+        self.app.trackers._auto_start = False
         self.app.library.scan(force=True)
         self.alice = self.app.progress.create_user(
             "alice", hash_password("PassAlice1!"), display_name="Alice",
