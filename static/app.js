@@ -3938,6 +3938,7 @@
    syncUrl('replace');
    });
    $$('.nav-link', el.mainNav).forEach(link => {
+   if (!link.dataset.category) return;
    link.addEventListener('click', () => selectCategory(link.dataset.category));
    });
 

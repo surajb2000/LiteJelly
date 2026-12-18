@@ -243,6 +243,7 @@
    // A section with nothing in it is a dead end, so it is not offered.
    $$('.nav-link', el.mainNav).forEach(link => {
     const key = link.dataset.category;
+    if (!key) return;
     link.classList.toggle('hidden', key !== 'all' && !counts[key]);
    });
    if (!counts[state.category] && state.category !== 'all') {
@@ -677,6 +678,7 @@
    const inDetail = !!(state.seriesId || state.detailId);
    let activeLink = null;
    $$('.nav-link', el.mainNav).forEach(link => {
+    if (!link.dataset.category) return;
     const on = !inDetail && link.dataset.category === state.category;
     link.classList.toggle('active', on);
     if (on) {

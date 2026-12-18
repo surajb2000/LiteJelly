@@ -1808,11 +1808,11 @@
       left.appendChild(strong);
       var sub = document.createElement('div');
       sub.className = 'ext-card-meta';
-      text(sub, info.purpose || '');
+      text(sub, (info.purpose || '') + (info.installed ? '' : ' (' + info.install_hint + ')'));
       left.appendChild(sub);
       var pill = document.createElement('span');
       pill.className = 'pill ' + (info.installed ? 'ready' : 'unchecked');
-      text(pill, info.installed ? ('Installed' + (info.version ? ' v' + info.version : '')) : info.install_hint);
+      text(pill, info.installed ? ('Installed' + (info.version ? ' v' + info.version : '')) : 'Optional');
       row.appendChild(left);
       row.appendChild(pill);
       box.appendChild(row);
