@@ -35,11 +35,13 @@ def _tracker_capabilities(app, profile_id: int = 0) -> dict:
     return {
         "anilist": {
             "oauth": bool(ani_cid and ani_csec),
+            "pin": bool(ani_cid),
+            "pin_url": AniListClient.build_implicit_auth_url(ani_cid) if ani_cid else "",
             "manual": True,
             "has_custom_app": ani_custom,
             "custom_client_id": ani_cid if ani_custom else "",
             "has_custom_secret": bool(ani_csec) if ani_custom else False,
-            "has_server_default": bool(getattr(cfg, "anilist_client_id", "") and getattr(cfg, "anilist_client_secret", "")),
+            "has_server_default": bool(getattr(cfg, "anilist_client_id", "")),
         },
         "mal": {
             "oauth": bool(mal_cid),

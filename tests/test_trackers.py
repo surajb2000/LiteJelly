@@ -585,6 +585,16 @@ class TrackerHttpRoutesTests(unittest.TestCase):
         self.assertEqual(seen_bodies[1]["body"]["client_id"], "bob-trakt-cid")
         self.assertEqual(seen_bodies[2]["body"]["client_secret"], "bob-trakt-secret")
 
+        # Saving only an AniList client_id enables Implicit PIN flow without a secret or LAN callback.
+        st, saved_ani, _ = self._req("POST", "/api/trackers/connect", {
+            "provider": "anilist", "action": "save_app", "client_id": "99887",
+        }, cookie=alice_cookie)
+        self.assertEqual(st, 200)
+        self.assertTrue(saved_ani["capabilities"]["anilist"]["pin"])
+        self.assertIn("response_type=token", saved_ani["capabilities"]["anilist"]["pin_url"])
+        self.assertIn("client_id=99887", saved_ani["capabilities"]["anilist"]["pin_url"])
+        self.assertFalse(saved_ani["capabilities"]["anilist"]["oauth"])
+
         # Clearing Alice's custom key removes the override cleanly.
         st, cleared, _ = self._req("POST", "/api/trackers/connect", {
             "provider": "mal", "action": "save_app", "clear": True,

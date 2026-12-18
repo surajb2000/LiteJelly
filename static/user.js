@@ -54,6 +54,10 @@
     trackerQueueNote: $('#tracker-queue-note'),
     trackerAccountsList: $('#tracker-accounts-list'),
     anilistTokenForm: $('#anilist-token-form'),
+    anilistTokenHint: $('#anilist-token-hint'),
+    anilistPinBtn: $('#anilist-pin-btn'),
+    anilistOauthBtn: $('#anilist-oauth-btn'),
+    anilistAppBtn: $('#anilist-app-btn'),
     anilistTokenInput: $('#anilist-token-input'),
     anilistTokenCancel: $('#anilist-token-cancel'),
     trackerAppForm: $('#tracker-app-form'),
@@ -294,8 +298,10 @@
     if (el.trackerAppHint) {
       if (provider === 'trakt') {
         el.trackerAppHint.textContent = 'Create your own app on trakt.tv/oauth/applications and paste its Client ID & Client Secret here.';
+      } else if (provider === 'anilist') {
+        el.trackerAppHint.textContent = 'Set redirect URI to https://anilist.co/api/v2/oauth/pin (no LAN IP or secret needed for token copy) or ' + cbUrl + ' for popup OAuth.';
       } else {
-        el.trackerAppHint.textContent = 'Set redirect URI to ' + cbUrl + ' in your ' + (provider === 'mal' ? 'MyAnimeList' : 'AniList') + ' API app.';
+        el.trackerAppHint.textContent = 'When registering your app on myanimelist.net/apiconfig, set its App Redirect URL to: ' + cbUrl;
       }
     }
     if (el.trackerAppSecretWrap) el.trackerAppSecretWrap.hidden = (provider === 'mal');
@@ -336,7 +342,7 @@
         ? 'Your API key'
         : (cap.has_server_default
           ? 'Server default API'
-          : (def.id === 'anilist' ? 'Personal token ready' : 'Needs API key'));
+          : (def.id === 'anilist' ? 'Not connected' : 'Needs API key'));
       const row = document.createElement('div');
       row.className = 'tracker-row';
 
@@ -379,20 +385,35 @@
           await loadTrackers();
         });
       } else if (def.id === 'anilist') {
-        addBtn('Connect / Token', true, () => {
+        addBtn('Connect', true, () => {
           if (el.trackerAppForm) el.trackerAppForm.hidden = true;
+          if (el.anilistPinBtn) {
+            el.anilistPinBtn.hidden = !cap.pin_url;
+            el.anilistPinBtn.onclick = () => {
+              if (cap.pin_url) window.open(cap.pin_url, '_blank', 'noopener');
+            };
+          }
+          if (el.anilistOauthBtn) {
+            el.anilistOauthBtn.hidden = !cap.oauth;
+            el.anilistOauthBtn.onclick = () => startTrackerOAuth('anilist');
+          }
+          if (el.anilistAppBtn) {
+            el.anilistAppBtn.textContent = cap.has_custom_app ? 'Edit Client ID' : 'Set Client ID (optional)';
+            el.anilistAppBtn.onclick = () => openTrackerAppForm('anilist');
+          }
           if (el.anilistTokenForm) {
             el.anilistTokenForm.hidden = false;
             if (el.anilistTokenInput) el.anilistTokenInput.focus();
           }
         });
-        if (cap.oauth) addBtn('OAuth', false, () => startTrackerOAuth('anilist'));
       } else if (def.id === 'mal') {
         if (cap.oauth) addBtn('Connect', true, () => startTrackerOAuth('mal'));
       } else if (def.id === 'trakt') {
         if (cap.device) addBtn('Connect TV / Web', true, startTraktDeviceFlow);
       }
-      addBtn(cap.has_custom_app ? 'Edit API key' : 'API key', !cap.oauth && !cap.device && def.id !== 'anilist', () => openTrackerAppForm(def.id));
+      if (def.id !== 'anilist') {
+        addBtn(cap.has_custom_app ? 'Edit API key' : 'API key', !cap.oauth && !cap.device, () => openTrackerAppForm(def.id));
+      }
 
       row.append(info, actions);
       frag.appendChild(row);

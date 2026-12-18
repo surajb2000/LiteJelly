@@ -151,12 +151,22 @@
     <div id="tracker-accounts-list" class="tracker-list"></div>
 
     <form id="anilist-token-form" class="user-subform token-box" hidden>
+      <h3>Connect AniList</h3>
+      <p class="hint" id="anilist-token-hint">
+        Sign in with AniList to copy your access token, or configure a custom Client ID
+        (set redirect URL to <code>https://anilist.co/api/v2/oauth/pin</code> — works on any LAN IP).
+      </p>
+      <div class="row-actions" id="anilist-auth-actions">
+        <button type="button" class="btn primary" id="anilist-pin-btn" hidden>Get AniList token</button>
+        <button type="button" class="btn primary" id="anilist-oauth-btn" hidden>Sign in with AniList</button>
+        <button type="button" class="btn" id="anilist-app-btn">Set Client ID</button>
+      </div>
       <div class="field">
-        <label for="anilist-token-input">AniList personal access token</label>
+        <label for="anilist-token-input">AniList access token</label>
         <input type="password" id="anilist-token-input" placeholder="Paste your AniList access token…" autocomplete="off">
       </div>
       <div class="row-actions">
-        <button type="submit" class="btn primary">Save token</button>
+        <button type="submit" class="btn primary">Save &amp; verify token</button>
         <button type="button" class="btn" id="anilist-token-cancel">Cancel</button>
       </div>
     </form>

@@ -115,6 +115,15 @@ class AniListClient:
         return f"{ANILIST_AUTH_URL}?{query}"
 
     @staticmethod
+    def build_implicit_auth_url(client_id: str) -> str:
+        """One-click PIN / token URL that needs no client_secret or LAN redirect URI."""
+        query = urllib.parse.urlencode({
+            "client_id": client_id,
+            "response_type": "token",
+        })
+        return f"{ANILIST_AUTH_URL}?{query}"
+
+    @staticmethod
     def exchange_code(client_id: str, client_secret: str, code: str, redirect_uri: str) -> dict:
         if not client_id or not client_secret:
             raise TrackerError("AniList client_id and client_secret are required for OAuth")
