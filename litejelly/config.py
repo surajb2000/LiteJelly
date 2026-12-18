@@ -57,6 +57,7 @@ class Config:
     port: int = DEFAULT_PORT
     host: str = "0.0.0.0"
     server_name: str = DEFAULT_SERVER_NAME
+    mdns_enabled: bool = True
     media_dirs: list[MediaDir] = field(default_factory=list)
     scan_interval: int = 60
     auto_scan: bool = True
@@ -132,6 +133,7 @@ class Config:
         """Full settings, for the authenticated admin page only."""
         return {
             "server_name": self.server_name,
+            "mdns_enabled": self.mdns_enabled,
             "port": self.port,
             "host": self.host,
             "media_dirs": [entry.to_dict() for entry in self.media_dirs],
@@ -270,6 +272,7 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
         port=_coerce_int(raw.get("port"), DEFAULT_PORT),
         host=str(raw.get("host") or "0.0.0.0"),
         server_name=str(raw.get("server_name") or DEFAULT_SERVER_NAME),
+        mdns_enabled=bool(raw.get("mdns_enabled", True)),
         scan_interval=max(5, _coerce_int(raw.get("scan_interval"), 60)),
         auto_scan=bool(raw.get("auto_scan", True)),
         thumbnail_workers=max(1, _coerce_int(raw.get("thumbnail_workers"), default_thumb_workers)),

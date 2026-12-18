@@ -492,6 +492,9 @@ class AdminRoutes:
             "settings_file": str(user_settings.settings_path(config.app_dir)),
             "library": h.app.library.status,
             "local_ip": get_local_ip(),
+            "mdns": h.app.mdns.status() if getattr(h.app, "mdns", None) is not None else {
+                "enabled": False, "active": False, "hostname": "litejelly.local", "url": "", "ips": [], "error": "",
+            },
             "metadata": {
                 "enabled": h.app.metadata is not None,
                 "records": h.app.metadata.cache.count() if h.app.metadata else 0,

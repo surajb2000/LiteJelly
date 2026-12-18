@@ -222,7 +222,16 @@
         <div class="field">
           <label for="server_name">Server name</label>
           <input type="text" id="server_name" name="server_name" maxlength="64">
-          <p class="hint">Shown in the library header.</p>
+          <p class="hint">Shown in the library header and used as your <code>.local</code> mDNS name.</p>
+        </div>
+        <div class="field check">
+          <label>
+            <input type="checkbox" id="mdns_enabled" name="mdns_enabled">
+            Advertise <code>.local</code> hostname via mDNS (zero-config LAN name)
+          </label>
+          <p class="hint">
+            Keeps one URL (like <code>http://litejelly.local:8000</code>) even when Wi-Fi changes your IP, so browser logins stay active.
+          </p>
         </div>
         <div class="row">
           <div class="field">
@@ -287,6 +296,7 @@
         <h2>Status</h2>
         <dl class="status">
           <dt>Version</dt><dd id="stat-version">—</dd>
+          <dt>mDNS (.local)</dt><dd id="stat-mdns">—</dd>
           <dt>Videos indexed</dt><dd id="stat-videos">—</dd>
           <dt>ffmpeg</dt><dd id="stat-ffmpeg">—</dd>
           <dt>ffprobe</dt><dd id="stat-ffprobe">—</dd>

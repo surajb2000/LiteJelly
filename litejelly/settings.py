@@ -137,7 +137,7 @@ _INT_BOUNDS: dict[str, tuple[int, int]] = {
     "tracker_scrobble_percent": (50, 100),
 }
 _BOOL_FIELDS = (
-    "auto_scan", "hls_enabled", "allow_hevc_direct", "trickplay", "online_metadata",
+    "auto_scan", "mdns_enabled", "hls_enabled", "allow_hevc_direct", "trickplay", "online_metadata",
     "allow_viewer_identify", "require_viewer_login", "extensions_enabled",
     "extensions_allow_nsfw", "log_to_file", "log_to_console",
 )

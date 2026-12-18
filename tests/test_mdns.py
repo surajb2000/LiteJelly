@@ -1,0 +1,129 @@
+"""Unit tests for litejelly.mdns RFC 6762 .local responder."""
+
+from __future__ import annotations
+
+import socket
+import struct
+import unittest
+from unittest.mock import patch
+
+from litejelly.mdns import (
+    MDNS_ADDR,
+    MDNS_PORT,
+    MDNS_TTL,
+    MdnsResponder,
+    build_mdns_response,
+    decode_dns_name,
+    encode_dns_name,
+    parse_mdns_queries,
+    sanitize_mdns_label,
+)
+
+
+def _make_query(qname: str, qtype: int = 1, qclass: int = 1, *, flags: int = 0x0000) -> bytes:
+    header = struct.pack("!HHHHHH", 0x1234, flags, 1, 0, 0, 0)
+    return header + encode_dns_name(qname) + struct.pack("!HH", qtype, qclass)
+
+
+class MdnsPacketTests(unittest.TestCase):
+    def test_sanitize_label_and_name_encoding(self):
+        self.assertEqual(sanitize_mdns_label("LiteJelly"), "litejelly")
+        self.assertEqual(sanitize_mdns_label("Suraj's Home Server!"), "suraj-s-home-server")
+        self.assertEqual(sanitize_mdns_label("   "), "litejelly")
+        self.assertEqual(len(sanitize_mdns_label("x" * 100)), 63)
+
+        wire = encode_dns_name("litejelly.local")
+        decoded, end = decode_dns_name(wire, 0)
+        self.assertEqual(decoded, "litejelly.local")
+        self.assertEqual(end, len(wire))
+
+    def test_decode_rejects_pointer_cycles(self):
+        bad = b"\xc0\x00"  # points straight to offset 0
+        with self.assertRaises(ValueError):
+            decode_dns_name(bad, 0)
+
+    def test_parse_queries_and_build_a_record_response(self):
+        pkt = _make_query("LiteJelly.local", qtype=1, qclass=0x8001)
+        qs = parse_mdns_queries(pkt)
+        self.assertEqual(qs, [("litejelly.local", 1, 0x8001)])
+
+        # Ignore responses (QR=1)
+        resp_pkt = _make_query("litejelly.local", flags=0x8400)
+        self.assertEqual(parse_mdns_queries(resp_pkt), [])
+
+        reply = build_mdns_response("litejelly.local", ["192.168.88.7", "127.0.0.1", "invalid"], ttl=120)
+        self.assertGreater(len(reply), 20)
+        qid, flags, qd, an, ns, ar = struct.unpack("!HHHHHH", reply[:12])
+        self.assertEqual((qid, flags, qd, an, ns, ar), (0, 0x8400, 0, 1, 0, 0))
+        name, pos = decode_dns_name(reply, 12)
+        self.assertEqual(name, "litejelly.local")
+        rtype, rclass, rttl, rdlen = struct.unpack("!HHIH", reply[pos : pos + 10])
+        self.assertEqual((rtype, rclass, rttl, rdlen), (1, 0x8001, 120, 4))
+        self.assertEqual(socket.inet_ntoa(reply[pos + 10 : pos + 14]), "192.168.88.7")
+
+    def test_empty_response_when_only_loopback(self):
+        self.assertEqual(build_mdns_response("litejelly.local", ["127.0.0.1"]), b"")
+
+
+class MdnsResponderLifecycleTests(unittest.TestCase):
+    def test_skips_socket_when_disabled_or_loopback_and_degrades_on_permission_error(self):
+        resp = MdnsResponder(ip_provider=lambda: ["192.168.88.7"])
+        resp.start(server_name="LiteJelly", port=8000, host="127.0.0.1", enabled=True)
+        self.assertFalse(resp.status()["active"])
+
+        resp.start(server_name="LiteJelly", port=8000, host="0.0.0.0", enabled=False)
+        self.assertFalse(resp.status()["active"])
+
+        with patch.object(MdnsResponder, "_open_multicast_socket", side_effect=PermissionError("Operation not permitted")):
+            resp.start(server_name="My Media", port=8000, host="0.0.0.0", enabled=True)
+            st = resp.status()
+            self.assertFalse(st["active"])
+            self.assertEqual(st["hostname"], "my-media.local")
+            self.assertIn("Operation not permitted", st["error"])
+
+    def test_responds_to_queries_ip_changes_and_sends_goodbye_on_stop(self):
+        sent: list[tuple[bytes, tuple[str, int]]] = []
+        current_ips = ["192.168.88.7"]
+        incoming = [
+            (_make_query("my-home.local", qtype=1, qclass=0x8001), ("192.168.88.50", 5353)),
+            (_make_query("other.local", qtype=1, qclass=1), ("192.168.88.51", 5353)),
+        ]
+
+        class _FakeSock:
+            def recvfrom(self, _n):
+                if incoming:
+                    return incoming.pop(0)
+                raise socket.timeout()
+
+            def sendto(self, data, addr):
+                sent.append((data, addr))
+                return len(data)
+
+            def close(self):
+                return None
+
+        resp = MdnsResponder(ip_provider=lambda: list(current_ips))
+        with patch.object(MdnsResponder, "_open_multicast_socket", return_value=_FakeSock()):
+            resp.start(server_name="My Home", port=8000, host="0.0.0.0", enabled=True)
+            self.assertTrue(resp.status()["active"])
+            self.assertEqual(resp.status()["url"], "http://my-home.local:8000")
+            # Let daemon process queued query + announcement
+            import time as _t
+            deadline = _t.monotonic() + 2.0
+            while len(sent) < 2 and _t.monotonic() < deadline:
+                _t.sleep(0.02)
+            resp.stop()
+
+        # Startup multicast + unicast reply to .50 + goodbye TTL=0
+        addrs = [addr for _, addr in sent]
+        self.assertIn((MDNS_ADDR, MDNS_PORT), addrs)
+        self.assertIn(("192.168.88.50", 5353), addrs)
+        last_pkt = sent[-1][0]
+        _n, end = decode_dns_name(last_pkt, 12)
+        _t, _c, last_ttl, _l = struct.unpack("!HHIH", last_pkt[end : end + 10])
+        self.assertEqual(last_ttl, 0)
+        self.assertFalse(resp.status()["active"])
+
+
+if __name__ == "__main__":
+    unittest.main()

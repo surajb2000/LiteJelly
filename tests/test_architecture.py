@@ -73,6 +73,7 @@ MODULE_TIERS: dict[str, int] = {
     "tracker_sync": 1,
     "extensions": 1,
     "library": 1,
+    "mdns": 1,
     # Tier 2: domain orchestration & stream transport (never imports HTTP layer)
     "ext_proxy": 2,
     "hls": 2,

@@ -43,6 +43,7 @@ from .library import (
     Library, build_continue_watching, episode_order, next_episode,
     previous_episode,
 )
+from .mdns import MdnsResponder
 from .metadata import VALID_CATEGORIES
 from .paths import is_within
 from .providers import MetadataProviders, artwork_digest
@@ -331,6 +332,13 @@ class Application:
             on_event=lambda ev: self.events.publish("tracker", ev),
         )
         self.extensions = ExtensionManager(self.progress, config)
+        self.mdns = MdnsResponder(ip_provider=get_local_ips)
+        self.mdns.start(
+            server_name=config.server_name,
+            port=config.port,
+            host=config.host,
+            enabled=getattr(config, "mdns_enabled", True),
+        )
         self._last_rescan: float | None = None
         self._streams: set = set()
         self._streams_lock = threading.Lock()
@@ -514,6 +522,12 @@ class Application:
             tools.transcode_sem.resize(new_config.transcode.max_concurrent)
             self.config = new_config
             self.extensions.config = new_config
+            self.mdns.reconfigure(
+                server_name=new_config.server_name,
+                port=new_config.port,
+                host=new_config.host,
+                enabled=getattr(new_config, "mdns_enabled", True),
+            )
             self.tools = tools
             self.metadata = metadata
             self.search_providers = search_providers
@@ -620,6 +634,7 @@ class Application:
         self.thumbnails.close()
         self.trickplay.close()
         self.hls.close()
+        self.mdns.stop()
         self.trackers.stop()
         self.progress.close()
 

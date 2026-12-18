@@ -306,6 +306,7 @@
 
   var BOOL_FIELDS = [
     ['hls_enabled', true],
+    ['mdns_enabled', true],
     ['allow_hevc_direct', false],
     ['trickplay', true],
     ['online_metadata', false],
@@ -435,6 +436,10 @@
 
   function fillStatus(data) {
     text($('stat-version'), data.version || '—');
+    var mdns = data.mdns || {};
+    text($('stat-mdns'), mdns.active
+      ? (mdns.url + (mdns.ips && mdns.ips.length ? ' (' + mdns.ips.join(', ') + ')' : ''))
+      : (mdns.enabled ? ('Unavailable' + (mdns.error ? ' — ' + mdns.error : '')) : 'Disabled'));
     var library = data.library || {};
     text($('stat-videos'), library.count == null ? '—' :
          library.count + (library.scanning ? ' (scanning…)' : ''));

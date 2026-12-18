@@ -156,6 +156,11 @@ def print_banner(config, app: Application, video_count: int) -> None:
         ips = get_local_ips()
         network_line = f"Network: http://{ips[0]}:{config.port}"
         extra_network_lines = [f"         http://{ip}:{config.port}" for ip in ips[1:4]]
+    mdns = app.mdns.status() if getattr(app, "mdns", None) is not None else {}
+    if mdns.get("active"):
+        extra_network_lines.append(f"mDNS:    {mdns['url']}")
+    elif mdns.get("enabled") and not is_loopback_host(config.host) and mdns.get("error"):
+        extra_network_lines.append(f"mDNS:    unavailable ({mdns['error']})")
     lines = [
         f"{config.server_name} {__version__}",
         f"Local:   {local_url}",
