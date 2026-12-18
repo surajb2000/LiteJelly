@@ -7,6 +7,7 @@ import json
 import secrets
 import time
 from http import HTTPStatus
+from types import SimpleNamespace
 
 from .library import episode_order
 from .qr import qr_svg
@@ -76,6 +77,33 @@ def _resolve_item_videos(app, viewer, item_id: str) -> tuple[str, list]:
     if eps:
         eps.sort(key=episode_order)
         return item_id, eps
+    if item_id.startswith("ext:") and hasattr(app, "extensions"):
+        profile_id = int(viewer["profile_id"]) if viewer else app.progress.default_profile()
+        rows = app.progress.list_ext_episodes_by_item_key(item_id)
+        if not rows:
+            single = app.progress.get_ext_episode_index(item_id)
+            if single:
+                rows = app.progress.list_ext_episode_index_for_item(single["ext_id"], single["item_id"])
+        if rows:
+            ext_id = rows[0]["ext_id"]
+            if not app.progress.user_can_access_extension(profile_id, ext_id):
+                return "", []
+            proxy_list = [
+                SimpleNamespace(
+                    id=row["video_id"],
+                    series_id=row.get("item_key") or item_id,
+                    series_title=row.get("series_title") or "",
+                    title=row.get("title") or row.get("series_title") or "Episode",
+                    category="anime",
+                    season=row.get("season") or 1,
+                    episode=row.get("episode") or 1,
+                    mal_id=None,
+                    year=None,
+                    meta={},
+                )
+                for row in rows
+            ]
+            return proxy_list[0].series_id, proxy_list
     return "", []
 
 

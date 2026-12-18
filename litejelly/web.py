@@ -23,15 +23,20 @@ import urllib.parse
 from email.utils import formatdate
 from http import HTTPStatus
 from pathlib import Path
+from types import SimpleNamespace
 
 from . import admin as admin_auth
 from . import auth as admin_accounts
+from . import ext_proxy
 from . import logs as log_setup
 from . import playback
 from . import streaming
 from .admin_routes import AdminRoutes, apply_library_identify, get_local_ip, get_local_ips
 from .auth_routes import AuthRoutes
 from .enrich import Enricher
+from .ext_crypto import ExtensionDependencyError
+from .ext_routes import ExtRoutes
+from .extensions import ExtensionAccessError, ExtensionManager
 from .ffmpeg import FFmpegTools
 from .hls import HlsManager
 from .library import (
@@ -325,6 +330,7 @@ class Application:
             lambda: self.config,
             on_event=lambda ev: self.events.publish("tracker", ev),
         )
+        self.extensions = ExtensionManager(self.progress, config)
         self._last_rescan: float | None = None
         self._streams: set = set()
         self._streams_lock = threading.Lock()
@@ -425,6 +431,24 @@ class Application:
             ("POST", "/api/admin/users/update"): AdminRoutes.admin_users_update,
             ("POST", "/api/admin/users/delete"): AdminRoutes.admin_users_delete,
             ("POST", "/api/admin/sessions/revoke"): AdminRoutes.admin_sessions_revoke,
+            ("GET", "/extensions"): ExtRoutes.extensions_page,
+            ("GET", "/extensions/"): ExtRoutes.extensions_page,
+            ("GET", "/api/extensions"): ExtRoutes.sources_list,
+            ("GET", "/api/extensions/browse"): ExtRoutes.browse,
+            ("GET", "/api/extensions/details"): ExtRoutes.details,
+            ("GET", "/api/extensions/global-search"): ExtRoutes.global_search,
+            ("GET", "/api/extensions/library"): ExtRoutes.library_get,
+            ("POST", "/api/extensions/library"): ExtRoutes.library_post,
+            ("GET", "/media/ext/stream"): ExtRoutes.proxy_stream,
+            ("GET", "/media/ext/hls"): ExtRoutes.proxy_hls,
+            ("GET", "/media/ext/hls-asset"): ExtRoutes.proxy_hls_asset,
+            ("GET", "/media/ext/sub"): ExtRoutes.proxy_sub,
+            ("GET", "/media/ext/art"): ExtRoutes.proxy_art,
+            ("GET", "/api/admin/extensions"): AdminRoutes.admin_extensions_get,
+            ("POST", "/api/admin/extensions/repo"): AdminRoutes.admin_extensions_repo,
+            ("POST", "/api/admin/extensions/install"): AdminRoutes.admin_extensions_install,
+            ("POST", "/api/admin/extensions/toggle"): AdminRoutes.admin_extensions_toggle,
+            ("POST", "/api/admin/extensions/uninstall"): AdminRoutes.admin_extensions_uninstall,
             ("GET", "/media/stream"): Routes.stream,
             ("GET", "/media/transcode"): Routes.transcode,
             ("GET", "/media/hls/session"): Routes.hls_session,
@@ -489,6 +513,7 @@ class Application:
             tools.transcode_sem = old_tools.transcode_sem
             tools.transcode_sem.resize(new_config.transcode.max_concurrent)
             self.config = new_config
+            self.extensions.config = new_config
             self.tools = tools
             self.metadata = metadata
             self.search_providers = search_providers
@@ -786,6 +811,13 @@ class Routes:
             return
         video_id = query.get("id", [""])[0]
         if video_id:
+            if video_id.startswith("ext:"):
+                idx = h.app.progress.get_ext_episode_index(video_id)
+                if idx is None or not h.app.progress.user_can_access_extension(profile, idx["ext_id"]):
+                    h.send_json({})
+                    return
+                h.send_json(h.app.progress.get_ext_progress(profile, video_id) or {})
+                return
             video = h.app.library.get(video_id)
             if video is not None and not _user_allows_video(h.app, viewer, video):
                 h.send_json({})
@@ -809,9 +841,14 @@ class Routes:
         if body is None:
             return
         video_id = str(body.get("id") or "")
-        video = h.app.library.get(video_id) if video_id else None
-        if not video_id or video is None or not _user_allows_video(h.app, viewer, video):
+        is_ext = video_id.startswith("ext:")
+        video = None if is_ext else (h.app.library.get(video_id) if video_id else None)
+        ext_idx = h.app.progress.get_ext_episode_index(video_id) if is_ext else None
+        if not video_id or (not is_ext and (video is None or not _user_allows_video(h.app, viewer, video))):
             h.send_api_error(HTTPStatus.BAD_REQUEST, "Unknown video id")
+            return
+        if is_ext and ext_idx is None:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Unknown extension episode id")
             return
         try:
             position = float(body.get("position", 0))
@@ -825,6 +862,43 @@ class Routes:
         finished = body.get("finished")
         profile = Routes._profile(h, body.get("profile"), viewer=viewer)
         if profile is None:
+            return
+        if is_ext and ext_idx is not None:
+            try:
+                h.app.extensions.require_profile_access(profile, ext_idx["ext_id"])
+            except ExtensionAccessError as exc:
+                h.send_api_error(HTTPStatus.FORBIDDEN, str(exc))
+                return
+            item_key = ext_idx.get("item_key") or f"ext:{ext_idx['ext_id']}:{ext_idx['item_id']}"
+            saved = h.app.progress.upsert_ext_progress(
+                profile,
+                ext_item_key=item_key,
+                episode_id=ext_idx["episode_id"],
+                video_id=video_id,
+                position=position,
+                duration=duration,
+                finished=bool(finished) if finished is not None else False,
+                title=ext_idx.get("title") or "",
+                series_title=ext_idx.get("series_title") or "",
+                season=int(ext_idx.get("season") or 1),
+                episode=float(ext_idx.get("episode") or 0.0),
+            )
+            proxy_video = SimpleNamespace(
+                id=video_id,
+                series_id=item_key,
+                series_title=ext_idx.get("series_title") or "",
+                title=ext_idx.get("title") or "",
+                category="anime",
+                season=int(ext_idx.get("season") or 1),
+                episode=float(ext_idx.get("episode") or 1),
+                mal_id=None,
+                year=None,
+                meta={},
+            )
+            h.app.trackers.record_progress(
+                profile, proxy_video, saved["position"], saved["duration"], finished=saved["finished"],
+            )
+            h.send_json({"ok": True, **saved})
             return
         saved = h.app.progress.save(
             video_id, position, duration,
@@ -843,6 +917,26 @@ class Routes:
             return
         profile = Routes._profile(h, query.get("profile", [""])[0], viewer=viewer)
         if profile is None:
+            return
+        raw_id = query.get("id", [""])[0]
+        if raw_id.startswith("ext:"):
+            try:
+                ext_payload = playback.build_extension_payload(
+                    h.app.extensions, profile, raw_id, query, h.app.progress,
+                )
+                h.send_json(ext_payload)
+            except ExtensionAccessError as exc:
+                h.send_api_error(HTTPStatus.FORBIDDEN, str(exc))
+            except ExtensionDependencyError as exc:
+                h.send_api_error(
+                    HTTPStatus.FAILED_DEPENDENCY,
+                    str(exc),
+                    extra={"package": exc.package, "install_hint": exc.install_hint},
+                )
+            except KeyError as exc:
+                h.send_api_error(HTTPStatus.NOT_FOUND, str(exc).strip("'"))
+            except Exception as exc:
+                h.send_api_error(HTTPStatus.BAD_GATEWAY, str(exc))
             return
         video, path = h.app.resolve_video(query, viewer=viewer)
         if video is None:
@@ -1422,16 +1516,52 @@ class Routes:
         ok, viewer = h.require_viewer()
         if not ok:
             return
-        video, path = h.app.resolve_video(query, viewer=viewer)
-        if path is None:
-            h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
-            return
+        raw_id = query.get("id", [""])[0]
         track_id = query.get("track", [""])[0]
         offset = _query_seconds(h, query, "offset")
         if offset is None:
             return
-
         fmt = (query.get("format", ["vtt"])[0] or "vtt").strip().lower()
+        if raw_id.startswith("ext:"):
+            profile = Routes._profile(h, query.get("profile", [""])[0], viewer=viewer)
+            if profile is None:
+                return
+            try:
+                resolved = h.app.extensions.resolve_video_sources(profile, raw_id)
+            except ExtensionAccessError as exc:
+                h.send_api_error(HTTPStatus.FORBIDDEN, str(exc))
+                return
+            except Exception:
+                h.send_api_error(HTTPStatus.NOT_FOUND, "Subtitle source unavailable")
+                return
+            all_srcs = resolved["sources"]
+            chosen_sub = None
+            if track_id.startswith("extsub:"):
+                parts = track_id.split(":")
+                if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+                    s_idx, sub_idx = int(parts[1]), int(parts[2])
+                    if 0 <= s_idx < len(all_srcs):
+                        s_subs = all_srcs[s_idx].get("subtitles") or ()
+                        if 0 <= sub_idx < len(s_subs):
+                            chosen_sub = s_subs[sub_idx]
+            if chosen_sub is None:
+                h.send_api_error(HTTPStatus.NOT_FOUND, "Subtitle track not found")
+                return
+            ext_proxy.proxy_subtitle(
+                h,
+                chosen_sub["url"],
+                chosen_sub.get("headers") or {},
+                tuple(resolved.get("allowed_hosts") or ()),
+                fmt=fmt,
+                offset=offset,
+                opener=h.app.extensions._remote_opener,
+            )
+            return
+
+        video, path = h.app.resolve_video(query, viewer=viewer)
+        if path is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
+            return
         video_start_time = 0.0
         if track_id.startswith("emb:") and h.app.tools.can_probe:
             video_start_time = h.app.tools.probe(path).video_start_time
@@ -1479,6 +1609,16 @@ class Routes:
         ok, viewer = h.require_viewer()
         if not ok:
             return
+        raw_id = query.get("id", [""])[0]
+        if raw_id.startswith("ext:"):
+            profile = Routes._profile(h, query.get("profile", [""])[0], viewer=viewer)
+            if profile is None:
+                return
+            payload = playback.build_extension_payload(
+                h.app.extensions, profile, raw_id, query, h.app.progress,
+            )
+            h.send_json({"id": raw_id, "subtitles": payload["subtitles"]})
+            return
         video, path = h.app.resolve_video(query, viewer=viewer)
         if path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
@@ -1491,6 +1631,9 @@ class Routes:
         """List extracted container and sidecar fonts for client ASS rendering."""
         ok, viewer = h.require_viewer()
         if not ok:
+            return
+        if query.get("id", [""])[0].startswith("ext:"):
+            h.send_json({"fonts": []})
             return
         video, path = h.app.resolve_video(query, viewer=viewer)
         if video is None or path is None:

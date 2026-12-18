@@ -287,3 +287,151 @@ def skip_segments(tools: FFmpegTools, metadata, enricher, video: Video,
     if pending and enricher is not None:
         enqueue_skip(enricher, video, duration)
     return cached, pending
+
+
+def build_extension_payload(
+    ext_mgr,
+    profile_id: int,
+    video_id: str,
+    query: dict,
+    store,
+) -> dict:
+    """Build a LiteJelly player payload for a remote ``ext:...`` episode."""
+    resolved = ext_mgr.resolve_video_sources(profile_id, video_id)
+    ep = resolved["episode"]
+    sources = resolved["sources"]
+    if not sources:
+        raise KeyError("No playable video sources returned by extension")
+
+    raw_q = str(query.get("quality", [""])[0] or "").strip()
+    chosen_idx = 0
+    if raw_q.isdigit():
+        idx_num = int(raw_q)
+        if 0 <= idx_num < len(sources):
+            chosen_idx = idx_num
+    elif raw_q:
+        for idx, src in enumerate(sources):
+            if raw_q.lower() == str(src.get("quality") or "").lower():
+                chosen_idx = idx
+                break
+
+    chosen = sources[chosen_idx]
+    fmt = str(chosen.get("format") or "mp4").lower()
+    allowed_hosts = tuple(resolved.get("allowed_hosts") or ())
+    cdn_headers = dict(chosen.get("headers") or {})
+
+    is_hls = fmt == "hls"
+    tok = ext_mgr.issue_media_token(
+        url=chosen["url"],
+        headers=cdn_headers,
+        allowed_hosts=allowed_hosts,
+        kind="hls" if is_hls else "stream",
+    )
+    if is_hls:
+        stream_url = f"/media/ext/hls?tok={tok}"
+        hls_url = stream_url
+        mode = "hls"
+        badge = f"Ext HLS · {chosen.get('quality') or 'Auto'}"
+        native_seek = False
+    else:
+        if chosen.get("direct_ok") and not cdn_headers:
+            stream_url = chosen["url"]
+        else:
+            stream_url = f"/media/ext/stream?tok={tok}"
+        hls_url = ""
+        mode = "direct"
+        badge = f"Extension · {chosen.get('quality') or 'Auto'}"
+        native_seek = True
+
+    subs: list[dict] = []
+    for idx, sub in enumerate(chosen.get("subtitles") or ()):
+        sub_url = str(sub.get("url") or "").strip()
+        if not sub_url:
+            continue
+        sub_fmt = str(sub.get("format") or "").strip().lower()
+        if not sub_fmt:
+            low_sub = sub_url.lower().split("?", 1)[0]
+            if low_sub.endswith((".ass", ".ssa")):
+                sub_fmt = "ass"
+            elif low_sub.endswith(".srt"):
+                sub_fmt = "srt"
+            else:
+                sub_fmt = "vtt"
+        subs.append({
+            "id": f"extsub:{chosen_idx}:{idx}",
+            "label": str(sub.get("label") or f"Subtitle {idx + 1}"),
+            "language": str(sub.get("language") or "und"),
+            "format": sub_fmt,
+            "is_ass": sub_fmt == "ass",
+            "burn_in_only": False,
+        })
+
+    qualities = []
+    for idx, src in enumerate(sources):
+        q_lbl = str(src.get("quality") or "Auto")
+        srv = str(src.get("server") or "").strip()
+        label = f"{q_lbl} ({srv})" if srv and srv != "Default" else q_lbl
+        qualities.append({"id": str(idx), "label": label, "height": 0})
+
+    siblings = store.list_ext_episode_index_for_item(ep["ext_id"], ep["item_id"])
+    next_id = ""
+    prev_id = ""
+    for i, row in enumerate(siblings):
+        if row["video_id"] == video_id:
+            if i > 0:
+                prev_id = siblings[i - 1]["video_id"]
+            if i + 1 < len(siblings):
+                next_id = siblings[i + 1]["video_id"]
+            break
+
+    resume = store.get_ext_progress(profile_id, video_id) or {}
+    item_key = ep.get("item_key") or f"ext:{ep['ext_id']}:{ep['item_id']}"
+    title_label = ep.get("title") or "Episode"
+    if ep.get("series_title"):
+        title_label = f"{ep['series_title']} · {title_label}"
+
+    return {
+        "id": video_id,
+        "title": title_label,
+        "series_title": ep.get("series_title") or "",
+        "filename": ep.get("episode_id") or video_id,
+        "ext_id": ep["ext_id"],
+        "item_id": ep["item_id"],
+        "item_key": item_key,
+        "mode": mode,
+        "badge": badge,
+        "reason": f"Extension source ({chosen.get('server') or 'Default'})",
+        "duration": float(ep.get("duration") or 0.0),
+        "width": 0,
+        "height": 0,
+        "output_width": 0,
+        "output_height": 0,
+        "video_codec": "",
+        "audio_codec": "",
+        "audio_tracks": [],
+        "audio": -1,
+        "audio_level": "normal",
+        "video_action": "copy",
+        "audio_action": "copy",
+        "audio_delay_ms": 0.0,
+        "reorder_delay_ms": 0.0,
+        "start_time": 0.0,
+        "video_start_time": 0.0,
+        "audio_start_time": 0.0,
+        "target_video_codec": "",
+        "target_audio_codec": "",
+        "quality": str(chosen_idx),
+        "qualities": qualities,
+        "native_seek": native_seek,
+        "exact_seek": False,
+        "mime": "",
+        "url": stream_url,
+        "hls_url": hls_url,
+        "ext_hls_vod": is_hls,
+        "subtitles": subs,
+        "resume": resume,
+        "next_id": next_id,
+        "prev_id": prev_id,
+        "skip": [],
+        "skip_pending": False,
+    }

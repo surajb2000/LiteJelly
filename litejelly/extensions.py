@@ -923,6 +923,7 @@ class ExtensionManager:
                 video_id=vid,
                 ext_id=ext_id,
                 item_id=item_id,
+                item_key=item_key,
                 episode_id=ep.id,
                 title=ep.title,
                 series_title=anime.title,

@@ -288,6 +288,7 @@ class ProgressStore:
                 video_id     TEXT PRIMARY KEY,
                 ext_id       TEXT NOT NULL,
                 item_id      TEXT NOT NULL,
+                item_key     TEXT NOT NULL DEFAULT '',
                 episode_id   TEXT NOT NULL,
                 title        TEXT NOT NULL DEFAULT '',
                 series_title TEXT NOT NULL DEFAULT '',
@@ -298,6 +299,9 @@ class ProgressStore:
                 updated_at   REAL NOT NULL
             )
         """)
+        ext_ep_cols = {row[1] for row in self._conn.execute("PRAGMA table_info(ext_episode_index)")}
+        if "item_key" not in ext_ep_cols:
+            self._conn.execute("ALTER TABLE ext_episode_index ADD COLUMN item_key TEXT NOT NULL DEFAULT ''")
         self._conn.execute("""
             CREATE TABLE IF NOT EXISTS ext_progress (
                 profile_id   INTEGER NOT NULL,
@@ -1825,6 +1829,7 @@ class ProgressStore:
         video_id: str,
         ext_id: str,
         item_id: str,
+        item_key: str = "",
         episode_id: str,
         title: str = "",
         series_title: str = "",
@@ -1838,12 +1843,13 @@ class ProgressStore:
             self._conn.execute(
                 """
                 INSERT INTO ext_episode_index (
-                    video_id, ext_id, item_id, episode_id, title, series_title,
+                    video_id, ext_id, item_id, item_key, episode_id, title, series_title,
                     poster_url, season, episode, duration, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(video_id) DO UPDATE SET
                     ext_id=excluded.ext_id,
                     item_id=excluded.item_id,
+                    item_key=CASE WHEN excluded.item_key != '' THEN excluded.item_key ELSE ext_episode_index.item_key END,
                     episode_id=excluded.episode_id,
                     title=excluded.title,
                     series_title=excluded.series_title,
@@ -1854,7 +1860,7 @@ class ProgressStore:
                     updated_at=excluded.updated_at
                 """,
                 (
-                    video_id, ext_id.strip(), item_id, episode_id,
+                    video_id, ext_id.strip(), item_id, item_key, episode_id,
                     title, series_title, poster_url, int(season or 1),
                     float(episode or 0.0), float(duration or 0.0), now,
                 ),
@@ -1873,6 +1879,14 @@ class ProgressStore:
             rows = self._conn.execute(
                 "SELECT * FROM ext_episode_index WHERE ext_id = ? AND item_id = ? ORDER BY season, episode, rowid",
                 (ext_id.strip(), item_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_ext_episodes_by_item_key(self, item_key: str) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM ext_episode_index WHERE item_key = ? ORDER BY season, episode, rowid",
+                (item_key,),
             ).fetchall()
         return [dict(row) for row in rows]
 

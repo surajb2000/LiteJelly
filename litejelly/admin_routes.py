@@ -6,6 +6,8 @@ Every handler here except the page, session, setup, login and logout calls
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hmac
 import json
 import logging
@@ -20,6 +22,7 @@ from . import auth as admin_accounts
 from . import logs as log_setup
 from . import settings as user_settings
 from .config import load_config
+from .extensions import ExtensionInstallError
 from .ffmpeg import HWACCEL_CHOICES
 from .metadata import (
     BACKDROP_NAMES,
@@ -1125,3 +1128,182 @@ class AdminRoutes:
             "removed": removed,
             "sessions": h.app.progress.list_sessions(),
         })
+
+    # --- Extensions Management ---------------------------------------
+    @staticmethod
+    def _parse_allowed_profiles(raw_list) -> list[int] | None:
+        if raw_list is None:
+            return None
+        if not isinstance(raw_list, list):
+            raise ValueError("allowed_profile_ids must be a list")
+        out: list[int] = []
+        for item in raw_list:
+            try:
+                out.append(int(item))
+            except (TypeError, ValueError) as exc:
+                raise ValueError("allowed_profile_ids must contain integer profile IDs") from exc
+        return out
+
+    @staticmethod
+    def admin_extensions_get(h, query):
+        if not h.require_admin(query):
+            return
+        state = h.app.extensions.list_admin_state()
+        state["users"] = h.app.progress.list_users()
+        state["profiles"] = h.app.progress.list_profiles()
+        h.send_json(state)
+
+    @staticmethod
+    def admin_extensions_repo(h, query):
+        if not h.require_admin(query, write=True):
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        action = str(body.get("action") or "add").strip().lower()
+        mgr = h.app.extensions
+        try:
+            if action == "add":
+                url = str(body.get("url") or "").strip()
+                name = str(body.get("name") or "").strip()
+                if not url:
+                    h.send_api_error(HTTPStatus.BAD_REQUEST, "Repository URL is required")
+                    return
+                repo = mgr.add_or_sync_repo(url, name=name)
+                h.send_json({"ok": True, "repo": repo, **mgr.list_admin_state()})
+                return
+            if action == "sync":
+                repo_id = str(body.get("id") or body.get("repo_id") or "").strip()
+                if not repo_id:
+                    h.send_api_error(HTTPStatus.BAD_REQUEST, "repo_id is required")
+                    return
+                repo = mgr.sync_repo(repo_id)
+                h.send_json({"ok": True, "repo": repo, **mgr.list_admin_state()})
+                return
+            if action == "delete":
+                repo_id = str(body.get("id") or body.get("repo_id") or "").strip()
+                removed = mgr.delete_repo(repo_id)
+                h.send_json({"ok": True, "removed": removed, **mgr.list_admin_state()})
+                return
+        except (ExtensionInstallError, ValueError) as exc:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        h.send_api_error(HTTPStatus.BAD_REQUEST, f"Unknown repo action: {action}")
+
+    @staticmethod
+    def admin_extensions_install(h, query):
+        if not h.require_admin(query, write=True):
+            return
+        body = h.read_json_body(limit=15 * 1024 * 1024)
+        if body is None:
+            return
+        action = str(body.get("action") or "repo").strip().lower()
+        try:
+            allowed_profiles = AdminRoutes._parse_allowed_profiles(body.get("allowed_profile_ids"))
+        except ValueError as exc:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+
+        mgr = h.app.extensions
+        try:
+            if action == "repo":
+                repo_id = str(body.get("repo_id") or "").strip()
+                ext_id = str(body.get("ext_id") or "").strip()
+                ext = mgr.install_from_repo(repo_id, ext_id, allowed_profile_ids=allowed_profiles)
+            elif action == "zip_base64":
+                b64 = str(body.get("zip_base64") or "").strip()
+                if "," in b64 and b64.startswith("data:"):
+                    b64 = b64.split(",", 1)[1]
+                try:
+                    raw_zip = base64.b64decode(b64, validate=True)
+                except (binascii.Error, ValueError) as exc:
+                    h.send_api_error(HTTPStatus.BAD_REQUEST, f"Invalid base64 zip archive: {exc}")
+                    return
+                ext = mgr.install_zip_bytes(raw_zip, repo_id="sideload", allowed_profile_ids=allowed_profiles)
+            elif action == "local":
+                raw_path = str(body.get("path") or "").strip()
+                if not raw_path:
+                    h.send_api_error(HTTPStatus.BAD_REQUEST, "Local extension folder path is required")
+                    return
+                ext = mgr.install_local_dir(raw_path, allowed_profile_ids=allowed_profiles)
+            elif action == "custom_feed":
+                ext = mgr.install_custom_feed(
+                    ext_id=str(body.get("ext_id") or "custom_feed"),
+                    name=str(body.get("name") or "Custom M3U / JSON Feed"),
+                    feed_url=str(body.get("feed_url") or ""),
+                    user_agent=str(body.get("user_agent") or ""),
+                    allowed_profile_ids=allowed_profiles,
+                )
+            else:
+                h.send_api_error(HTTPStatus.BAD_REQUEST, f"Unknown install action: {action}")
+                return
+        except (ExtensionInstallError, ValueError) as exc:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+
+        log.info("Extension %r installed (%s)", ext["id"], action)
+        h.send_json({"ok": True, "extension": ext, **mgr.list_admin_state()})
+
+    @staticmethod
+    def admin_extensions_toggle(h, query):
+        if not h.require_admin(query, write=True):
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        ext_id = str(body.get("ext_id") or body.get("id") or "").strip()
+        if not ext_id:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "ext_id is required")
+            return
+        mgr = h.app.extensions
+        if h.app.progress.get_installed_extension(ext_id) is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Unknown extension")
+            return
+
+        enabled = bool(body["enabled"]) if "enabled" in body else None
+        pinned = bool(body["pinned"]) if "pinned" in body else None
+        settings_val = body.get("settings") if isinstance(body.get("settings"), dict) else None
+
+        if enabled is not None or pinned is not None or settings_val is not None:
+            h.app.progress.update_extension_flags(
+                ext_id, enabled=enabled, pinned=pinned, settings=settings_val,
+            )
+            with mgr._lock:
+                mgr._loaded.pop(ext_id, None)
+                mgr._load_errors.pop(ext_id, None)
+                mgr._clear_caches_for_ext(ext_id)
+
+        if "allowed_profile_ids" in body:
+            try:
+                allowed = AdminRoutes._parse_allowed_profiles(body.get("allowed_profile_ids"))
+            except ValueError as exc:
+                h.send_api_error(HTTPStatus.BAD_REQUEST, str(exc))
+                return
+            if allowed is not None:
+                h.app.progress.set_extension_access(ext_id, allowed)
+
+        rec = h.app.progress.get_installed_extension(ext_id)
+        h.send_json({
+            "ok": True,
+            "extension": mgr.enrich_extension_status(rec),
+            **mgr.list_admin_state(),
+        })
+
+    @staticmethod
+    def admin_extensions_uninstall(h, query):
+        if not h.require_admin(query, write=True):
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        ext_id = str(body.get("ext_id") or body.get("id") or "").strip()
+        if not ext_id:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "ext_id is required")
+            return
+        try:
+            removed = h.app.extensions.uninstall_extension(ext_id)
+        except ExtensionInstallError as exc:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        log.info("Extension %r uninstalled", ext_id)
+        h.send_json({"ok": True, "removed": removed, **h.app.extensions.list_admin_state()})

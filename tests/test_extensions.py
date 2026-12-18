@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import http.client
 import io
 import json
 from pathlib import Path
 import stat
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 import zipfile
 
-from litejelly import ext_crypto, ext_dom, ext_sdk
+from litejelly import ext_crypto, ext_dom, ext_proxy, ext_sdk
 from litejelly.config import Config
 from litejelly.ext_crypto import (
     ExtensionDependencyError,
@@ -32,6 +35,7 @@ from litejelly.extensions import (
     ExtensionManager,
 )
 from litejelly.store import ProgressStore
+from litejelly.web import Application, create_server
 
 
 class _FakeResp:
@@ -397,6 +401,263 @@ class ExtensionManagerTests(unittest.TestCase):
             eps = mgr.details(pid, "custom_feed", res["items"][0]["id"])["episodes"]
             links = mgr.resolve_video_sources(pid, eps[0]["video_id"])
             self.assertEqual(links["sources"][0]["url"], "https://cdn.example.test/stream.mp4")
+
+
+class _MemorySink:
+    def __init__(self) -> None:
+        self.status = None
+        self.headers = {}
+        self.body = bytearray()
+        self.error = None
+
+    def begin_response(self, status, headers: dict) -> None:
+        self.status = int(status)
+        self.headers = dict(headers)
+
+    def write_body(self, data: bytes) -> bool:
+        self.body.extend(data)
+        return True
+
+    def send_bytes(self, payload: bytes, content_type: str, status=200, cache_control: str = "no-store", extra=None):
+        self.begin_response(status, {"Content-Type": content_type, **(extra or {})})
+        self.write_body(payload)
+
+    def send_api_error(self, status, message: str, extra=None) -> None:
+        self.status = int(status)
+        self.error = (int(status), message, extra)
+
+
+class ExtensionProxyAndHttpTests(unittest.TestCase):
+    def test_m3u8_rewrite_and_stream_range_and_subtitle_conversion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(app_dir=Path(tmp))
+            (Path(tmp) / "data").mkdir(parents=True, exist_ok=True)
+            store = ProgressStore(cfg.db_path)
+            mgr = ExtensionManager(store, cfg)
+            try:
+                playlist = (
+                    "#EXTM3U\n"
+                    '#EXT-X-KEY:METHOD=AES-128,URI="keys/k1.key"\n'
+                    "#EXTINF:6.0,\n"
+                    "seg0.ts?auth=1\n"
+                    "#EXT-X-STREAM-INF:BANDWIDTH=800000\n"
+                    "720p/index.m3u8\n"
+                )
+                rewritten = ext_proxy.rewrite_m3u8_playlist(
+                    playlist,
+                    "https://cdn.example.test/hls/master.m3u8",
+                    cdn_headers={"Referer": "https://cdn.example.test/"},
+                    allowed_hosts=("cdn.example.test",),
+                    issue_token=mgr.issue_media_token,
+                )
+                self.assertIn('/media/ext/hls-asset?tok=', rewritten)
+                self.assertIn('/media/ext/hls?tok=', rewritten)
+                # Key & segment tokens resolve to rewritten absolute URLs with headers
+                asset_tokens = []
+                for line in rewritten.splitlines():
+                    if "hls-asset?tok=" in line:
+                        tok = line.split("hls-asset?tok=")[1].split('"')[0]
+                        asset_tokens.append(mgr.get_media_token(tok).url)
+                self.assertIn("https://cdn.example.test/hls/keys/k1.key", asset_tokens)
+                self.assertIn("https://cdn.example.test/hls/seg0.ts?auth=1", asset_tokens)
+
+                # Range proxy forwards headers
+                seen_headers = {}
+
+                def mp4_opener(req, _t, _hosts):
+                    seen_headers.update({k.lower(): v for k, v in req.headers.items()})
+                    return _FakeResp(
+                        b"BYTE_SLICE",
+                        status=206,
+                        headers={"Content-Type": "video/mp4", "Content-Range": "bytes 0-9/100"},
+                    )
+
+                sink = _MemorySink()
+                ext_proxy.proxy_stream(
+                    sink,
+                    {"Range": "bytes=0-9"},
+                    "https://cdn.example.test/clip.mp4",
+                    cdn_headers={"Referer": "https://origin.example.test/"},
+                    allowed_hosts=("cdn.example.test",),
+                    opener=mp4_opener,
+                )
+                self.assertEqual(sink.status, 206)
+                self.assertEqual(bytes(sink.body), b"BYTE_SLICE")
+                self.assertEqual(seen_headers.get("range"), "bytes=0-9")
+                self.assertEqual(seen_headers.get("referer"), "https://origin.example.test/")
+
+                # Subtitle conversion (.srt -> WEBVTT)
+                srt = b"1\n00:00:01,000 --> 00:00:03,000\nHello world\n"
+                sub_sink = _MemorySink()
+                ext_proxy.proxy_subtitle(
+                    sub_sink,
+                    "https://cdn.example.test/sub.srt",
+                    opener=lambda *_a: _FakeResp(srt),
+                )
+                self.assertEqual(sub_sink.status, 200)
+                vtt_text = bytes(sub_sink.body).decode("utf-8")
+                self.assertIn("WEBVTT", vtt_text)
+                self.assertIn("00:00:01.000 --> 00:00:03.000", vtt_text)
+            finally:
+                store.close()
+
+    def test_end_to_end_http_admin_install_access_playback_progress_and_scrobble(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(app_dir=Path(tmp), port=0, host="127.0.0.1")
+            app = Application(cfg)
+            server = create_server(app)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+
+            remote_assets = {
+                "https://cdn.example.test/video/1080p.m3u8": (
+                    b"#EXTM3U\n#EXTINF:5.0,\nseg0.ts\n"
+                ),
+                "https://cdn.example.test/video/seg0.ts": b"TS_DATA",
+                "https://cdn.example.test/subs/en.vtt": b"WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nTest Cue\n",
+                "https://cdn.example.test/poster.jpg": b"\xff\xd8\xff\xd9",
+            }
+
+            def mock_remote_opener(req, _t, _h):
+                raw = remote_assets.get(req.full_url, b"")
+                ctype = "image/jpeg" if req.full_url.endswith(".jpg") else "application/octet-stream"
+                return _FakeResp(raw, status=200, headers={"Content-Type": ctype})
+
+            app.extensions._remote_opener = mock_remote_opener
+
+            def req(method: str, path: str, body: dict | None = None, cookie: str = "", origin: str = f"http://127.0.0.1:{port}"):
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                headers = {"Host": f"127.0.0.1:{port}"}
+                if cookie:
+                    headers["Cookie"] = cookie
+                if method == "POST":
+                    headers["Origin"] = origin
+                    headers["Content-Type"] = "application/json"
+                    raw = json.dumps(body or {}).encode("utf-8")
+                else:
+                    raw = None
+                conn.request(method, path, body=raw, headers=headers)
+                resp = conn.getresponse()
+                data = resp.read()
+                set_cookies = resp.getheader("Set-Cookie") or ""
+                all_cookies = resp.headers.get_all("Set-Cookie") or ([set_cookies] if set_cookies else [])
+                conn.close()
+                return resp.status, data, all_cookies
+
+            try:
+                # 1. Setup admin and two viewers (alice, later bob)
+                st, _d, cookies = req("POST", "/api/admin/setup", {"username": "admin", "password": "Password123!"})
+                self.assertEqual(st, 200)
+                admin_cookie = cookies[0].split(";", 1)[0]
+
+                st, _d, _c = req("POST", "/api/admin/users", {
+                    "username": "alice", "display_name": "Alice", "password": "Password123!", "role": "member",
+                }, cookie=admin_cookie)
+                self.assertEqual(st, 200)
+
+                # Sign in alice
+                st, _d, v_cookies = req("POST", "/api/auth/login", {"username": "alice", "password": "Password123!"})
+                self.assertEqual(st, 200)
+                alice_cookie = "; ".join(c.split(";", 1)[0] for c in v_cookies)
+
+                # 2. Unauthenticated admin extension endpoint fails
+                st, _d, _c = req("GET", "/api/admin/extensions")
+                self.assertEqual(st, 401)
+
+                # 3. Admin installs sample ZIP base64
+                zip_bytes = _make_zip_bytes({
+                    "manifest.json": json.dumps(SAMPLE_EXT_MANIFEST).encode("utf-8"),
+                    "source.py": SAMPLE_EXT_PY.encode("utf-8"),
+                })
+                st, data, _c = req("POST", "/api/admin/extensions/install", {
+                    "action": "zip_base64",
+                    "zip_base64": base64.b64encode(zip_bytes).decode("ascii"),
+                }, cookie=admin_cookie)
+                self.assertEqual(st, 200)
+
+                # Create Bob AFTER installation -> Bob gets NO access by default!
+                st, u_data, _c = req("POST", "/api/admin/users", {
+                    "username": "bob", "display_name": "Bob", "password": "Password123!", "role": "member",
+                }, cookie=admin_cookie)
+                self.assertEqual(st, 200)
+                bob_pid = next(u["profile_id"] for u in json.loads(u_data)["users"] if u["username"] == "bob")
+
+                st, _d, b_cookies = req("POST", "/api/auth/login", {"username": "bob", "password": "Password123!"})
+                self.assertEqual(st, 200)
+                bob_cookie = "; ".join(c.split(";", 1)[0] for c in b_cookies)
+
+                # Bob is forbidden from browsing mock_sample
+                st, _d, _c = req("GET", "/api/extensions/browse?ext=mock_sample&mode=popular", cookie=bob_cookie)
+                self.assertEqual(st, 403)
+
+                # Alice browses -> sees rewritten poster artwork proxy -> inspects details -> plays!
+                st, browse_raw, _c = req("GET", "/api/extensions/browse?ext=mock_sample&mode=popular", cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                browse_json = json.loads(browse_raw)
+                self.assertTrue(browse_json["items"][0]["poster_url"].startswith("/media/ext/art?tok="))
+
+                st, det_raw, _c = req("GET", "/api/extensions/details?ext=mock_sample&item=show_1", cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                det_json = json.loads(det_raw)
+                ep1_vid = det_json["episodes"][0]["video_id"]
+                item_key = det_json["item_key"]
+
+                # Alice adds to extension library
+                st, _d, _c = req("POST", "/api/extensions/library", {
+                    "action": "add", "ext_id": "mock_sample", "item_id": "show_1", "title": "Public Test Series",
+                }, cookie=alice_cookie)
+                self.assertEqual(st, 200)
+
+                # Play endpoint returns HLS proxy + proxied subtitle + sibling next_id
+                st, play_raw, _c = req("GET", f"/api/playback?id={ep1_vid}", cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                play = json.loads(play_raw)
+                self.assertTrue(play["hls_url"].startswith("/media/ext/hls?tok="))
+                self.assertTrue(play["next_id"].startswith("ext:mock_sample:"))
+                self.assertEqual(play["subtitles"][0]["id"], "extsub:0:0")
+
+                # Rewritten playlist & segment download
+                st, m3u_raw, _c = req("GET", play["hls_url"], cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                seg_line = next(l for l in m3u_raw.decode().splitlines() if l.startswith("/media/ext/hls-asset?tok="))
+                st, seg_raw, _c = req("GET", seg_line, cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                self.assertEqual(seg_raw, b"TS_DATA")
+
+                # Remote subtitle fetch via /api/subtitle
+                st, sub_raw, _c = req("GET", f"/api/subtitle?id={ep1_vid}&track=extsub:0:0&format=vtt", cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                self.assertIn(b"Test Cue", sub_raw)
+
+                # Tracker match + progress post queues automatic AniList scrobble
+                alice_pid = next(u["profile_id"] for u in app.progress.list_users() if u["username"] == "alice")
+                app.progress.upsert_tracker_account(alice_pid, "anilist", access_token="tok_alice", external_username="alice_al")
+                st, _d, _c = req("POST", "/api/trackers/match", {
+                    "id": item_key, "provider": "anilist", "external_id": "999", "title": "Public Test Series",
+                }, cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                with patch.object(app.trackers, "trigger") as mock_trigger:
+                    st, prog_raw, _c = req("POST", "/api/progress", {
+                        "id": ep1_vid, "position": 900, "duration": 1000, "finished": True,
+                    }, cookie=alice_cookie)
+                    self.assertEqual(st, 200)
+                    self.assertTrue(json.loads(prog_raw)["finished"])
+                    self.assertTrue(mock_trigger.called)
+                    self.assertGreaterEqual(app.progress.count_tracker_queue(alice_pid), 1)
+
+                # Admin grants Bob access -> Bob can now browse!
+                alice_pid_val = alice_pid
+                st, _d, _c = req("POST", "/api/admin/extensions/toggle", {
+                    "ext_id": "mock_sample", "allowed_profile_ids": [alice_pid_val, bob_pid],
+                }, cookie=admin_cookie)
+                self.assertEqual(st, 200)
+                st, _d, _c = req("GET", "/api/extensions/browse?ext=mock_sample&mode=popular", cookie=bob_cookie)
+                self.assertEqual(st, 200)
+            finally:
+                server.shutdown()
+                server.server_close()
+                app.shutdown()
 
 
 if __name__ == "__main__":

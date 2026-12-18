@@ -1,0 +1,341 @@
+"""HTTP route handlers for Extensions catalog, per-user library, and media proxy."""
+
+from __future__ import annotations
+
+from http import HTTPStatus
+import json
+import urllib.parse
+
+from . import ext_proxy
+from .ext_crypto import ExtensionDependencyError
+from .extensions import ExtensionAccessError
+from .paths import resolve_within
+
+
+def _tokenize_artwork(app, raw_url: str, *, allowed_hosts: tuple[str, ...] = (), headers: dict | None = None) -> str:
+    text = str(raw_url or "").strip()
+    if not text or not text.startswith(("http://", "https://")):
+        return ""
+    tok = app.extensions.issue_media_token(
+        url=text,
+        headers=headers or {},
+        allowed_hosts=allowed_hosts,
+        kind="art",
+    )
+    return "/media/ext/art?" + urllib.parse.urlencode({"tok": tok})
+
+
+def _rewrite_anime_images(app, item: dict, *, allowed_hosts: tuple[str, ...] = ()) -> dict:
+    out = dict(item)
+    if out.get("poster_url", "").startswith(("http://", "https://")):
+        proxied = _tokenize_artwork(app, out["poster_url"], allowed_hosts=allowed_hosts)
+        if proxied:
+            out["poster_url"] = proxied
+    if out.get("banner_url", "").startswith(("http://", "https://")):
+        proxied_banner = _tokenize_artwork(app, out["banner_url"], allowed_hosts=allowed_hosts)
+        if proxied_banner:
+            out["banner_url"] = proxied_banner
+    return out
+
+
+def _handle_ext_error(h, exc: Exception) -> None:
+    if isinstance(exc, ExtensionAccessError):
+        h.send_api_error(HTTPStatus.FORBIDDEN, str(exc))
+        return
+    if isinstance(exc, ExtensionDependencyError):
+        h.send_api_error(
+            HTTPStatus.FAILED_DEPENDENCY,
+            str(exc),
+            extra={"package": exc.package, "install_hint": exc.install_hint},
+        )
+        return
+    if isinstance(exc, KeyError):
+        h.send_api_error(HTTPStatus.NOT_FOUND, str(exc).strip("'"))
+        return
+    h.send_api_error(HTTPStatus.BAD_GATEWAY, str(exc))
+
+
+class ExtRoutes:
+    """Viewer catalog, library favorites, search, and proxy streaming handlers."""
+
+    @staticmethod
+    def extensions_page(h, query):
+        target = resolve_within(h.app.static_dir, "extensions.html")
+        if target is None or not target.is_file():
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Extensions UI missing")
+            return
+        h.serve_static_file(target)
+
+    @staticmethod
+    def sources_list(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
+        if profile is None:
+            return
+        app = h.app
+        sources = app.extensions.list_sources_for_profile(profile)
+        h.send_json({
+            "extensions_enabled": bool(getattr(app.config, "extensions_enabled", True)),
+            "sources": sources,
+            "dependencies": app.extensions.dependency_status(),
+        })
+
+    @staticmethod
+    def browse(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
+        if profile is None:
+            return
+        ext_id = str(query.get("ext", [""])[0] or "").strip()
+        if not ext_id:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Missing 'ext' parameter")
+            return
+        mode = str(query.get("mode", ["popular"])[0] or "popular").strip().lower()
+        q = str(query.get("q", [""])[0] or "")
+        try:
+            page = max(1, int(query.get("page", ["1"])[0] or 1))
+        except ValueError:
+            page = 1
+        filters_raw = str(query.get("filters", ["{}"])[0] or "{}").strip()
+        try:
+            filters = json.loads(filters_raw) if filters_raw else {}
+            if not isinstance(filters, dict):
+                filters = {}
+        except json.JSONDecodeError:
+            filters = {}
+
+        app = h.app
+        try:
+            rec = app.extensions.require_profile_access(profile, ext_id)
+            allowed_hosts = tuple(rec.get("allowed_hosts") or ())
+            result = app.extensions.browse(profile, ext_id, mode=mode, query=q, page=page, filters=filters)
+        except Exception as exc:
+            _handle_ext_error(h, exc)
+            return
+
+        result["items"] = [_rewrite_anime_images(app, item, allowed_hosts=allowed_hosts) for item in result["items"]]
+        h.send_json(result)
+
+    @staticmethod
+    def details(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
+        if profile is None:
+            return
+        ext_id = str(query.get("ext", [""])[0] or "").strip()
+        item_id = str(query.get("item", [""])[0] or "").strip()
+        if not ext_id or not item_id:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Missing 'ext' or 'item' parameter")
+            return
+
+        app = h.app
+        try:
+            rec = app.extensions.require_profile_access(profile, ext_id)
+            allowed_hosts = tuple(rec.get("allowed_hosts") or ())
+            payload = app.extensions.details(profile, ext_id, item_id)
+        except Exception as exc:
+            _handle_ext_error(h, exc)
+            return
+
+        payload["anime"] = _rewrite_anime_images(app, payload["anime"], allowed_hosts=allowed_hosts)
+        for ep in payload["episodes"]:
+            if ep.get("thumbnail_url", "").startswith(("http://", "https://")):
+                ep["thumbnail_url"] = _tokenize_artwork(app, ep["thumbnail_url"], allowed_hosts=allowed_hosts)
+        h.send_json(payload)
+
+    @staticmethod
+    def global_search(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
+        if profile is None:
+            return
+        q = str(query.get("q", [""])[0] or "").strip()
+        if not q:
+            h.send_json({"results": []})
+            return
+        app = h.app
+        groups = app.extensions.global_search(profile, q)
+        for grp in groups:
+            rec = app.progress.get_installed_extension(grp["ext_id"]) or {}
+            allowed_hosts = tuple(rec.get("allowed_hosts") or ())
+            grp["items"] = [_rewrite_anime_images(app, item, allowed_hosts=allowed_hosts) for item in grp["items"]]
+        h.send_json({"results": groups})
+
+    @staticmethod
+    def library_get(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
+        if profile is None:
+            return
+        ext_id = str(query.get("ext", [""])[0] or "").strip() or None
+        app = h.app
+        allowed = app.progress.list_profile_extension_ids(profile)
+        rows = [
+            row for row in app.progress.list_ext_library(profile, ext_id=ext_id)
+            if row["ext_id"] in allowed
+        ]
+        for row in rows:
+            rec = app.progress.get_installed_extension(row["ext_id"]) or {}
+            hosts = tuple(rec.get("allowed_hosts") or ())
+            if row.get("poster_url", "").startswith(("http://", "https://")):
+                row["poster_url"] = _tokenize_artwork(app, row["poster_url"], allowed_hosts=hosts)
+            row["item_key"] = f"ext:{row['ext_id']}:" + __import__("hashlib").sha256(
+                f"{row['ext_id']}\0{row['item_id']}".encode("utf-8")
+            ).hexdigest()[:16]
+        recent = [
+            r for r in app.progress.list_recent_ext_progress(profile, limit=12)
+            if r["ext_item_key"].split(":", 2)[1] in allowed
+        ]
+        h.send_json({"items": rows, "recent": recent})
+
+    @staticmethod
+    def library_post(h, query):
+        if h.cross_site_write():
+            return
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        profile = h.resolve_profile(body.get("profile"), viewer=viewer)
+        if profile is None:
+            return
+        ext_id = str(body.get("ext_id") or "").strip()
+        item_id = str(body.get("item_id") or "").strip()
+        if not ext_id or not item_id:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "ext_id and item_id are required")
+            return
+        action = str(body.get("action") or "add").strip().lower()
+        if action == "remove":
+            removed = h.app.progress.remove_ext_library(profile, ext_id, item_id)
+            h.send_json({"ok": True, "in_library": False, "removed": removed})
+            return
+
+        try:
+            h.app.extensions.require_profile_access(profile, ext_id)
+        except Exception as exc:
+            _handle_ext_error(h, exc)
+            return
+
+        saved = h.app.progress.upsert_ext_library(
+            profile,
+            ext_id,
+            item_id,
+            title=str(body.get("title") or item_id),
+            poster_url=str(body.get("poster_url") or ""),
+            media_type=str(body.get("media_type") or "anime"),
+            status=str(body.get("status") or "watching"),
+            category=str(body.get("category") or ""),
+        )
+        h.send_json({"ok": True, "in_library": True, "item": saved})
+
+    @staticmethod
+    def proxy_stream(h, query):
+        ok, _viewer = h.require_viewer()
+        if not ok:
+            return
+        tok = str(query.get("tok", [""])[0] or "").strip()
+        entry = h.app.extensions.get_media_token(tok)
+        if entry is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Expired or invalid stream token")
+            return
+        ext_proxy.proxy_stream(
+            h,
+            h.headers,
+            entry.url,
+            entry.headers,
+            entry.allowed_hosts,
+            opener=h.app.extensions._remote_opener,
+        )
+
+    @staticmethod
+    def proxy_hls(h, query):
+        ok, _viewer = h.require_viewer()
+        if not ok:
+            return
+        tok = str(query.get("tok", [""])[0] or "").strip()
+        entry = h.app.extensions.get_media_token(tok)
+        if entry is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Expired or invalid HLS token")
+            return
+        ext_proxy.proxy_hls_playlist(
+            h,
+            h.app.extensions,
+            entry.url,
+            entry.headers,
+            entry.allowed_hosts,
+            opener=h.app.extensions._remote_opener,
+        )
+
+    @staticmethod
+    def proxy_hls_asset(h, query):
+        ok, _viewer = h.require_viewer()
+        if not ok:
+            return
+        tok = str(query.get("tok", [""])[0] or "").strip()
+        entry = h.app.extensions.get_media_token(tok)
+        if entry is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Expired or invalid segment token")
+            return
+        ext_proxy.proxy_hls_asset(
+            h,
+            entry.url,
+            entry.headers,
+            entry.allowed_hosts,
+            opener=h.app.extensions._remote_opener,
+        )
+
+    @staticmethod
+    def proxy_sub(h, query):
+        ok, _viewer = h.require_viewer()
+        if not ok:
+            return
+        tok = str(query.get("tok", [""])[0] or "").strip()
+        entry = h.app.extensions.get_media_token(tok)
+        if entry is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Expired or invalid subtitle token")
+            return
+        fmt = str(query.get("format", ["vtt"])[0] or "vtt").strip().lower()
+        try:
+            offset = float(query.get("offset", ["0"])[0] or 0.0)
+        except ValueError:
+            offset = 0.0
+        ext_proxy.proxy_subtitle(
+            h,
+            entry.url,
+            entry.headers,
+            entry.allowed_hosts,
+            fmt=fmt,
+            offset=offset,
+            opener=h.app.extensions._remote_opener,
+        )
+
+    @staticmethod
+    def proxy_art(h, query):
+        ok, _viewer = h.require_viewer()
+        if not ok:
+            return
+        tok = str(query.get("tok", [""])[0] or "").strip()
+        entry = h.app.extensions.get_media_token(tok)
+        if entry is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Expired or invalid artwork token")
+            return
+        ext_proxy.proxy_artwork(
+            h,
+            h.app.config.cache_dir,
+            entry.url,
+            entry.headers,
+            entry.allowed_hosts,
+            opener=h.app.extensions._remote_opener,
+        )
