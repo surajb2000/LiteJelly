@@ -9,10 +9,14 @@ from __future__ import annotations
 import base64
 import binascii
 import hmac
+import ipaddress
 import json
 import logging
 import os
+import re
+import shutil
 import socket
+import subprocess
 import time
 from http import HTTPStatus
 from pathlib import Path
@@ -45,23 +49,78 @@ def get_local_ip() -> str:
 
 
 def get_local_ips() -> list[str]:
-    """Non-loopback IPv4 addresses on this host, prioritizing private LAN ranges."""
+    """Non-loopback IPv4 addresses on this host, prioritizing private LAN/hotspot ranges."""
     found: list[str] = []
     seen: set[str] = set()
+    iface_names: dict[str, str] = {}
 
-    def add(addr: str) -> None:
-        if not addr or addr.startswith("127.") or addr == "0.0.0.0" or addr in seen:
+    def add(addr: str, iface: str = "") -> None:
+        text = str(addr or "").strip()
+        if not text or text in seen:
+            if text and iface and text not in iface_names:
+                iface_names[text] = iface
             return
-        seen.add(addr)
-        found.append(addr)
+        try:
+            ip_obj = ipaddress.IPv4Address(text)
+        except ipaddress.AddressValueError:
+            return
+        if ip_obj.is_loopback or ip_obj.is_multicast or ip_obj.is_unspecified or ip_obj.is_link_local:
+            return
+        seen.add(text)
+        if iface:
+            iface_names[text] = iface
+        found.append(text)
 
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.settimeout(0.5)
-            sock.connect(("8.8.8.8", 80))
-            add(sock.getsockname()[0])
-    except OSError:
-        pass
+    if os.name != "nt":
+        # Discovers secondary interfaces (Android Termux hotspot ap0/wlan1/swlan0,
+        # USB tethering rndis0, Ethernet) even when default route uses cellular data.
+        ip_bin = shutil.which("ip") or ("/system/bin/ip" if Path("/system/bin/ip").is_file() else None)
+        if ip_bin:
+            try:
+                proc = subprocess.run(
+                    [ip_bin, "-4", "-o", "addr", "show"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=1.0,
+                    check=False,
+                )
+                for line in proc.stdout.splitlines():
+                    m = re.match(r"^\d+:\s+([^\s]+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/", line.strip())
+                    if m:
+                        add(m.group(2), m.group(1).lower())
+            except (OSError, subprocess.SubprocessError):
+                pass
+        elif shutil.which("ifconfig"):
+            try:
+                proc = subprocess.run(
+                    ["ifconfig"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=1.0,
+                    check=False,
+                )
+                cur_iface = ""
+                for line in proc.stdout.splitlines():
+                    hdr = re.match(r"^([A-Za-z0-9_.:-]+):", line)
+                    if hdr:
+                        cur_iface = hdr.group(1).lower()
+                        continue
+                    m = re.search(r"\binet\s+(?:addr:)?(\d+\.\d+\.\d+\.\d+)\b", line)
+                    if m:
+                        add(m.group(1), cur_iface)
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+    for probe_target in ("8.8.8.8", "192.168.43.254", "192.168.137.254"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(0.2)
+                sock.connect((probe_target, 80))
+                add(sock.getsockname()[0])
+        except OSError:
+            pass
 
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
@@ -69,14 +128,17 @@ def get_local_ips() -> list[str]:
     except OSError:
         pass
 
-    def _priority(ip: str) -> tuple[int, str]:
+    def _priority(ip: str) -> tuple[int, int, str]:
+        iface = iface_names.get(ip, "")
+        # Push cellular interfaces (rmnet/ccmni/pdp) below local Wi-Fi/hotspot NICs.
+        is_cellular = 1 if iface.startswith(("rmnet", "ccmni", "pdp", "wwan")) else 0
         if ip.startswith("192.168."):
-            return (0, ip)
-        if ip.startswith("10."):
-            return (1, ip)
+            return (is_cellular, 0, ip)
         if ip.startswith("172."):
-            return (2, ip)
-        return (3, ip)
+            return (is_cellular, 1, ip)
+        if ip.startswith("10."):
+            return (is_cellular, 2, ip)
+        return (is_cellular, 3, ip)
 
     found.sort(key=_priority)
     return found or ["127.0.0.1"]

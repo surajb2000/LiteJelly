@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import socket
 import struct
+import subprocess
 import unittest
 from unittest.mock import patch
 
+from litejelly.admin_routes import get_local_ips
 from litejelly.mdns import (
     MDNS_ADDR,
     MDNS_PORT,
     MDNS_TTL,
     MdnsResponder,
+    _best_ips_for_peer,
     build_mdns_response,
     decode_dns_name,
     encode_dns_name,
@@ -123,6 +126,25 @@ class MdnsResponderLifecycleTests(unittest.TestCase):
         _t, _c, last_ttl, _l = struct.unpack("!HHIH", last_pkt[end : end + 10])
         self.assertEqual(last_ttl, 0)
         self.assertFalse(resp.status()["active"])
+
+    def test_hotspot_and_multi_interface_subnet_matching(self):
+        self.assertEqual(
+            _best_ips_for_peer("192.168.43.112", ["10.99.88.1", "192.168.43.1", "192.168.88.7"]),
+            ["192.168.43.1"],
+        )
+        ip_out = (
+            "1: lo    inet 127.0.0.1/8 scope host lo\n"
+            "12: rmnet_data0    inet 10.123.45.6/30 scope global rmnet_data0\n"
+            "24: wlan1    inet 192.168.43.1/24 brd 192.168.43.255 scope global wlan1\n"
+        )
+        fake_proc = subprocess.CompletedProcess(args=["ip"], returncode=0, stdout=ip_out, stderr="")
+        with patch("litejelly.admin_routes.os.name", "posix"), \
+             patch("litejelly.admin_routes.shutil.which", return_value="/bin/ip"), \
+             patch("litejelly.admin_routes.subprocess.run", return_value=fake_proc):
+            ips = get_local_ips()
+        self.assertIn("192.168.43.1", ips)
+        self.assertIn("10.123.45.6", ips)
+        self.assertEqual(ips[0], "192.168.43.1")
 
 
 if __name__ == "__main__":

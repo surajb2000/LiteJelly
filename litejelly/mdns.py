@@ -143,6 +143,47 @@ def build_mdns_response(
     return header + bytes(answers)
 
 
+def _local_ip_for_peer(peer_ip: str) -> str:
+    """Zero-packet kernel routing lookup returning our local IP reaching ``peer_ip``."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect((peer_ip, MDNS_PORT))
+            addr = s.getsockname()[0]
+            ip_obj = ipaddress.IPv4Address(addr)
+            if not ip_obj.is_loopback and not ip_obj.is_multicast and not ip_obj.is_unspecified:
+                return str(ip_obj)
+    except (OSError, ipaddress.AddressValueError):
+        pass
+    return ""
+
+
+def _best_ips_for_peer(peer_ip: str, candidate_ips: list[str]) -> list[str]:
+    """Choose interface IPs on the same subnet as ``peer_ip`` first (for hotspot/multi-NIC)."""
+    if not candidate_ips:
+        return []
+    try:
+        peer_int = int(ipaddress.IPv4Address(peer_ip))
+    except ipaddress.AddressValueError:
+        return list(candidate_ips)
+
+    same_24: list[str] = []
+    same_16: list[str] = []
+    for raw in candidate_ips:
+        try:
+            cand_int = int(ipaddress.IPv4Address(raw))
+        except ipaddress.AddressValueError:
+            continue
+        if (peer_int & 0xFFFFFF00) == (cand_int & 0xFFFFFF00):
+            same_24.append(raw)
+        elif (peer_int & 0xFFFF0000) == (cand_int & 0xFFFF0000):
+            same_16.append(raw)
+    if same_24:
+        return same_24
+    if same_16:
+        return same_16
+    return list(candidate_ips[:1])
+
+
 class MdnsResponder:
     """Lifecycle-managed daemon advertising ``<label>.local`` for active LAN IPs."""
 
@@ -160,6 +201,7 @@ class MdnsResponder:
         self._host = "0.0.0.0"
         self._error = ""
         self._last_ips: list[str] = []
+        self._joined_ips: set[str] = set()
 
     def _current_ips(self) -> list[str]:
         if self._ip_provider is None:
@@ -289,21 +331,62 @@ class MdnsResponder:
             mreq = struct.pack("=4s4s", socket.inet_aton(MDNS_ADDR), socket.inet_aton("0.0.0.0"))
             sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
             sock.settimeout(1.0)
+            self._joined_ips = {"0.0.0.0"}
+            self._sync_memberships(sock, self._last_ips)
             return sock
         except BaseException:
             sock.close()
             raise
 
+    def _sync_memberships(self, sock: socket.socket, ips: list[str]) -> None:
+        """Join 224.0.0.251 on every interface IP (hotspot, Wi-Fi, Ethernet)."""
+        if not hasattr(sock, "setsockopt"):
+            return
+        for ip in ips:
+            if ip in self._joined_ips:
+                continue
+            try:
+                mreq = struct.pack("=4s4s", socket.inet_aton(MDNS_ADDR), socket.inet_aton(ip))
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+                self._joined_ips.add(ip)
+            except OSError:
+                pass
+
     def _announce(self, sock: socket.socket, ips: list[str], target: tuple[str, int] | None = None,
                   query_id: int = 0) -> None:
-        payload = build_mdns_response(self._hostname, ips, ttl=MDNS_TTL, query_id=query_id)
-        if not payload:
+        if not ips:
             return
-        dest = target or (MDNS_ADDR, MDNS_PORT)
-        try:
-            sock.sendto(payload, dest)
-        except OSError:
-            pass
+        if target is not None:
+            matched = _best_ips_for_peer(target[0], ips)
+            payload = build_mdns_response(self._hostname, matched, ttl=MDNS_TTL, query_id=query_id)
+            if payload:
+                try:
+                    sock.sendto(payload, target)
+                except OSError:
+                    pass
+            return
+
+        # Multicast per-interface so hotspot clients only receive hotspot IP
+        # and Wi-Fi clients receive the Wi-Fi IP cleanly.
+        sent_per_if = False
+        if hasattr(sock, "setsockopt"):
+            for ip in ips:
+                payload = build_mdns_response(self._hostname, [ip], ttl=MDNS_TTL, query_id=query_id)
+                if not payload:
+                    continue
+                try:
+                    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+                    sock.sendto(payload, (MDNS_ADDR, MDNS_PORT))
+                    sent_per_if = True
+                except OSError:
+                    pass
+        if not sent_per_if:
+            payload = build_mdns_response(self._hostname, ips, ttl=MDNS_TTL, query_id=query_id)
+            if payload:
+                try:
+                    sock.sendto(payload, (MDNS_ADDR, MDNS_PORT))
+                except OSError:
+                    pass
 
     def _serve_loop(self) -> None:
         sock = self._sock
@@ -313,14 +396,16 @@ class MdnsResponder:
         self._announce(sock, self._last_ips)
         if not self._stop.wait(0.6):
             self._last_ips = self._current_ips()
+            self._sync_memberships(sock, self._last_ips)
             self._announce(sock, self._last_ips)
 
         last_ip_check = time.monotonic()
         while not self._stop.is_set():
             now = time.monotonic()
-            if (now - last_ip_check) >= 5.0:
+            if (now - last_ip_check) >= 3.0:
                 last_ip_check = now
                 fresh_ips = self._current_ips()
+                self._sync_memberships(sock, fresh_ips)
                 if fresh_ips != self._last_ips:
                     self._last_ips = fresh_ips
                     log.info("mDNS detected LAN IP change -> %s", ", ".join(fresh_ips) or "none")
@@ -340,8 +425,14 @@ class MdnsResponder:
             for qname, qtype, qclass in questions:
                 if qname == self._hostname and qtype in (_TYPE_A, _TYPE_ANY):
                     ips = self._current_ips()
+                    peer_local = _local_ip_for_peer(addr[0])
+                    if peer_local and peer_local not in ips:
+                        ips.insert(0, peer_local)
                     self._last_ips = ips
+                    self._sync_memberships(sock, ips)
                     wants_unicast = bool(qclass & 0x8000) or (addr[1] != MDNS_PORT)
-                    target = addr if wants_unicast else (MDNS_ADDR, MDNS_PORT)
-                    self._announce(sock, ips, target=target)
+                    if wants_unicast:
+                        self._announce(sock, ips, target=addr)
+                    best = [peer_local] if peer_local else _best_ips_for_peer(addr[0], ips)
+                    self._announce(sock, best or ips)
                     break
