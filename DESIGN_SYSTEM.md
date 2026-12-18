@@ -35,24 +35,24 @@
 | :--- | :--- | :--- | :--- | :--- |
 | Primary Ink | `--text-primary` | `#dee3e8` | `#171c20` | `14.34:1` dark / `16.35:1` light |
 | Secondary Ink | `--text-secondary` | `#bdc8d1` | `#3e484f` | `9.66:1` dark / `8.03:1` light |
-| Muted Ink | `--text-muted` | `#87929a` | `#535d64` | `5.17:1` dark / `5.78:1` light |
+| Muted Ink | `--text-muted` | `#a4b0b8` | `#535d64` | `7.41:1` dark (`4.54:1` worst) / `5.78:1` light |
 | Default Accent | `--accent` | `#38bdf8` (`sky`) | `#0369a1` | `8.01:1` dark / `5.65:1` light |
 | On-Accent Ink | `--accent-ink` | `#00354a` | `#ffffff` | `6.10:1` dark / `5.93:1` light |
-| Success | `--ok` | `#34d399` | `#15803d` | `8.93:1` dark / `4.53:1` light |
-| Warning / Watched | `--warn` / `--watched-color` | `#fbbf24` | `#b45309` | `10.28:1` dark / `4.54:1` light |
+| Success | `--ok` | `#34d399` | `#116932` | `8.93:1` dark / `6.14:1` light |
+| Warning / Watched | `--warn` / `--watched-color` | `#fbbf24` | `#92400e` | `10.28:1` dark / `6.41:1` light |
 | Danger / Error | `--danger` | `#ffb4ab` | `#ba1a1a` | `10.11:1` dark / `5.84:1` light |
 
 *Rule:* Never communicate status by hue alone — always pair semantic color with a crisp SVG glyph or plain-text label (e.g., `✓ Watched`, inline validation text, `Connected`).
 
 ### 2.3 Material You Accent Seeds (`data-seed`)
 
-Supported presets in `static/tokens.css` (plus runtime custom `#RRGGBB` hex computation in JS with automatic WCAG luminance threshold `luma > 0.55 ? '#04121f' : '#ffffff'` for `--accent-ink`):
-- `sky` (default): `--accent: #38bdf8`, `--accent-secondary: #818cf8`
-- `amber`: `--accent: #f59e0b`, `--accent-secondary: #f97316`
-- `rose`: `--accent: #fb7185`, `--accent-secondary: #ec4899`
-- `emerald`: `--accent: #34d399`, `--accent-secondary: #10b981`
-- `violet`: `--accent: #a78bfa`, `--accent-secondary: #8b5cf6`
-- `cobalt`: `--accent: #60a5fa`, `--accent-secondary: #3b82f6`
+Supported presets in `static/tokens.css` (dark defaults below, automatically paired with light-surface `[data-theme="daylight"][data-seed="..."]` WCAG AA overrides, plus runtime custom `#RRGGBB` hex computation in JS with automatic luminance threshold `luma > 0.55 ? '#04121f' : '#ffffff'` for `--accent-ink`):
+- `sky` (default): `--accent: #38bdf8`, `--accent-secondary: #818cf8` (Daylight: `#0369a1` / `#4f46e5`, ink `#ffffff`)
+- `amber`: `--accent: #f59e0b`, `--accent-secondary: #f97316` (Daylight: `#9a3412` / `#c2410c`, ink `#ffffff`)
+- `rose`: `--accent: #fb7185`, `--accent-secondary: #ec4899` (Daylight: `#be123c` / `#db2777`, ink `#ffffff`)
+- `emerald`: `--accent: #34d399`, `--accent-secondary: #10b981` (Daylight: `#047857` / `#059669`, ink `#ffffff`)
+- `violet`: `--accent: #a78bfa`, `--accent-secondary: #8b5cf6` (Daylight: `#6d28d9` / `#7c3aed`, ink `#ffffff`)
+- `cobalt`: `--accent: #60a5fa`, `--accent-secondary: #3b82f6` (Daylight: `#1d4ed8` / `#2563eb`, ink `#ffffff`)
 
 ---
 

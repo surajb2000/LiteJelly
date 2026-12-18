@@ -79,22 +79,29 @@ h2 {
   border-radius: var(--radius-pill);
   background: var(--accent-badge-bg);
   color: var(--accent-badge-fg);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 
 .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px var(--space-1);
   color: var(--accent);
   text-decoration: none;
   font-size: 14px;
+  white-space: nowrap;
 }
 
 .bar-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
 }
-.bar-actions > * { margin-left: var(--space-3); }
 
 .who {
   color: var(--muted);
@@ -232,7 +239,7 @@ h2 {
   margin: 0 0 var(--space-3);
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -354,8 +361,17 @@ select {
   border-radius: var(--radius-sm);
   padding: var(--space-2) var(--space-3);
   font: inherit;
+  touch-action: manipulation;
   transition: border-color var(--duration-fast) var(--ease-standard),
               background-color var(--duration-fast) var(--ease-standard);
+}
+select option {
+  background-color: var(--panel);
+  color: var(--text);
+}
+
+a, button {
+  touch-action: manipulation;
 }
 
 input:focus, select:focus, button:focus {
@@ -391,6 +407,7 @@ input[type="checkbox"] { margin-right: var(--space-2); }
   border-radius: var(--radius-sm);
   padding: var(--space-2) var(--space-4);
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
   transition: border-color var(--duration-fast) var(--ease-standard),
               background-color var(--duration-fast) var(--ease-standard),
@@ -611,6 +628,7 @@ input[readonly] { color: var(--muted); }
 .settings-sidebar {
   position: sticky;
   top: calc(var(--topbar-height) + var(--space-3));
+  min-width: 0;
 }
 .settings-content { min-width: 0; }
 .sidebar-node-card {
@@ -633,7 +651,7 @@ input[readonly] { color: var(--muted); }
   flex: 0 0 auto;
 }
 .sidebar-node-title { font-size: 13px; font-weight: 700; color: var(--text); }
-.sidebar-node-sub { font-size: 11px; color: var(--muted); }
+.sidebar-node-sub { font-size: 12px; color: var(--muted); }
 .settings-sidebar .tabs {
   flex-direction: column;
   flex-wrap: nowrap;
@@ -663,7 +681,7 @@ input[readonly] { color: var(--muted); }
   padding: 2px var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--hover-bg);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--muted);
 }
@@ -688,22 +706,54 @@ input[readonly] { color: var(--muted); }
 }
 
 @media (max-width: 859px) {
-  .settings-layout { grid-template-columns: 1fr; gap: var(--space-4); }
-  .settings-sidebar { position: static; }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  .settings-sidebar { position: static; min-width: 0; max-width: 100%; }
   .sidebar-node-card { display: none; }
   .settings-sidebar .tabs {
     flex-direction: row;
+    max-width: 100%;
     overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     border-bottom: 1px solid var(--line);
     padding-bottom: 6px;
   }
+  .settings-sidebar .tabs::-webkit-scrollbar { display: none; }
   .settings-sidebar .tab {
     width: auto;
+    min-height: 44px;
     white-space: nowrap;
     border-left: 0;
     border-radius: var(--radius-pill);
   }
   .settings-sidebar .tab.active {
     border-left-color: transparent;
+  }
+}
+
+@media (max-width: 640px) {
+  .bar { position: static; }
+  .bar-inner {
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-4);
+    row-gap: var(--space-2);
+  }
+  .bar-actions { margin-left: auto; }
+  .link { min-height: 44px; }
+  .wrap { padding: var(--space-4) var(--space-3); }
+  .card { padding: var(--space-4); }
+  .save-bar { padding: var(--space-3) var(--space-4); gap: var(--space-2); }
+}
+
+@media (max-width: 420px) {
+  .gate-wrap { padding: var(--space-4) var(--space-3) var(--space-8); }
+  .gate-card { padding: var(--space-5) var(--space-4); }
+  .gate-card .btn { font-size: 14px; padding: var(--space-2) var(--space-3); }
+}
+
+@media (max-height: 500px) {
+  .bar,
+  .save-bar {
+    position: static;
   }
 }

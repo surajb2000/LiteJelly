@@ -633,14 +633,15 @@
    const root = document.documentElement;
    root.setAttribute('data-theme', surface);
    const hex = seed === 'custom' ? custom : SEED_HEX[seed];
-   if (seed === 'sky') {
-   root.removeAttribute('data-seed');
+   if (seed !== 'custom') {
+   if (seed === 'sky') root.removeAttribute('data-seed');
+   else root.setAttribute('data-seed', seed);
    root.style.removeProperty('--accent');
    root.style.removeProperty('--accent-secondary');
    root.style.removeProperty('--accent-glow');
    root.style.removeProperty('--accent-ink');
    } else if (hex) {
-   root.setAttribute('data-seed', seed);
+   root.setAttribute('data-seed', 'custom');
    const rgb = parseHexRgb(hex);
    root.style.setProperty('--accent', hex);
    root.style.setProperty('--accent-secondary', hex);

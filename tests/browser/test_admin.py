@@ -376,6 +376,20 @@ class AdminKeyTests(unittest.TestCase):
         self.assertLess(user_boxes["sx"], user_boxes["cx"])
         expect(self.page.locator(".subnav-link")).to_have_count(4)
 
+    def test_mobile_and_landscape_zero_horizontal_overflow(self):
+        for route, ready_sel in (("/admin", "#main"), ("/user", "#main")):
+            for width, height in ((320, 844), (390, 844), (844, 390)):
+                self.page.set_viewport_size({"width": width, "height": height})
+                self.page.goto(ORIGIN + route)
+                expect(self.page.locator(ready_sel)).to_be_visible()
+                overflow = self.page.evaluate(
+                    "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+                )
+                self.assertEqual(
+                    overflow, 0,
+                    f"{route} at {width}x{height} overflowed {overflow}px horizontally",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

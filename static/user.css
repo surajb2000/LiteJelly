@@ -47,18 +47,27 @@
 @media (max-width: 859px) {
   .subnav {
     flex-direction: row;
+    max-width: 100%;
     overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     gap: var(--space-2);
     padding-bottom: 6px;
   }
+  .subnav::-webkit-scrollbar { display: none; }
   .subnav-link {
     white-space: nowrap;
+    min-height: 44px;
     border-left: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
     padding: 7px var(--space-4);
     background: var(--panel);
   }
+}
+
+#account, #appearance, #trackers, #devices {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-4));
 }
 
 .user-subform h3,
@@ -157,6 +166,9 @@
   background: var(--panel-2);
   cursor: pointer;
 }
+.custom-swatch input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.custom-swatch input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.custom-swatch input[type="color"]::-moz-color-swatch { border: 0; border-radius: 50%; }
 
 .tracker-list {
   display: flex;
