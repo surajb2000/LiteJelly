@@ -944,15 +944,71 @@
    el.seriesPlay.onclick = () => openVideo(next.id);
   }
 
+  function refreshSeriesDetail() {
+   if (!state.seriesId || !state.seriesData || !Array.isArray(state.seriesData.episodes)) return;
+   state.seriesData.episodes.forEach(ep => {
+    const live = state.progress && state.progress[ep.id];
+    if (!live) return;
+    if ((live.updated_at || 0) >= (ep.updated_at || 0)) {
+     ep.position = live.position || 0;
+     ep.duration = live.duration || ep.duration || 0;
+     ep.finished = !!live.finished;
+     ep.updated_at = live.updated_at || ep.updated_at || 0;
+    }
+   });
+   syncSeriesPlay(state.seriesData.episodes);
+   renderEpisodes();
+  }
+
   function nextUnwatched(episodes) {
-   for (let i = 0; i < episodes.length; i++) {
-    const ep = episodes[i];
-    if (!ep.finished) {
-     return { id: ep.id, code: episodeCode(ep),
-         resume: ep.position > minResume };
+   if (!episodes || !episodes.length) return { id: undefined, code: '', resume: false };
+   let latestIdx = -1;
+   let latestTs = 0;
+   const merged = episodes.map(ep => {
+    const live = (state.progress && state.progress[ep.id]) || null;
+    if (live && (live.updated_at || 0) >= (ep.updated_at || 0)) {
+     return {
+      id: ep.id, season: ep.season, episode: ep.episode,
+      finished: !!live.finished,
+      position: live.position || 0,
+      updated_at: live.updated_at || 0
+     };
+    }
+    return {
+     id: ep.id, season: ep.season, episode: ep.episode,
+     finished: !!ep.finished,
+     position: ep.position || 0,
+     updated_at: ep.updated_at || 0
+    };
+   });
+
+   for (let i = 0; i < merged.length; i++) {
+    const m = merged[i];
+    if ((m.finished || m.position > minResume) && m.updated_at > latestTs) {
+     latestTs = m.updated_at;
+     latestIdx = i;
     }
    }
-   const first = episodes[0] || {};
+
+   if (latestIdx !== -1) {
+    const latest = merged[latestIdx];
+    if (!latest.finished && latest.position > minResume) {
+     return { id: latest.id, code: episodeCode(latest), resume: true };
+    }
+    for (let j = latestIdx + 1; j < merged.length; j++) {
+     if (!merged[j].finished) {
+      return { id: merged[j].id, code: episodeCode(merged[j]), resume: merged[j].position > minResume };
+     }
+    }
+   }
+
+   for (let i = 0; i < merged.length; i++) {
+    const ep = merged[i];
+    if (!ep.finished) {
+     return { id: ep.id, code: episodeCode(ep), resume: ep.position > minResume };
+    }
+   }
+   const first = merged[0];
    return { id: first.id, code: episodeCode(first), resume: false };
   }
 
@@ -1180,7 +1236,7 @@
    row.position = finished ? duration : 0;
    paintWatched(button, row);
    state.progress[row.id] = { position: row.position, duration: duration,
-                finished: finished };
+                finished: finished, updated_at: Date.now() / 1000 };
    const bar = $('.episode-progress', button.parentElement);
    if (bar) bar.remove();
    if (state.seriesData && Array.isArray(state.seriesData.episodes)) {
@@ -1636,6 +1692,7 @@
    openMovie: openMovie,
    closeSeries: closeSeries,
    refreshMovieDetail: refreshMovieDetail,
+   refreshSeriesDetail: refreshSeriesDetail,
    focusFirstCard: focusFirstCard,
    setupThumbObserver: setupThumbObserver,
    renderGrid: renderGrid,

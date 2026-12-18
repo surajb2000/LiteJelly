@@ -1439,6 +1439,9 @@
    if (silent && state.detailId && libraryView && libraryView.refreshMovieDetail) {
     libraryView.refreshMovieDetail();
    }
+   if (silent && state.seriesId && libraryView && libraryView.refreshSeriesDetail) {
+    libraryView.refreshSeriesDetail();
+   }
    if (route) {
     if (route.watchId) openVideo(route.watchId, { skipHistory: true });
     syncUrl('replace', state.view === 'PLAYER'
@@ -1620,7 +1623,7 @@
    }
    if (!video) return;
 
-   if (state.playback) saveProgress(true);
+   if (!(options && options.skipSave) && state.playback) saveProgress(true);
    playerSession.begin(videoId);
    resetSeekBurst();
    loadVideoTiming(videoId);
@@ -1660,12 +1663,25 @@
  // position is not known.
  const UP_NEXT_LEAD = 30;
 
+ function shouldFinishOnNext(plan, position, duration) {
+   if (!plan || !duration || duration <= 0) return false;
+   if (position >= duration * 0.80) return true;
+   const segments = plan.skip_segments || [];
+   for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg && seg.kind === 'credits' && position >= seg.start) return true;
+   }
+   return false;
+  }
+
  function playSibling(key) {
    const target = state.playback && state.playback[key];
    if (!target) return;
-   // Record where we got to before moving on, or the jump loses the position.
-   saveProgress(true);
-   openVideo(target);
+   const finishCurrent = key === 'next_id' && shouldFinishOnNext(
+    state.playback, displayTime(), displayDuration()
+   );
+   saveProgress(true, finishCurrent);
+   openVideo(target, { skipSave: true });
   }
 
  function syncEpisodeButtons(plan) {
@@ -1840,8 +1856,10 @@
 
  function playUpNext(videoId) {
    const id = videoId || el.upNext.dataset.videoId;
+   const finishCurrent = shouldFinishOnNext(state.playback, displayTime(), displayDuration());
+   if (state.playback) saveProgress(true, finishCurrent);
    cancelUpNext();
-   if (id) openVideo(id);
+   if (id) openVideo(id, { skipSave: true });
   }
 
  function pendingUpNext() {
@@ -2681,21 +2699,22 @@
   }
 
  // --- Progress persistence --------------------------------------------
- function saveProgress(force) {
+ function saveProgress(force, forceFinish) {
    const plan = state.playback;
    if (!plan) return;
    const position = displayTime();
    const duration = displayDuration();
-   if (!duration || position < 5) return;
+   if (!duration || (!forceFinish && position < 5)) return;
 
    const now = Date.now();
-   if (!force && now - state.lastSave < PROGRESS_SAVE_INTERVAL) return;
-   if (Math.abs(position - state.lastSavedPosition) < 1) return;
+   if (!force && !forceFinish && now - state.lastSave < PROGRESS_SAVE_INTERVAL) return;
+   if (!forceFinish && Math.abs(position - state.lastSavedPosition) < 1) return;
    state.lastSave = now;
    state.lastSavedPosition = position;
 
-   const finished = position >= duration * 0.96;
+   const finished = !!forceFinish || position >= duration * 0.96;
    const payload = viewerPayload({ id: plan.id, position: position, duration: duration });
+   if (forceFinish) payload.finished = true;
 
    state.progress[plan.id] = {
    video_id: plan.id,

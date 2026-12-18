@@ -1338,6 +1338,7 @@ class Routes:
             "position": progress.get("position") or 0,
             "duration": progress.get("duration") or 0,
             "finished": bool(progress.get("finished")),
+            "updated_at": progress.get("updated_at") or 0,
         }
 
     @staticmethod

@@ -165,6 +165,8 @@ class PlayerTests(unittest.TestCase):
             if matched:
                 plan["id"] = matched["id"]
                 plan["title"] = matched.get("title") or matched.get("name") or plan["title"]
+            if getattr(self, "playback_by_id", None) and req_id in self.playback_by_id:
+                plan.update(self.playback_by_id[req_id])
             if getattr(self, "playback_override", None):
                 plan.update(self.playback_override)
             if getattr(self, "playback_subtitles", None):
@@ -208,6 +210,7 @@ class PlayerTests(unittest.TestCase):
                         "position": (prog.get(v["id"]) or {}).get("position", 0),
                         "duration": (prog.get(v["id"]) or {}).get("duration", 1440),
                         "finished": bool((prog.get(v["id"]) or {}).get("finished", False)),
+                        "updated_at": (prog.get(v["id"]) or {}).get("updated_at", 0),
                     }
                     for i, v in enumerate(videos)
                 ],
@@ -332,6 +335,9 @@ class PlayerTests(unittest.TestCase):
             route.fulfill(status=404, body="No fixture image")
             return
         elif parsed.path == "/api/progress":
+            body = json.loads(route.request.post_data or "{}")
+            self.progress_posts = getattr(self, "progress_posts", [])
+            self.progress_posts.append(body)
             data = {"ok": True}
         else:
             self.errors.append("Unexpected fixture route: " + parsed.path)
@@ -1134,6 +1140,62 @@ class PlayerTests(unittest.TestCase):
         expect(self.page.locator("#series-hero")).to_be_hidden()
         self.assertTrue(self.page.url.startswith(ORIGIN + "/"))
         self.assertNotIn("series=", self.page.url)
+
+    def test_next_episode_during_credits_marks_finished_and_series_resume_uses_latest(self):
+        self.library_videos = [
+            {
+                "id": "ep1", "title": "The Mentalist", "name": "Mentalist S04E17",
+                "filename": "Mentalist.S04E17.mkv", "category": "shows",
+                "series_id": "mentalist", "series_title": "The Mentalist",
+                "season": 4, "episode": 17, "episode_title": "Cheap Burgundy",
+                "extension": "mp4", "size": 1024, "modified_ts": 1,
+                "modified": "2026-01-01T00:00:00Z", "genres": ["Drama"],
+            },
+            {
+                "id": "ep2", "title": "The Mentalist", "name": "Mentalist S04E18",
+                "filename": "Mentalist.S04E18.mkv", "category": "shows",
+                "series_id": "mentalist", "series_title": "The Mentalist",
+                "season": 4, "episode": 18, "episode_title": "Ruddy Cheeks",
+                "extension": "mp4", "size": 1024, "modified_ts": 2,
+                "modified": "2026-01-02T00:00:00Z", "genres": ["Drama"],
+            },
+        ]
+        # Scenario A: E17 is unfinished at 88% (41m of 46m) but E18 was watched more recently -> Resume picks E18.
+        self.library_progress = {
+            "ep1": {"video_id": "ep1", "position": 2460, "duration": 2760, "finished": False, "updated_at": 100},
+            "ep2": {"video_id": "ep2", "position": 180, "duration": 2760, "finished": False, "updated_at": 200},
+        }
+        self.playback_by_id = {
+            "ep1": {
+                "duration": 2760,
+                "resume": {"video_id": "ep1", "position": 2460, "duration": 2760, "finished": False},
+                "next_id": "ep2",
+            },
+            "ep2": {
+                "duration": 2760,
+                "resume": {"video_id": "ep2", "position": 180, "duration": 2760, "finished": False},
+                "prev_id": "ep1",
+                "next_id": "",
+            },
+        }
+        self.page.goto(ORIGIN + "/?series=mentalist")
+        expect(self.page.locator("#series-play")).to_contain_text("Resume S04E18")
+
+        # Scenario B: Watching E17 at 89% (credits) and clicking Next Episode marks E17 finished: true.
+        self.progress_posts = []
+        self.page.goto(ORIGIN + "/?watch=ep1")
+        expect(self.page.locator("#player")).to_be_visible()
+        self.page.wait_for_function("() => window.fixturePlayer && window.fixturePlayer.state.playback && window.fixturePlayer.state.playback.id === 'ep1'")
+        self.page.evaluate("""() => {
+            const v = document.getElementById('video-player');
+            Object.defineProperty(v, 'duration', { value: 2760, configurable: true });
+            Object.defineProperty(v, 'currentTime', { value: 2460, writable: true, configurable: true });
+            window.fixturePlayer.state.offset = 0;
+        }""")
+        self.page.locator("#btn-next-episode").click()
+        self.page.wait_for_function("() => window.fixturePlayer.state.playback && window.fixturePlayer.state.playback.id === 'ep2'")
+        ep1_posts = [p for p in getattr(self, "progress_posts", []) if p.get("id") == "ep1"]
+        self.assertTrue(any(p.get("finished") is True for p in ep1_posts), ep1_posts)
 
 
 if __name__ == "__main__":
