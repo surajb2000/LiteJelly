@@ -457,16 +457,33 @@
    return window.location.pathname + (parts.length ? '?' + parts.join('&') : '');
   }
 
+ function withHistoryPushed(payload, pushed) {
+   if (!payload || typeof payload !== 'object') return null;
+   const copy = {};
+   const keys = Object.keys(payload);
+   for (let i = 0; i < keys.length; i++) copy[keys[i]] = payload[keys[i]];
+   copy.pushed = !!pushed;
+   return copy;
+  }
+
  function syncUrl(mode, historyState) {
    if (!window.history || !history.replaceState) return;
    const target = currentRouteUrl();
    const current = window.location.pathname + window.location.search;
+   const wasPushed = !!(history.state && history.state.pushed);
    const payload = historyState === undefined ? null : historyState;
    if (mode === 'push' && history.pushState) {
-   if (target !== current) history.pushState(payload, '', target);
-   else history.replaceState(payload, '', target);
+   if (target !== current) {
+    history.pushState(withHistoryPushed(payload, true), '', target);
    } else {
-   history.replaceState(payload, '', target);
+    history.replaceState(withHistoryPushed(payload, wasPushed), '', target);
+   }
+   } else {
+   history.replaceState(
+    withHistoryPushed(payload, (payload && payload.pushed) || wasPushed),
+    '',
+    target
+   );
   }
   }
 
@@ -2179,7 +2196,7 @@
    // The resume rail is built server-side, so refresh it rather than guessing.
    loadLibrary({ silent: true });
 
-   const canPop = state.canPopPlayer;
+   const canPop = state.canPopPlayer || !!(window.history && history.state && history.state.pushed);
    state.canPopPlayer = false;
    if (!skipHistory && canPop && history.state && history.state.view === 'PLAYER') {
    history.back();

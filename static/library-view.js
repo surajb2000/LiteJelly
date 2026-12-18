@@ -747,7 +747,7 @@
 
   function closeSeries(skipHistory) {
    if (!state.seriesId && !state.detailId) return false;
-   const inHistory = window.history && history.state &&
+   const inHistory = window.history && history.state && history.state.pushed === true &&
     (history.state.view === 'SERIES' || history.state.view === 'FILM');
    state.seriesId = null;
    state.season = 'all';

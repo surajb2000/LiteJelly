@@ -1099,6 +1099,42 @@ class PlayerTests(unittest.TestCase):
         self.page.locator("#player-back-btn").click()
         expect(self.page.locator("#subtitle-stage canvas.jassub-canvas")).to_have_count(0)
 
+    def test_back_after_direct_ip_change_stays_on_current_origin(self):
+        self.library_videos = [
+            VIDEO,
+            {
+                "id": "ep1", "title": "Star Anime", "name": "Star Anime - 01",
+                "filename": "Star Anime S01E01.mkv", "category": "anime",
+                "series_id": "star-anime", "series_title": "Star Anime",
+                "season": 1, "episode": 1, "episode_title": "Pilot",
+                "extension": "mkv", "size": 1024, "modified_ts": 2,
+                "modified": "2026-01-02T00:00:00Z", "genres": [],
+            },
+        ]
+        # Previous browser history entry from an old LAN IP (a.b.c.d).
+        self.page.route(
+            "http://old-ip.test/**",
+            lambda route: route.fulfill(status=200, body="<html><body>old ip</body></html>", content_type="text/html"),
+        )
+        self.page.goto("http://old-ip.test/?series=star-anime&watch=ep1")
+
+        # User edits the address bar IP to the new IP (a.b.c.e) while watching ?series=...&watch=...
+        self.page.goto(ORIGIN + "/?series=star-anime&watch=ep1")
+        expect(self.page.locator("#player")).to_be_visible()
+
+        # Pressing player back returns to the series page on the new origin.
+        self.page.locator("#player-back-btn").click()
+        expect(self.page.locator("#player")).to_be_hidden()
+        expect(self.page.locator("#series-hero")).to_be_visible()
+        self.assertTrue(self.page.url.startswith(ORIGIN + "/"))
+        self.assertIn("series=star-anime", self.page.url)
+
+        # Pressing #series-back stays on the new origin's home library instead of history.back() to old-ip.test.
+        self.page.locator("#series-back").click()
+        expect(self.page.locator("#series-hero")).to_be_hidden()
+        self.assertTrue(self.page.url.startswith(ORIGIN + "/"))
+        self.assertNotIn("series=", self.page.url)
+
 
 if __name__ == "__main__":
     unittest.main()
