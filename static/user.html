@@ -161,6 +161,24 @@
       </div>
     </form>
 
+    <form id="tracker-app-form" class="user-subform token-box" hidden>
+      <h3 id="tracker-app-heading">API credentials</h3>
+      <p class="hint" id="tracker-app-hint"></p>
+      <div class="field">
+        <label for="tracker-app-id">Client ID</label>
+        <input type="text" id="tracker-app-id" autocomplete="off" spellcheck="false" required>
+      </div>
+      <div class="field" id="tracker-app-secret-wrap">
+        <label for="tracker-app-secret">Client Secret</label>
+        <input type="password" id="tracker-app-secret" autocomplete="off">
+      </div>
+      <div class="row-actions">
+        <button type="submit" class="btn primary" id="tracker-app-save">Save API key</button>
+        <button type="button" class="btn" id="tracker-app-clear" hidden>Remove custom key</button>
+        <button type="button" class="btn" id="tracker-app-cancel">Cancel</button>
+      </div>
+    </form>
+
     <div id="trakt-device-box" class="trakt-device-box" hidden>
       <div id="trakt-device-qr" class="qr-box" aria-label="Trakt activation QR code"></div>
       <div class="trakt-device-info">

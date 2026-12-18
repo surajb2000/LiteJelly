@@ -506,6 +506,92 @@ class TrackerHttpRoutesTests(unittest.TestCase):
             self.assertTrue(disc["removed"])
             _ = movie_vid  # movie remains verified in library
 
+    def test_per_user_mal_and_trakt_api_credentials_isolation(self):
+        # Clear server-wide Admin keys so users must rely on their own API keys.
+        self.app.config.mal_client_id = ""
+        self.app.config.trakt_client_id = ""
+        self.app.config.trakt_client_secret = ""
+
+        _, _, alice_cookie = self._req("POST", "/api/auth/login", {"username": "alice", "password": "PassAlice1!"})
+        _, _, bob_cookie = self._req("POST", "/api/auth/login", {"username": "bob", "password": "PassBob1!"})
+
+        st, caps, _ = self._req("GET", "/api/trackers", cookie=alice_cookie)
+        self.assertEqual(st, 200)
+        self.assertFalse(caps["capabilities"]["mal"]["oauth"])
+        self.assertFalse(caps["capabilities"]["trakt"]["device"])
+
+        # Alice saves her own MAL & Trakt API keys.
+        st, saved_mal, _ = self._req("POST", "/api/trackers/connect", {
+            "provider": "mal", "action": "save_app", "client_id": "alice-mal-cid",
+        }, cookie=alice_cookie)
+        self.assertEqual(st, 200)
+        self.assertTrue(saved_mal["capabilities"]["mal"]["oauth"])
+        self.assertTrue(saved_mal["capabilities"]["mal"]["has_custom_app"])
+
+        st, saved_trakt, _ = self._req("POST", "/api/trackers/connect", {
+            "provider": "trakt", "action": "save_app",
+            "client_id": "alice-trakt-cid", "client_secret": "alice-trakt-secret",
+        }, cookie=alice_cookie)
+        self.assertEqual(st, 200)
+        self.assertTrue(saved_trakt["capabilities"]["trakt"]["device"])
+        self.assertNotIn("alice-trakt-secret", json.dumps(saved_trakt))
+
+        # Secrets never leak via /api/auth/preferences or /api/auth/session.
+        _, prefs_res, _ = self._req("GET", "/api/auth/preferences", cookie=alice_cookie)
+        _, sess_res, _ = self._req("GET", "/api/auth/session", cookie=alice_cookie)
+        self.assertNotIn("alice-trakt-secret", json.dumps(prefs_res) + json.dumps(sess_res))
+
+        # Bob remains completely isolated and sets his own distinct Trakt API key.
+        st, bob_caps, _ = self._req("GET", "/api/trackers", cookie=bob_cookie)
+        self.assertFalse(bob_caps["capabilities"]["mal"]["oauth"])
+        self.assertFalse(bob_caps["capabilities"]["trakt"]["device"])
+        self._req("POST", "/api/trackers/connect", {
+            "provider": "trakt", "action": "save_app",
+            "client_id": "bob-trakt-cid", "client_secret": "bob-trakt-secret",
+        }, cookie=bob_cookie)
+
+        seen_bodies: list[dict] = []
+
+        def fake_open(req, timeout=15, allowed_hosts=()):
+            raw_body = req.data.decode("utf-8") if req.data else ""
+            if req.full_url.endswith("/oauth/device/code"):
+                seen_bodies.append({"url": req.full_url, "body": json.loads(raw_body)})
+                return _FakeHttpResp({
+                    "device_code": f"dc-{len(seen_bodies)}", "user_code": "CODE-99",
+                    "verification_url": "https://trakt.tv/activate", "expires_in": 600, "interval": 5,
+                })
+            if req.full_url.endswith("/oauth/device/token"):
+                seen_bodies.append({"url": req.full_url, "body": json.loads(raw_body)})
+                return _FakeHttpResp({"access_token": "tok-user", "refresh_token": "ref-user", "expires_in": 3600})
+            if req.full_url.endswith("/users/settings"):
+                seen_bodies.append({"url": req.full_url, "trakt_key": req.headers.get("Trakt-api-key")})
+                return _FakeHttpResp({"user": {"username": "distinct-user", "ids": {"slug": "distinct-user"}}})
+            raise AssertionError(req.full_url)
+
+        with mock.patch("litejelly.trackers.open_remote", side_effect=fake_open):
+            st, mal_oauth, _ = self._req("POST", "/api/trackers/connect", {"provider": "mal", "action": "oauth"}, cookie=alice_cookie)
+            self.assertEqual(st, 200)
+            self.assertIn("client_id=alice-mal-cid", mal_oauth["auth_url"])
+
+            st, a_dev, _ = self._req("POST", "/api/trackers/connect", {"provider": "trakt", "action": "start_device"}, cookie=alice_cookie)
+            self.assertEqual(st, 200)
+            st, b_dev, _ = self._req("POST", "/api/trackers/connect", {"provider": "trakt", "action": "start_device"}, cookie=bob_cookie)
+            self.assertEqual(st, 200)
+            st, b_poll, _ = self._req("POST", "/api/trackers/poll", {"provider": "trakt", "device_code": b_dev["device_code"]}, cookie=bob_cookie)
+            self.assertEqual(st, 200)
+            self.assertEqual(b_poll["status"], "authorized")
+
+        self.assertEqual(seen_bodies[0]["body"]["client_id"], "alice-trakt-cid")
+        self.assertEqual(seen_bodies[1]["body"]["client_id"], "bob-trakt-cid")
+        self.assertEqual(seen_bodies[2]["body"]["client_secret"], "bob-trakt-secret")
+
+        # Clearing Alice's custom key removes the override cleanly.
+        st, cleared, _ = self._req("POST", "/api/trackers/connect", {
+            "provider": "mal", "action": "save_app", "clear": True,
+        }, cookie=alice_cookie)
+        self.assertEqual(st, 200)
+        self.assertFalse(cleared["capabilities"]["mal"]["oauth"])
+
 
 if __name__ == "__main__":
     unittest.main()

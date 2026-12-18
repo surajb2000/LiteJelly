@@ -14,6 +14,7 @@ from .tracker_sync import (
     applicable_providers,
     classify_media_kind,
     item_key_for_video,
+    resolve_tracker_app,
 )
 from .trackers import (
     AniListClient,
@@ -24,18 +25,33 @@ from .trackers import (
 )
 
 
-def _tracker_capabilities(app) -> dict:
+def _tracker_capabilities(app, profile_id: int = 0) -> dict:
     cfg = app.config
+    store = getattr(app, "progress", None)
+    ani_cid, ani_csec, ani_custom = resolve_tracker_app(store, cfg, profile_id, "anilist")
+    mal_cid, _mal_csec, mal_custom = resolve_tracker_app(store, cfg, profile_id, "mal")
+    trakt_cid, trakt_csec, trakt_custom = resolve_tracker_app(store, cfg, profile_id, "trakt")
     return {
         "anilist": {
-            "oauth": bool(getattr(cfg, "anilist_client_id", "") and getattr(cfg, "anilist_client_secret", "")),
+            "oauth": bool(ani_cid and ani_csec),
             "manual": True,
+            "has_custom_app": ani_custom,
+            "custom_client_id": ani_cid if ani_custom else "",
+            "has_custom_secret": bool(ani_csec) if ani_custom else False,
+            "has_server_default": bool(getattr(cfg, "anilist_client_id", "") and getattr(cfg, "anilist_client_secret", "")),
         },
         "mal": {
-            "oauth": bool(getattr(cfg, "mal_client_id", "")),
+            "oauth": bool(mal_cid),
+            "has_custom_app": mal_custom,
+            "custom_client_id": mal_cid if mal_custom else "",
+            "has_server_default": bool(getattr(cfg, "mal_client_id", "")),
         },
         "trakt": {
-            "device": bool(getattr(cfg, "trakt_client_id", "") and getattr(cfg, "trakt_client_secret", "")),
+            "device": bool(trakt_cid and trakt_csec),
+            "has_custom_app": trakt_custom,
+            "custom_client_id": trakt_cid if trakt_custom else "",
+            "has_custom_secret": bool(trakt_csec) if trakt_custom else False,
+            "has_server_default": bool(getattr(cfg, "trakt_client_id", "") and getattr(cfg, "trakt_client_secret", "")),
         },
     }
 
@@ -99,7 +115,8 @@ class TrackerRoutes:
             return
         h.send_json({
             "accounts": h.app.progress.list_tracker_accounts(profile, include_secrets=False),
-            "capabilities": _tracker_capabilities(h.app),
+            "app_configs": h.app.progress.list_tracker_app_configs(profile, include_secrets=False),
+            "capabilities": _tracker_capabilities(h.app, profile),
             "scrobble_percent": int(getattr(h.app.config, "tracker_scrobble_percent", 85)),
             "queue_count": h.app.progress.count_tracker_queue(profile),
         })
@@ -143,6 +160,32 @@ class TrackerRoutes:
             h.send_json({"ok": True, "account": saved})
             return
 
+        if action == "save_app":
+            if bool(body.get("clear")):
+                removed = h.app.progress.delete_tracker_app_config(profile, provider)
+                h.send_json({
+                    "ok": True,
+                    "removed": removed,
+                    "app_config": None,
+                    "capabilities": _tracker_capabilities(h.app, profile),
+                })
+                return
+            cid = str(body.get("client_id") or "").strip()
+            csec = str(body.get("client_secret") or "").strip()
+            if cid and len(cid) > 256 or len(csec) > 512:
+                h.send_api_error(HTTPStatus.BAD_REQUEST, "Client credential is too long")
+                return
+            saved_app = h.app.progress.upsert_tracker_app_config(
+                profile, provider, client_id=cid, client_secret=csec,
+                keep_existing_secret=not bool(body.get("clear_secret")),
+            )
+            h.send_json({
+                "ok": True,
+                "app_config": saved_app,
+                "capabilities": _tracker_capabilities(h.app, profile),
+            })
+            return
+
         try:
             if action == "token":
                 if provider != "anilist":
@@ -168,17 +211,15 @@ class TrackerRoutes:
                 redirect_uri = f"{_request_origin(h)}/api/trackers/callback?provider={provider}"
                 oauth_state = secrets.token_urlsafe(24)
                 verifier = ""
+                cid, csec, _is_custom = resolve_tracker_app(h.app.progress, cfg, profile, provider)
                 if provider == "anilist":
-                    cid = getattr(cfg, "anilist_client_id", "")
-                    csec = getattr(cfg, "anilist_client_secret", "")
                     if not cid or not csec:
-                        h.send_api_error(HTTPStatus.BAD_REQUEST, "AniList OAuth client is not configured in Admin")
+                        h.send_api_error(HTTPStatus.BAD_REQUEST, "AniList Client ID & Secret are not configured for this user or in Admin")
                         return
                     auth_url = AniListClient.build_auth_url(cid, redirect_uri, oauth_state)
                 elif provider == "mal":
-                    cid = getattr(cfg, "mal_client_id", "")
                     if not cid:
-                        h.send_api_error(HTTPStatus.BAD_REQUEST, "MyAnimeList Client ID is not configured in Admin")
+                        h.send_api_error(HTTPStatus.BAD_REQUEST, "MyAnimeList Client ID is not configured for this user or in Admin")
                         return
                     verifier = MalClient.create_pkce_verifier()
                     auth_url = MalClient.build_auth_url(cid, redirect_uri, verifier, oauth_state)
@@ -194,6 +235,8 @@ class TrackerRoutes:
                     h.app._tracker_oauth[oauth_state] = {
                         "provider": provider,
                         "profile_id": profile,
+                        "client_id": cid,
+                        "client_secret": csec,
                         "verifier": verifier,
                         "redirect_uri": redirect_uri,
                         "expires_at": now + 900,
@@ -205,7 +248,11 @@ class TrackerRoutes:
                 if provider != "trakt":
                     h.send_api_error(HTTPStatus.BAD_REQUEST, "Device code flow is for Trakt")
                     return
-                started = TraktClient.start_device_code(getattr(cfg, "trakt_client_id", ""))
+                trakt_cid, trakt_csec, _is_custom = resolve_tracker_app(h.app.progress, cfg, profile, "trakt")
+                if not trakt_cid or not trakt_csec:
+                    h.send_api_error(HTTPStatus.BAD_REQUEST, "Trakt Client ID & Secret are not configured for this user or in Admin")
+                    return
+                started = TraktClient.start_device_code(trakt_cid)
                 code = started["device_code"]
                 now = time.time()
                 with h.app._tracker_lock:
@@ -214,6 +261,8 @@ class TrackerRoutes:
                     }
                     h.app._tracker_devices[code] = {
                         "profile_id": profile,
+                        "client_id": trakt_cid,
+                        "client_secret": trakt_csec,
                         "expires_at": now + started["expires_in"],
                     }
                 h.send_json({
@@ -258,10 +307,14 @@ class TrackerRoutes:
                 h.send_json({"ok": True, "status": "expired"})
                 return
         cfg = h.app.config
+        trakt_cid = pending.get("client_id") or ""
+        trakt_csec = pending.get("client_secret") or ""
+        if not trakt_cid or not trakt_csec:
+            trakt_cid, trakt_csec, _ = resolve_tracker_app(h.app.progress, cfg, profile, "trakt")
         try:
             res = TraktClient.poll_device_token(
-                getattr(cfg, "trakt_client_id", ""),
-                getattr(cfg, "trakt_client_secret", ""),
+                trakt_cid,
+                trakt_csec,
                 device_code,
             )
             if res["status"] != "authorized":
@@ -270,7 +323,7 @@ class TrackerRoutes:
                         h.app._tracker_devices.pop(device_code, None)
                 h.send_json({"ok": True, "status": res["status"]})
                 return
-            user_info = TraktClient.verify_token(getattr(cfg, "trakt_client_id", ""), res["access_token"])
+            user_info = TraktClient.verify_token(trakt_cid, res["access_token"])
             saved = h.app.progress.upsert_tracker_account(
                 profile,
                 "trakt",
@@ -311,18 +364,22 @@ class TrackerRoutes:
 
         provider = pending["provider"]
         cfg = h.app.config
+        cid = pending.get("client_id") or ""
+        csec = pending.get("client_secret") or ""
+        if not cid:
+            cid, csec, _ = resolve_tracker_app(h.app.progress, cfg, pending["profile_id"], provider)
         try:
             if provider == "anilist":
                 tok = AniListClient.exchange_code(
-                    getattr(cfg, "anilist_client_id", ""),
-                    getattr(cfg, "anilist_client_secret", ""),
+                    cid,
+                    csec,
                     code_val,
                     pending["redirect_uri"],
                 )
                 user = AniListClient.verify_token(tok["access_token"])
             elif provider == "mal":
                 tok = MalClient.exchange_code(
-                    getattr(cfg, "mal_client_id", ""),
+                    cid,
                     code_val,
                     pending["verifier"],
                     pending["redirect_uri"],
@@ -385,6 +442,7 @@ class TrackerRoutes:
             return
         cfg = h.app.config
         account = h.app.progress.get_tracker_account(profile, provider, include_secrets=True) or {}
+        cid, _csec, _ = resolve_tracker_app(h.app.progress, cfg, profile, provider)
         try:
             if provider == "anilist":
                 results = AniListClient.search(search_q)
@@ -392,11 +450,11 @@ class TrackerRoutes:
                 results = MalClient.search(
                     search_q,
                     access_token=account.get("access_token") or "",
-                    client_id=getattr(cfg, "mal_client_id", ""),
+                    client_id=cid,
                 )
             else:
                 results = TraktClient.search(
-                    getattr(cfg, "trakt_client_id", ""),
+                    cid,
                     search_q,
                     kind=kind,
                     imdb_id=imdb_id,

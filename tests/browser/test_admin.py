@@ -142,7 +142,23 @@ class AdminKeyTests(unittest.TestCase):
                     "preferences": {"theme": {"surface": "obsidian", "seed": "sky"}},
                     "accounts": []}
         elif parsed.path in ("/api/trackers", "/api/trackers/accounts"):
-            data = {"accounts": [], "scrobble_percent": 80}
+            caps = getattr(self, "tracker_caps", {
+                "anilist": {"oauth": False, "manual": True, "has_custom_app": False, "has_server_default": False},
+                "mal": {"oauth": False, "has_custom_app": False, "has_server_default": False},
+                "trakt": {"device": False, "has_custom_app": False, "has_server_default": False},
+            })
+            data = {"accounts": [], "capabilities": caps, "scrobble_percent": 80}
+        elif parsed.path == "/api/trackers/connect":
+            body = json.loads(route.request.post_data or "{}")
+            if body.get("action") == "save_app" and body.get("provider") == "mal":
+                self.tracker_caps = {
+                    "anilist": {"oauth": False, "manual": True, "has_custom_app": False, "has_server_default": False},
+                    "mal": {"oauth": True, "has_custom_app": True, "custom_client_id": body.get("client_id", ""), "has_server_default": False},
+                    "trakt": {"device": False, "has_custom_app": False, "has_server_default": False},
+                }
+                data = {"ok": True, "capabilities": self.tracker_caps}
+            else:
+                data = {"ok": True}
         elif parsed.path == "/api/admin/setup":
             body = json.loads(route.request.post_data or "{}")
             self.setup_posts = getattr(self, "setup_posts", [])
@@ -375,6 +391,14 @@ class AdminKeyTests(unittest.TestCase):
         }""")
         self.assertLess(user_boxes["sx"], user_boxes["cx"])
         expect(self.page.locator(".subnav-link")).to_have_count(4)
+
+        # Viewer can configure per-user MAL Client ID directly on /user without Admin keys.
+        mal_row = self.page.locator("#tracker-accounts-list .tracker-row").nth(1)
+        mal_row.get_by_role("button", name="API key").click()
+        expect(self.page.locator("#tracker-app-form")).to_be_visible()
+        self.page.locator("#tracker-app-id").fill("user-custom-mal-cid")
+        self.page.locator("#tracker-app-save").click()
+        expect(self.page.locator("#tracker-app-form")).to_be_hidden()
 
     def test_mobile_and_landscape_zero_horizontal_overflow(self):
         for route, ready_sel in (("/admin", "#main"), ("/user", "#main")):

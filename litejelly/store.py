@@ -177,6 +177,16 @@ class ProgressStore:
             )
         """)
         self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS tracker_app_configs (
+                profile_id    INTEGER NOT NULL,
+                provider      TEXT NOT NULL,
+                client_id     TEXT NOT NULL DEFAULT '',
+                client_secret TEXT NOT NULL DEFAULT '',
+                updated_at    REAL NOT NULL,
+                PRIMARY KEY (profile_id, provider)
+            )
+        """)
+        self._conn.execute("""
             CREATE TABLE IF NOT EXISTS tracker_mappings (
                 item_key    TEXT NOT NULL,
                 provider    TEXT NOT NULL,
@@ -330,7 +340,7 @@ class ProgressStore:
                 raise ProfileError("The last profile cannot be deleted")
             removed = self._conn.execute("DELETE FROM progress WHERE profile_id = ?",
                                          (profile_id,)).rowcount
-            for table in ("tracker_accounts", "tracker_queue", "tracker_state", "user_preferences"):
+            for table in ("tracker_accounts", "tracker_app_configs", "tracker_queue", "tracker_state", "user_preferences"):
                 self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
             self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
             self._progress_version += 1
@@ -658,7 +668,7 @@ class ProgressStore:
             self._conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
             if self._conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] > 1:
                 self._conn.execute("DELETE FROM progress WHERE profile_id = ?", (profile_id,))
-                for table in ("tracker_accounts", "tracker_queue", "tracker_state", "user_preferences"):
+                for table in ("tracker_accounts", "tracker_app_configs", "tracker_queue", "tracker_state", "user_preferences"):
                     self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
                 self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
                 self._progress_version += 1
@@ -915,6 +925,92 @@ class ProgressStore:
             )
         return removed > 0
 
+    @staticmethod
+    def _tracker_app_dict(row: sqlite3.Row, include_secrets: bool = False) -> dict:
+        out = {
+            "profile_id": row["profile_id"],
+            "provider": row["provider"],
+            "client_id": row["client_id"],
+            "has_secret": bool(row["client_secret"]),
+            "updated_at": row["updated_at"],
+        }
+        if include_secrets:
+            out["client_secret"] = row["client_secret"]
+        return out
+
+    def list_tracker_app_configs(self, profile_id: int, include_secrets: bool = False) -> dict[str, dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM tracker_app_configs WHERE profile_id = ? ORDER BY provider",
+                (profile_id,),
+            ).fetchall()
+        return {
+            row["provider"]: self._tracker_app_dict(row, include_secrets=include_secrets)
+            for row in rows
+        }
+
+    def get_tracker_app_config(self, profile_id: int, provider: str,
+                               include_secrets: bool = False) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM tracker_app_configs WHERE profile_id = ? AND provider = ?",
+                (profile_id, str(provider or "").strip().lower()),
+            ).fetchone()
+        return self._tracker_app_dict(row, include_secrets=include_secrets) if row else None
+
+    def upsert_tracker_app_config(
+        self,
+        profile_id: int,
+        provider: str,
+        *,
+        client_id: str = "",
+        client_secret: str = "",
+        keep_existing_secret: bool = True,
+    ) -> dict | None:
+        clean_provider = str(provider or "").strip().lower()
+        clean_id = str(client_id or "").strip()
+        clean_secret = str(client_secret or "").strip()
+        with self._lock, self._conn:
+            profile_id = self._profile_or_default(profile_id)
+            if not clean_id:
+                self._conn.execute(
+                    "DELETE FROM tracker_app_configs WHERE profile_id = ? AND provider = ?",
+                    (profile_id, clean_provider),
+                )
+                return None
+            if not clean_secret and keep_existing_secret:
+                prev = self._conn.execute(
+                    "SELECT client_secret FROM tracker_app_configs WHERE profile_id = ? AND provider = ?",
+                    (profile_id, clean_provider),
+                ).fetchone()
+                if prev is not None:
+                    clean_secret = str(prev["client_secret"] or "")
+            now = time.time()
+            self._conn.execute(
+                """
+                INSERT INTO tracker_app_configs (profile_id, provider, client_id, client_secret, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(profile_id, provider) DO UPDATE SET
+                    client_id=excluded.client_id,
+                    client_secret=excluded.client_secret,
+                    updated_at=excluded.updated_at
+                """,
+                (profile_id, clean_provider, clean_id, clean_secret, now),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM tracker_app_configs WHERE profile_id = ? AND provider = ?",
+                (profile_id, clean_provider),
+            ).fetchone()
+        return self._tracker_app_dict(row, include_secrets=False) if row else None
+
+    def delete_tracker_app_config(self, profile_id: int, provider: str) -> bool:
+        with self._lock, self._conn:
+            removed = self._conn.execute(
+                "DELETE FROM tracker_app_configs WHERE profile_id = ? AND provider = ?",
+                (profile_id, str(provider or "").strip().lower()),
+            ).rowcount
+        return removed > 0
+
     def get_tracker_mapping(self, item_key: str, provider: str) -> dict | None:
         with self._lock:
             row = self._conn.execute(
@@ -962,6 +1058,92 @@ class ProgressStore:
             removed = self._conn.execute(
                 "DELETE FROM tracker_mappings WHERE item_key = ? AND provider = ?",
                 (str(item_key or ""), str(provider or "").strip().lower()),
+            ).rowcount
+        return removed > 0
+
+    @staticmethod
+    def _tracker_app_dict(row: sqlite3.Row, include_secrets: bool = False) -> dict:
+        out = {
+            "profile_id": row["profile_id"],
+            "provider": row["provider"],
+            "client_id": row["client_id"],
+            "has_secret": bool(row["client_secret"]),
+            "updated_at": row["updated_at"],
+        }
+        if include_secrets:
+            out["client_secret"] = row["client_secret"]
+        return out
+
+    def list_tracker_app_configs(self, profile_id: int, include_secrets: bool = False) -> dict[str, dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM tracker_app_configs WHERE profile_id = ? ORDER BY provider",
+                (profile_id,),
+            ).fetchall()
+        return {
+            row["provider"]: self._tracker_app_dict(row, include_secrets=include_secrets)
+            for row in rows
+        }
+
+    def get_tracker_app_config(self, profile_id: int, provider: str,
+                               include_secrets: bool = False) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM tracker_app_configs WHERE profile_id = ? AND provider = ?",
+                (profile_id, str(provider or "").strip().lower()),
+            ).fetchone()
+        return self._tracker_app_dict(row, include_secrets=include_secrets) if row else None
+
+    def upsert_tracker_app_config(
+        self,
+        profile_id: int,
+        provider: str,
+        *,
+        client_id: str = "",
+        client_secret: str = "",
+        keep_existing_secret: bool = True,
+    ) -> dict | None:
+        clean_provider = str(provider or "").strip().lower()
+        clean_id = str(client_id or "").strip()
+        clean_secret = str(client_secret or "").strip()
+        with self._lock, self._conn:
+            profile_id = self._profile_or_default(profile_id)
+            if not clean_id:
+                self._conn.execute(
+                    "DELETE FROM tracker_app_configs WHERE profile_id = ? AND provider = ?",
+                    (profile_id, clean_provider),
+                )
+                return None
+            if not clean_secret and keep_existing_secret:
+                prev = self._conn.execute(
+                    "SELECT client_secret FROM tracker_app_configs WHERE profile_id = ? AND provider = ?",
+                    (profile_id, clean_provider),
+                ).fetchone()
+                if prev is not None:
+                    clean_secret = str(prev["client_secret"] or "")
+            now = time.time()
+            self._conn.execute(
+                """
+                INSERT INTO tracker_app_configs (profile_id, provider, client_id, client_secret, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(profile_id, provider) DO UPDATE SET
+                    client_id=excluded.client_id,
+                    client_secret=excluded.client_secret,
+                    updated_at=excluded.updated_at
+                """,
+                (profile_id, clean_provider, clean_id, clean_secret, now),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM tracker_app_configs WHERE profile_id = ? AND provider = ?",
+                (profile_id, clean_provider),
+            ).fetchone()
+        return self._tracker_app_dict(row, include_secrets=False) if row else None
+
+    def delete_tracker_app_config(self, profile_id: int, provider: str) -> bool:
+        with self._lock, self._conn:
+            removed = self._conn.execute(
+                "DELETE FROM tracker_app_configs WHERE profile_id = ? AND provider = ?",
+                (profile_id, str(provider or "").strip().lower()),
             ).rowcount
         return removed > 0
 

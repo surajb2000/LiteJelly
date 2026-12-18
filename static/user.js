@@ -20,6 +20,8 @@
     theme: Object.assign({}, DEFAULT_THEME),
     traktTimer: null,
     traktDeviceCode: '',
+    appEditProvider: '',
+    trackerCaps: {},
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -54,6 +56,14 @@
     anilistTokenForm: $('#anilist-token-form'),
     anilistTokenInput: $('#anilist-token-input'),
     anilistTokenCancel: $('#anilist-token-cancel'),
+    trackerAppForm: $('#tracker-app-form'),
+    trackerAppHeading: $('#tracker-app-heading'),
+    trackerAppHint: $('#tracker-app-hint'),
+    trackerAppId: $('#tracker-app-id'),
+    trackerAppSecretWrap: $('#tracker-app-secret-wrap'),
+    trackerAppSecret: $('#tracker-app-secret'),
+    trackerAppClear: $('#tracker-app-clear'),
+    trackerAppCancel: $('#tracker-app-cancel'),
     traktDeviceBox: $('#trakt-device-box'),
     traktDeviceQr: $('#trakt-device-qr'),
     traktDeviceCode: $('#trakt-device-code'),
@@ -270,11 +280,42 @@
     }
   }
 
+  function openTrackerAppForm(provider) {
+    if (!el.trackerAppForm) return;
+    const cap = (state.trackerCaps && state.trackerCaps[provider]) || {};
+    const labels = {
+      anilist: 'AniList OAuth API credentials',
+      mal: 'MyAnimeList API credentials',
+      trakt: 'Trakt.tv API credentials',
+    };
+    state.appEditProvider = provider;
+    if (el.trackerAppHeading) el.trackerAppHeading.textContent = labels[provider] || 'API credentials';
+    const cbUrl = window.location.origin + '/api/trackers/callback?provider=' + provider;
+    if (el.trackerAppHint) {
+      if (provider === 'trakt') {
+        el.trackerAppHint.textContent = 'Create your own app on trakt.tv/oauth/applications and paste its Client ID & Client Secret here.';
+      } else {
+        el.trackerAppHint.textContent = 'Set redirect URI to ' + cbUrl + ' in your ' + (provider === 'mal' ? 'MyAnimeList' : 'AniList') + ' API app.';
+      }
+    }
+    if (el.trackerAppSecretWrap) el.trackerAppSecretWrap.hidden = (provider === 'mal');
+    if (el.trackerAppId) el.trackerAppId.value = cap.custom_client_id || '';
+    if (el.trackerAppSecret) {
+      el.trackerAppSecret.value = '';
+      el.trackerAppSecret.required = (provider === 'trakt' && !cap.has_custom_secret);
+    }
+    if (el.trackerAppClear) el.trackerAppClear.hidden = !cap.has_custom_app;
+    if (el.anilistTokenForm) el.anilistTokenForm.hidden = true;
+    el.trackerAppForm.hidden = false;
+    if (el.trackerAppId) el.trackerAppId.focus();
+  }
+
   function renderTrackerAccounts(data) {
     if (!el.trackerAccountsList) return;
     const byProv = {};
     ((data && data.accounts) || []).forEach(a => { byProv[a.provider] = a; });
     const caps = (data && data.capabilities) || {};
+    state.trackerCaps = caps;
     if (el.trackerQueueNote) {
       const q = (data && data.queue_count) || 0;
       const pct = (data && data.scrobble_percent) || 85;
@@ -291,6 +332,11 @@
     defs.forEach(def => {
       const acc = byProv[def.id];
       const cap = caps[def.id] || {};
+      const keySource = cap.has_custom_app
+        ? 'Your API key'
+        : (cap.has_server_default
+          ? 'Server default API'
+          : (def.id === 'anilist' ? 'Personal token ready' : 'Needs API key'));
       const row = document.createElement('div');
       row.className = 'tracker-row';
 
@@ -302,11 +348,13 @@
       const meta = document.createElement('div');
       meta.className = 'tracker-row-meta';
       if (acc && acc.has_token) {
-        meta.textContent = 'Connected as ' + (acc.external_username || 'user') + (acc.enabled ? '' : ' (Paused)');
+        meta.textContent = 'Connected as ' + (acc.external_username || 'user')
+          + (acc.enabled ? '' : ' (Paused)')
+          + (def.id !== 'anilist' || cap.has_custom_app ? ' \u2022 ' + keySource : '');
       } else if (acc && acc.meta && acc.meta.last_error) {
         meta.textContent = 'Needs reconnect: ' + acc.meta.last_error;
       } else {
-        meta.textContent = def.sub + ' \u2022 Not connected';
+        meta.textContent = def.sub + ' \u2022 ' + keySource;
       }
       info.append(name, meta);
 
@@ -332,6 +380,7 @@
         });
       } else if (def.id === 'anilist') {
         addBtn('Connect / Token', true, () => {
+          if (el.trackerAppForm) el.trackerAppForm.hidden = true;
           if (el.anilistTokenForm) {
             el.anilistTokenForm.hidden = false;
             if (el.anilistTokenInput) el.anilistTokenInput.focus();
@@ -340,11 +389,10 @@
         if (cap.oauth) addBtn('OAuth', false, () => startTrackerOAuth('anilist'));
       } else if (def.id === 'mal') {
         if (cap.oauth) addBtn('Connect', true, () => startTrackerOAuth('mal'));
-        else meta.textContent = 'Set MAL Client ID in Admin panel';
       } else if (def.id === 'trakt') {
         if (cap.device) addBtn('Connect TV / Web', true, startTraktDeviceFlow);
-        else meta.textContent = 'Set Trakt Client ID & Secret in Admin panel';
       }
+      addBtn(cap.has_custom_app ? 'Edit API key' : 'API key', !cap.oauth && !cap.device && def.id !== 'anilist', () => openTrackerAppForm(def.id));
 
       row.append(info, actions);
       frag.appendChild(row);
@@ -571,6 +619,59 @@
   if (el.anilistTokenCancel) {
     el.anilistTokenCancel.addEventListener('click', () => {
       if (el.anilistTokenForm) el.anilistTokenForm.hidden = true;
+    });
+  }
+
+  if (el.trackerAppForm) {
+    el.trackerAppForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const prov = state.appEditProvider;
+      if (!prov) return;
+      const cid = el.trackerAppId ? el.trackerAppId.value.trim() : '';
+      const csec = (prov !== 'mal' && el.trackerAppSecret) ? el.trackerAppSecret.value.trim() : '';
+      if (!cid) {
+        setStatus(el.trackerQueueNote, 'Client ID is required', true);
+        return;
+      }
+      const { ok, data } = await apiPost('/api/trackers/connect', withProfileBody({
+        provider: prov,
+        action: 'save_app',
+        client_id: cid,
+        client_secret: csec,
+      }));
+      if (ok) {
+        if (el.trackerAppSecret) el.trackerAppSecret.value = '';
+        el.trackerAppForm.hidden = true;
+        await loadTrackers();
+      } else {
+        setStatus(el.trackerQueueNote, (data && data.error) || 'Failed to save API credentials', true);
+      }
+    });
+  }
+
+  if (el.trackerAppClear) {
+    el.trackerAppClear.addEventListener('click', async () => {
+      const prov = state.appEditProvider;
+      if (!prov) return;
+      const { ok, data } = await apiPost('/api/trackers/connect', withProfileBody({
+        provider: prov,
+        action: 'save_app',
+        clear: true,
+      }));
+      if (ok) {
+        if (el.trackerAppId) el.trackerAppId.value = '';
+        if (el.trackerAppSecret) el.trackerAppSecret.value = '';
+        el.trackerAppForm.hidden = true;
+        await loadTrackers();
+      } else {
+        setStatus(el.trackerQueueNote, (data && data.error) || 'Failed to remove API key', true);
+      }
+    });
+  }
+
+  if (el.trackerAppCancel) {
+    el.trackerAppCancel.addEventListener('click', () => {
+      if (el.trackerAppForm) el.trackerAppForm.hidden = true;
     });
   }
 

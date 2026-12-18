@@ -32,6 +32,22 @@ def applicable_providers(media_kind: str) -> tuple[str, ...]:
     return ("trakt",)
 
 
+def resolve_tracker_app(store, cfg, profile_id: int, provider: str) -> tuple[str, str, bool]:
+    """Return (client_id, client_secret, is_custom) for a profile, falling back to Admin cfg."""
+    clean_provider = str(provider or "").strip().lower()
+    if store is not None and profile_id:
+        custom = store.get_tracker_app_config(int(profile_id), clean_provider, include_secrets=True)
+        if custom and custom.get("client_id"):
+            return str(custom["client_id"]), str(custom.get("client_secret") or ""), True
+    if clean_provider == "anilist":
+        return str(getattr(cfg, "anilist_client_id", "") or ""), str(getattr(cfg, "anilist_client_secret", "") or ""), False
+    if clean_provider == "mal":
+        return str(getattr(cfg, "mal_client_id", "") or ""), "", False
+    if clean_provider == "trakt":
+        return str(getattr(cfg, "trakt_client_id", "") or ""), str(getattr(cfg, "trakt_client_secret", "") or ""), False
+    return "", "", False
+
+
 class TrackerSyncWorker:
     """Non-blocking durable scrobble queue drained on a background thread."""
 
@@ -172,14 +188,11 @@ class TrackerSyncWorker:
             raise TrackerError(f"{provider} access token missing", auth_failed=True)
 
         cfg = self._config()
+        cid, csec, _is_custom = resolve_tracker_app(self.store, cfg, profile_id, provider)
         if provider == "mal":
-            refreshed = MalClient.refresh_token(getattr(cfg, "mal_client_id", ""), refresh)
+            refreshed = MalClient.refresh_token(cid, refresh)
         elif provider == "trakt":
-            refreshed = TraktClient.refresh_token(
-                getattr(cfg, "trakt_client_id", ""),
-                getattr(cfg, "trakt_client_secret", ""),
-                refresh,
-            )
+            refreshed = TraktClient.refresh_token(cid, csec, refresh)
         else:
             return token
 
@@ -196,13 +209,14 @@ class TrackerSyncWorker:
         )
         return refreshed["access_token"]
 
-    def _resolve_external_id(self, provider: str, token: str, payload: dict) -> str:
+    def _resolve_external_id(self, profile_id: int, provider: str, token: str, payload: dict) -> str:
         item_key = str(payload.get("item_key") or "")
         cached = self.store.get_tracker_mapping(item_key, provider)
         if cached and cached.get("external_id"):
             return str(cached["external_id"])
 
         cfg = self._config()
+        cid, _csec, _is_custom = resolve_tracker_app(self.store, cfg, profile_id, provider)
         title = str(payload.get("title") or "").strip()
         year = payload.get("year")
         media_kind = str(payload.get("media_kind") or "movie")
@@ -218,7 +232,7 @@ class TrackerSyncWorker:
                 ext_id = str(mal_id)
             elif title:
                 hits = MalClient.search(
-                    title, access_token=token, client_id=getattr(cfg, "mal_client_id", ""), limit=5
+                    title, access_token=token, client_id=cid, limit=5
                 )
                 hit = _best_match(hits, year)
                 if hit:
@@ -240,10 +254,9 @@ class TrackerSyncWorker:
                     matched_title = hit.get("title") or title
                     matched_year = hit.get("year") or year
         elif provider == "trakt":
-            trakt_cid = getattr(cfg, "trakt_client_id", "")
-            if not trakt_cid:
+            if not cid:
                 raise TrackerError("Trakt client_id is not configured")
-            hits = TraktClient.search(trakt_cid, title, kind=media_kind, imdb_id=imdb_id, limit=5)
+            hits = TraktClient.search(cid, title, kind=media_kind, imdb_id=imdb_id, limit=5)
             hit = _best_match(hits, year)
             if hit:
                 ext_id = str(hit["external_id"])
@@ -272,9 +285,10 @@ class TrackerSyncWorker:
             return
 
         cfg = self._config()
+        cid, _csec, _is_custom = resolve_tracker_app(self.store, cfg, profile_id, provider)
         try:
             token = self._ensure_fresh_token(profile_id, account)
-            ext_id = self._resolve_external_id(provider, token, payload)
+            ext_id = self._resolve_external_id(profile_id, provider, token, payload)
             episode = payload.get("episode")
             season = payload.get("season")
             media_kind = str(payload.get("media_kind") or "movie")
@@ -292,7 +306,7 @@ class TrackerSyncWorker:
                 )
             elif provider == "trakt":
                 result = TraktClient.sync_watched(
-                    getattr(cfg, "trakt_client_id", ""),
+                    cid,
                     token,
                     media_kind=media_kind,
                     external_id=ext_id,
