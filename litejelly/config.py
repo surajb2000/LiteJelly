@@ -71,6 +71,8 @@ class Config:
     online_metadata: bool = False
     allow_viewer_identify: bool = True
     require_viewer_login: bool = True
+    extensions_enabled: bool = True
+    extensions_allow_nsfw: bool = False
     tmdb_api_key: str = ""
     omdb_api_key: str = ""
     anilist_client_id: str = ""
@@ -146,6 +148,8 @@ class Config:
             "online_metadata": self.online_metadata,
             "allow_viewer_identify": self.allow_viewer_identify,
             "require_viewer_login": self.require_viewer_login,
+            "extensions_enabled": self.extensions_enabled,
+            "extensions_allow_nsfw": self.extensions_allow_nsfw,
             "tmdb_api_key": self.tmdb_api_key,
             "omdb_api_key": self.omdb_api_key,
             "anilist_client_id": self.anilist_client_id,
@@ -279,6 +283,8 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
         online_metadata=bool(raw.get("online_metadata", False)),
         allow_viewer_identify=bool(raw.get("allow_viewer_identify", True)),
         require_viewer_login=bool(raw.get("require_viewer_login", True)),
+        extensions_enabled=bool(raw.get("extensions_enabled", True)),
+        extensions_allow_nsfw=bool(raw.get("extensions_allow_nsfw", False)),
         tmdb_api_key=str(raw.get("tmdb_api_key") or "").strip(),
         omdb_api_key=str(raw.get("omdb_api_key") or "").strip(),
         anilist_client_id=str(raw.get("anilist_client_id") or "").strip(),

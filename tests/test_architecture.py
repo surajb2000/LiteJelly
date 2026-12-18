@@ -54,6 +54,9 @@ MODULE_TIERS: dict[str, int] = {
     "provider_parsers": 0,
     "qr": 0,
     "store": 0,
+    "ext_crypto": 0,
+    "ext_dom": 0,
+    "ext_sdk": 0,
     # Tier 1: media engines, providers, configuration, library index
     "chapters": 1,
     "ffmpeg": 1,
@@ -68,6 +71,7 @@ MODULE_TIERS: dict[str, int] = {
     "enrich": 1,
     "trackers": 1,
     "tracker_sync": 1,
+    "extensions": 1,
     "library": 1,
     # Tier 2: domain orchestration & stream transport (never imports HTTP layer)
     "hls": 2,

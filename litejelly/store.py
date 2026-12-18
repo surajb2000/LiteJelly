@@ -223,6 +223,98 @@ class ProgressStore:
                 PRIMARY KEY (profile_id, provider, video_id)
             )
         """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS ext_repos (
+                id             TEXT PRIMARY KEY,
+                name           TEXT NOT NULL,
+                url            TEXT NOT NULL UNIQUE,
+                enabled        INTEGER NOT NULL DEFAULT 1,
+                last_synced_at REAL NOT NULL DEFAULT 0,
+                last_error     TEXT NOT NULL DEFAULT '',
+                manifest_json  TEXT NOT NULL DEFAULT '{}'
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS ext_installed (
+                id                     TEXT PRIMARY KEY,
+                repo_id                TEXT NOT NULL DEFAULT '',
+                name                   TEXT NOT NULL,
+                pkg                    TEXT NOT NULL DEFAULT '',
+                version                TEXT NOT NULL DEFAULT '1.0.0',
+                sdk_version            INTEGER NOT NULL DEFAULT 1,
+                lang                   TEXT NOT NULL DEFAULT 'en',
+                nsfw                   INTEGER NOT NULL DEFAULT 0,
+                enabled                INTEGER NOT NULL DEFAULT 1,
+                pinned                 INTEGER NOT NULL DEFAULT 0,
+                source_dir             TEXT NOT NULL,
+                entry                  TEXT NOT NULL DEFAULT 'source.py',
+                class_name             TEXT NOT NULL DEFAULT '',
+                icon                   TEXT NOT NULL DEFAULT '',
+                description            TEXT NOT NULL DEFAULT '',
+                allowed_hosts_json     TEXT NOT NULL DEFAULT '[]',
+                required_packages_json TEXT NOT NULL DEFAULT '[]',
+                settings_json          TEXT NOT NULL DEFAULT '{}',
+                installed_at           REAL NOT NULL,
+                updated_at             REAL NOT NULL
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS ext_user_access (
+                ext_id     TEXT NOT NULL,
+                profile_id INTEGER NOT NULL,
+                allowed    INTEGER NOT NULL DEFAULT 0,
+                updated_at REAL NOT NULL,
+                PRIMARY KEY (ext_id, profile_id)
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS ext_library (
+                profile_id INTEGER NOT NULL,
+                ext_id     TEXT NOT NULL,
+                item_id    TEXT NOT NULL,
+                title      TEXT NOT NULL DEFAULT '',
+                poster_url TEXT NOT NULL DEFAULT '',
+                media_type TEXT NOT NULL DEFAULT 'anime',
+                status     TEXT NOT NULL DEFAULT 'watching',
+                category   TEXT NOT NULL DEFAULT '',
+                meta_json  TEXT NOT NULL DEFAULT '{}',
+                added_at   REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                PRIMARY KEY (profile_id, ext_id, item_id)
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS ext_episode_index (
+                video_id     TEXT PRIMARY KEY,
+                ext_id       TEXT NOT NULL,
+                item_id      TEXT NOT NULL,
+                episode_id   TEXT NOT NULL,
+                title        TEXT NOT NULL DEFAULT '',
+                series_title TEXT NOT NULL DEFAULT '',
+                poster_url   TEXT NOT NULL DEFAULT '',
+                season       INTEGER NOT NULL DEFAULT 1,
+                episode      REAL NOT NULL DEFAULT 0,
+                duration     REAL NOT NULL DEFAULT 0,
+                updated_at   REAL NOT NULL
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS ext_progress (
+                profile_id   INTEGER NOT NULL,
+                ext_item_key TEXT NOT NULL,
+                episode_id   TEXT NOT NULL,
+                video_id     TEXT NOT NULL,
+                title        TEXT NOT NULL DEFAULT '',
+                series_title TEXT NOT NULL DEFAULT '',
+                season       INTEGER NOT NULL DEFAULT 1,
+                episode      REAL NOT NULL DEFAULT 0,
+                position     REAL NOT NULL DEFAULT 0,
+                duration     REAL NOT NULL DEFAULT 0,
+                finished     INTEGER NOT NULL DEFAULT 0,
+                updated_at   REAL NOT NULL,
+                PRIMARY KEY (profile_id, video_id)
+            )
+        """)
         self._conn.commit()
 
     def _prepare_profiles(self) -> None:
@@ -340,7 +432,11 @@ class ProgressStore:
                 raise ProfileError("The last profile cannot be deleted")
             removed = self._conn.execute("DELETE FROM progress WHERE profile_id = ?",
                                          (profile_id,)).rowcount
-            for table in ("tracker_accounts", "tracker_app_configs", "tracker_queue", "tracker_state", "user_preferences"):
+            for table in (
+                "tracker_accounts", "tracker_app_configs", "tracker_queue",
+                "tracker_state", "user_preferences",
+                "ext_user_access", "ext_library", "ext_progress",
+            ):
                 self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
             self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
             self._progress_version += 1
@@ -668,7 +764,11 @@ class ProgressStore:
             self._conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
             if self._conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] > 1:
                 self._conn.execute("DELETE FROM progress WHERE profile_id = ?", (profile_id,))
-                for table in ("tracker_accounts", "tracker_app_configs", "tracker_queue", "tracker_state", "user_preferences"):
+                for table in (
+                "tracker_accounts", "tracker_app_configs", "tracker_queue",
+                "tracker_state", "user_preferences",
+                "ext_user_access", "ext_library", "ext_progress",
+            ):
                     self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
                 self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
                 self._progress_version += 1
@@ -1293,3 +1393,582 @@ class ProgressStore:
             "finished": bool(row["finished"]),
             "updated_at": row["updated_at"],
         }
+
+    # --- Extensions (repos, installed sources, per-user access, library, progress) ---
+    @staticmethod
+    def _ext_repo_dict(row: sqlite3.Row) -> dict:
+        try:
+            manifest = json.loads(row["manifest_json"] or "{}")
+        except json.JSONDecodeError:
+            manifest = {}
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "url": row["url"],
+            "enabled": bool(row["enabled"]),
+            "last_synced_at": row["last_synced_at"],
+            "last_error": row["last_error"],
+            "manifest": manifest if isinstance(manifest, dict) else {},
+        }
+
+    def list_ext_repos(self) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM ext_repos ORDER BY name, id").fetchall()
+        return [self._ext_repo_dict(row) for row in rows]
+
+    def get_ext_repo(self, repo_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM ext_repos WHERE id = ?",
+                (str(repo_id or "").strip(),),
+            ).fetchone()
+        return self._ext_repo_dict(row) if row else None
+
+    def upsert_ext_repo(
+        self,
+        repo_id: str,
+        name: str,
+        url: str,
+        *,
+        enabled: bool = True,
+        last_synced_at: float = 0.0,
+        last_error: str = "",
+        manifest: dict | None = None,
+    ) -> dict:
+        encoded = json.dumps(manifest if isinstance(manifest, dict) else {}, ensure_ascii=False)
+        clean_id = str(repo_id or "").strip()
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO ext_repos (id, name, url, enabled, last_synced_at, last_error, manifest_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name=excluded.name,
+                    url=excluded.url,
+                    enabled=excluded.enabled,
+                    last_synced_at=excluded.last_synced_at,
+                    last_error=excluded.last_error,
+                    manifest_json=excluded.manifest_json
+                """,
+                (
+                    clean_id,
+                    str(name or clean_id).strip(),
+                    str(url or "").strip(),
+                    1 if enabled else 0,
+                    float(last_synced_at or 0.0),
+                    str(last_error or "")[:400],
+                    encoded,
+                ),
+            )
+            row = self._conn.execute("SELECT * FROM ext_repos WHERE id = ?", (clean_id,)).fetchone()
+        return self._ext_repo_dict(row)
+
+    def delete_ext_repo(self, repo_id: str) -> bool:
+        with self._lock, self._conn:
+            count = self._conn.execute(
+                "DELETE FROM ext_repos WHERE id = ?",
+                (str(repo_id or "").strip(),),
+            ).rowcount
+        return count > 0
+
+    @staticmethod
+    def _ext_installed_dict(row: sqlite3.Row) -> dict:
+        def _load_json(raw: str, default):
+            try:
+                val = json.loads(raw or "")
+                return val if isinstance(val, type(default)) else default
+            except json.JSONDecodeError:
+                return default
+
+        return {
+            "id": row["id"],
+            "repo_id": row["repo_id"],
+            "name": row["name"],
+            "pkg": row["pkg"],
+            "version": row["version"],
+            "sdk_version": row["sdk_version"],
+            "lang": row["lang"],
+            "nsfw": bool(row["nsfw"]),
+            "enabled": bool(row["enabled"]),
+            "pinned": bool(row["pinned"]),
+            "source_dir": row["source_dir"],
+            "entry": row["entry"],
+            "class_name": row["class_name"],
+            "icon": row["icon"],
+            "description": row["description"],
+            "allowed_hosts": _load_json(row["allowed_hosts_json"], []),
+            "required_packages": _load_json(row["required_packages_json"], []),
+            "settings": _load_json(row["settings_json"], {}),
+            "installed_at": row["installed_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def list_installed_extensions(self) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM ext_installed ORDER BY pinned DESC, name, id"
+            ).fetchall()
+        return [self._ext_installed_dict(row) for row in rows]
+
+    def get_installed_extension(self, ext_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM ext_installed WHERE id = ?",
+                (str(ext_id or "").strip(),),
+            ).fetchone()
+        return self._ext_installed_dict(row) if row else None
+
+    def upsert_installed_extension(
+        self,
+        *,
+        ext_id: str,
+        repo_id: str = "",
+        name: str,
+        pkg: str = "",
+        version: str = "1.0.0",
+        sdk_version: int = 1,
+        lang: str = "en",
+        nsfw: bool = False,
+        enabled: bool = True,
+        pinned: bool = False,
+        source_dir: str,
+        entry: str = "source.py",
+        class_name: str = "",
+        icon: str = "",
+        description: str = "",
+        allowed_hosts: list[str] | tuple[str, ...] = (),
+        required_packages: list[str] | tuple[str, ...] = (),
+        settings: dict | None = None,
+        allowed_profile_ids: list[int] | None = None,
+    ) -> dict:
+        clean_id = str(ext_id or "").strip()
+        now = time.time()
+        hosts_json = json.dumps(list(allowed_hosts), ensure_ascii=False)
+        pkgs_json = json.dumps(list(required_packages), ensure_ascii=False)
+        with self._lock, self._conn:
+            existing = self._conn.execute(
+                "SELECT settings_json, installed_at, enabled, pinned FROM ext_installed WHERE id = ?",
+                (clean_id,),
+            ).fetchone()
+            is_new = existing is None
+            if settings is not None:
+                settings_json = json.dumps(settings, ensure_ascii=False)
+            elif existing is not None:
+                settings_json = existing["settings_json"]
+            else:
+                settings_json = "{}"
+            eff_installed_at = now if existing is None else existing["installed_at"]
+            eff_enabled = enabled if existing is None else bool(existing["enabled"])
+            eff_pinned = pinned if existing is None else bool(existing["pinned"])
+
+            self._conn.execute(
+                """
+                INSERT INTO ext_installed (
+                    id, repo_id, name, pkg, version, sdk_version, lang, nsfw,
+                    enabled, pinned, source_dir, entry, class_name, icon, description,
+                    allowed_hosts_json, required_packages_json, settings_json,
+                    installed_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    repo_id=excluded.repo_id,
+                    name=excluded.name,
+                    pkg=excluded.pkg,
+                    version=excluded.version,
+                    sdk_version=excluded.sdk_version,
+                    lang=excluded.lang,
+                    nsfw=excluded.nsfw,
+                    source_dir=excluded.source_dir,
+                    entry=excluded.entry,
+                    class_name=excluded.class_name,
+                    icon=excluded.icon,
+                    description=excluded.description,
+                    allowed_hosts_json=excluded.allowed_hosts_json,
+                    required_packages_json=excluded.required_packages_json,
+                    settings_json=excluded.settings_json,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    clean_id, str(repo_id or ""), str(name or clean_id), str(pkg or ""),
+                    str(version or "1.0.0"), int(sdk_version or 1), str(lang or "en"),
+                    1 if nsfw else 0, 1 if eff_enabled else 0, 1 if eff_pinned else 0,
+                    str(source_dir), str(entry or "source.py"), str(class_name or ""),
+                    str(icon or ""), str(description or ""),
+                    hosts_json, pkgs_json, settings_json,
+                    eff_installed_at, now,
+                ),
+            )
+
+            # New extensions enable access for existing profiles by default (unless explicit
+            # allowed_profile_ids was passed during install). Profiles created later get no row -> False.
+            if allowed_profile_ids is not None:
+                allowed_set = {int(pid) for pid in allowed_profile_ids}
+                profile_rows = self._conn.execute("SELECT id FROM profiles").fetchall()
+                for prow in profile_rows:
+                    pid = int(prow["id"])
+                    self._conn.execute(
+                        """
+                        INSERT INTO ext_user_access (ext_id, profile_id, allowed, updated_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(ext_id, profile_id) DO UPDATE SET
+                            allowed=excluded.allowed,
+                            updated_at=excluded.updated_at
+                        """,
+                        (clean_id, pid, 1 if pid in allowed_set else 0, now),
+                    )
+            elif is_new:
+                profile_rows = self._conn.execute("SELECT id FROM profiles").fetchall()
+                for prow in profile_rows:
+                    pid = int(prow["id"])
+                    self._conn.execute(
+                        """
+                        INSERT OR IGNORE INTO ext_user_access (ext_id, profile_id, allowed, updated_at)
+                        VALUES (?, ?, 1, ?)
+                        """,
+                        (clean_id, pid, now),
+                    )
+
+            row = self._conn.execute("SELECT * FROM ext_installed WHERE id = ?", (clean_id,)).fetchone()
+        return self._ext_installed_dict(row)
+
+    def update_extension_flags(
+        self,
+        ext_id: str,
+        *,
+        enabled: bool | None = None,
+        pinned: bool | None = None,
+        settings: dict | None = None,
+    ) -> dict | None:
+        clean_id = str(ext_id or "").strip()
+        now = time.time()
+        with self._lock, self._conn:
+            row = self._conn.execute("SELECT * FROM ext_installed WHERE id = ?", (clean_id,)).fetchone()
+            if row is None:
+                return None
+            next_enabled = row["enabled"] if enabled is None else (1 if enabled else 0)
+            next_pinned = row["pinned"] if pinned is None else (1 if pinned else 0)
+            next_settings = row["settings_json"] if settings is None else json.dumps(settings, ensure_ascii=False)
+            self._conn.execute(
+                "UPDATE ext_installed SET enabled = ?, pinned = ?, settings_json = ?, updated_at = ? WHERE id = ?",
+                (next_enabled, next_pinned, next_settings, now, clean_id),
+            )
+            updated = self._conn.execute("SELECT * FROM ext_installed WHERE id = ?", (clean_id,)).fetchone()
+        return self._ext_installed_dict(updated) if updated else None
+
+    def delete_installed_extension(self, ext_id: str) -> bool:
+        clean_id = str(ext_id or "").strip()
+        with self._lock, self._conn:
+            removed = self._conn.execute("DELETE FROM ext_installed WHERE id = ?", (clean_id,)).rowcount
+            self._conn.execute("DELETE FROM ext_user_access WHERE ext_id = ?", (clean_id,))
+            self._conn.execute("DELETE FROM ext_library WHERE ext_id = ?", (clean_id,))
+            self._conn.execute("DELETE FROM ext_episode_index WHERE ext_id = ?", (clean_id,))
+            self._conn.execute("DELETE FROM ext_progress WHERE ext_item_key LIKE ?", (f"ext:{clean_id}:%",))
+        return removed > 0
+
+    def list_extension_access(self, ext_id: str) -> dict[int, bool]:
+        clean_id = str(ext_id or "").strip()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT profile_id, allowed FROM ext_user_access WHERE ext_id = ?",
+                (clean_id,),
+            ).fetchall()
+        return {int(row["profile_id"]): bool(row["allowed"]) for row in rows}
+
+    def set_extension_access(self, ext_id: str, allowed_profile_ids: list[int]) -> dict[int, bool]:
+        clean_id = str(ext_id or "").strip()
+        allowed_set = {int(pid) for pid in allowed_profile_ids}
+        now = time.time()
+        with self._lock, self._conn:
+            profile_rows = self._conn.execute("SELECT id FROM profiles").fetchall()
+            for prow in profile_rows:
+                pid = int(prow["id"])
+                self._conn.execute(
+                    """
+                    INSERT INTO ext_user_access (ext_id, profile_id, allowed, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(ext_id, profile_id) DO UPDATE SET
+                        allowed=excluded.allowed,
+                        updated_at=excluded.updated_at
+                    """,
+                    (clean_id, pid, 1 if pid in allowed_set else 0, now),
+                )
+        return self.list_extension_access(clean_id)
+
+    def set_profile_extension_access(self, profile_id: int, ext_id: str, allowed: bool) -> None:
+        now = time.time()
+        with self._lock, self._conn:
+            pid = self._profile_or_default(profile_id)
+            self._conn.execute(
+                """
+                INSERT INTO ext_user_access (ext_id, profile_id, allowed, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(ext_id, profile_id) DO UPDATE SET
+                    allowed=excluded.allowed,
+                    updated_at=excluded.updated_at
+                """,
+                (str(ext_id or "").strip(), pid, 1 if allowed else 0, now),
+            )
+
+    def user_can_access_extension(self, profile_id: int, ext_id: str) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT allowed FROM ext_user_access WHERE ext_id = ? AND profile_id = ?",
+                (str(ext_id or "").strip(), profile_id),
+            ).fetchone()
+        return bool(row and row["allowed"])
+
+    def list_profile_extension_ids(self, profile_id: int) -> set[str]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT ext_id FROM ext_user_access WHERE profile_id = ? AND allowed = 1",
+                (profile_id,),
+            ).fetchall()
+        return {str(row["ext_id"]) for row in rows}
+
+    # --- Extension library & episode progress --------------------------
+    @staticmethod
+    def _ext_library_dict(row: sqlite3.Row) -> dict:
+        try:
+            meta = json.loads(row["meta_json"] or "{}")
+        except json.JSONDecodeError:
+            meta = {}
+        return {
+            "profile_id": row["profile_id"],
+            "ext_id": row["ext_id"],
+            "item_id": row["item_id"],
+            "title": row["title"],
+            "poster_url": row["poster_url"],
+            "media_type": row["media_type"],
+            "status": row["status"],
+            "category": row["category"],
+            "meta": meta if isinstance(meta, dict) else {},
+            "added_at": row["added_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def list_ext_library(self, profile_id: int, ext_id: str | None = None) -> list[dict]:
+        with self._lock:
+            if ext_id:
+                rows = self._conn.execute(
+                    "SELECT * FROM ext_library WHERE profile_id = ? AND ext_id = ? ORDER BY updated_at DESC",
+                    (profile_id, ext_id.strip()),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM ext_library WHERE profile_id = ? ORDER BY updated_at DESC",
+                    (profile_id,),
+                ).fetchall()
+        return [self._ext_library_dict(row) for row in rows]
+
+    def get_ext_library_item(self, profile_id: int, ext_id: str, item_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM ext_library WHERE profile_id = ? AND ext_id = ? AND item_id = ?",
+                (profile_id, ext_id.strip(), item_id),
+            ).fetchone()
+        return self._ext_library_dict(row) if row else None
+
+    def upsert_ext_library(
+        self,
+        profile_id: int,
+        ext_id: str,
+        item_id: str,
+        *,
+        title: str,
+        poster_url: str = "",
+        media_type: str = "anime",
+        status: str = "watching",
+        category: str = "",
+        meta: dict | None = None,
+    ) -> dict:
+        now = time.time()
+        clean_ext = ext_id.strip()
+        meta_json = json.dumps(meta if isinstance(meta, dict) else {}, ensure_ascii=False)
+        with self._lock, self._conn:
+            pid = self._profile_or_default(profile_id)
+            self._conn.execute(
+                """
+                INSERT INTO ext_library (
+                    profile_id, ext_id, item_id, title, poster_url, media_type,
+                    status, category, meta_json, added_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(profile_id, ext_id, item_id) DO UPDATE SET
+                    title=excluded.title,
+                    poster_url=excluded.poster_url,
+                    media_type=excluded.media_type,
+                    status=excluded.status,
+                    category=excluded.category,
+                    meta_json=excluded.meta_json,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    pid, clean_ext, item_id, title, poster_url, media_type,
+                    status, category, meta_json, now, now,
+                ),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM ext_library WHERE profile_id = ? AND ext_id = ? AND item_id = ?",
+                (pid, clean_ext, item_id),
+            ).fetchone()
+        return self._ext_library_dict(row)
+
+    def remove_ext_library(self, profile_id: int, ext_id: str, item_id: str) -> bool:
+        with self._lock, self._conn:
+            count = self._conn.execute(
+                "DELETE FROM ext_library WHERE profile_id = ? AND ext_id = ? AND item_id = ?",
+                (profile_id, ext_id.strip(), item_id),
+            ).rowcount
+        return count > 0
+
+    def upsert_ext_episode_index(
+        self,
+        *,
+        video_id: str,
+        ext_id: str,
+        item_id: str,
+        episode_id: str,
+        title: str = "",
+        series_title: str = "",
+        poster_url: str = "",
+        season: int = 1,
+        episode: float = 0.0,
+        duration: float = 0.0,
+    ) -> None:
+        now = time.time()
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO ext_episode_index (
+                    video_id, ext_id, item_id, episode_id, title, series_title,
+                    poster_url, season, episode, duration, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(video_id) DO UPDATE SET
+                    ext_id=excluded.ext_id,
+                    item_id=excluded.item_id,
+                    episode_id=excluded.episode_id,
+                    title=excluded.title,
+                    series_title=excluded.series_title,
+                    poster_url=excluded.poster_url,
+                    season=excluded.season,
+                    episode=excluded.episode,
+                    duration=CASE WHEN excluded.duration > 0 THEN excluded.duration ELSE ext_episode_index.duration END,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    video_id, ext_id.strip(), item_id, episode_id,
+                    title, series_title, poster_url, int(season or 1),
+                    float(episode or 0.0), float(duration or 0.0), now,
+                ),
+            )
+
+    def get_ext_episode_index(self, video_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM ext_episode_index WHERE video_id = ?",
+                (video_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_ext_episode_index_for_item(self, ext_id: str, item_id: str) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM ext_episode_index WHERE ext_id = ? AND item_id = ? ORDER BY season, episode, rowid",
+                (ext_id.strip(), item_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    @staticmethod
+    def _ext_progress_dict(row: sqlite3.Row) -> dict:
+        return {
+            "profile_id": row["profile_id"],
+            "ext_item_key": row["ext_item_key"],
+            "episode_id": row["episode_id"],
+            "video_id": row["video_id"],
+            "title": row["title"],
+            "series_title": row["series_title"],
+            "season": row["season"],
+            "episode": row["episode"],
+            "position": row["position"],
+            "duration": row["duration"],
+            "finished": bool(row["finished"]),
+            "updated_at": row["updated_at"],
+        }
+
+    def upsert_ext_progress(
+        self,
+        profile_id: int,
+        *,
+        ext_item_key: str,
+        episode_id: str,
+        video_id: str,
+        position: float,
+        duration: float = 0.0,
+        finished: bool = False,
+        title: str = "",
+        series_title: str = "",
+        season: int = 1,
+        episode: float = 0.0,
+    ) -> dict:
+        now = time.time()
+        clean_pos = max(0.0, float(position or 0.0))
+        clean_dur = max(0.0, float(duration or 0.0))
+        is_finished = bool(finished) or (clean_dur > 0 and clean_pos >= clean_dur - 15)
+        with self._lock, self._conn:
+            pid = self._profile_or_default(profile_id)
+            self._conn.execute(
+                """
+                INSERT INTO ext_progress (
+                    profile_id, ext_item_key, episode_id, video_id, title, series_title,
+                    season, episode, position, duration, finished, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(profile_id, video_id) DO UPDATE SET
+                    ext_item_key=excluded.ext_item_key,
+                    episode_id=excluded.episode_id,
+                    title=CASE WHEN excluded.title != '' THEN excluded.title ELSE ext_progress.title END,
+                    series_title=CASE WHEN excluded.series_title != '' THEN excluded.series_title ELSE ext_progress.series_title END,
+                    season=excluded.season,
+                    episode=excluded.episode,
+                    position=excluded.position,
+                    duration=CASE WHEN excluded.duration > 0 THEN excluded.duration ELSE ext_progress.duration END,
+                    finished=excluded.finished,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    pid, ext_item_key, episode_id, video_id, title, series_title,
+                    int(season or 1), float(episode or 0.0), clean_pos, clean_dur,
+                    1 if is_finished else 0, now,
+                ),
+            )
+            self._progress_version += 1
+            row = self._conn.execute(
+                "SELECT * FROM ext_progress WHERE profile_id = ? AND video_id = ?",
+                (pid, video_id),
+            ).fetchone()
+        return self._ext_progress_dict(row)
+
+    def get_ext_progress(self, profile_id: int, video_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM ext_progress WHERE profile_id = ? AND video_id = ?",
+                (profile_id, video_id),
+            ).fetchone()
+        return self._ext_progress_dict(row) if row else None
+
+    def list_ext_progress_for_item(self, profile_id: int, ext_item_key: str) -> dict[str, dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM ext_progress WHERE profile_id = ? AND ext_item_key = ?",
+                (profile_id, ext_item_key),
+            ).fetchall()
+        out: dict[str, dict] = {}
+        for row in rows:
+            item = self._ext_progress_dict(row)
+            out[row["video_id"]] = item
+        return out
+
+    def list_recent_ext_progress(self, profile_id: int, limit: int = 12) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM ext_progress WHERE profile_id = ? ORDER BY updated_at DESC LIMIT ?",
+                (profile_id, max(1, int(limit))),
+            ).fetchall()
+        return [self._ext_progress_dict(row) for row in rows]
