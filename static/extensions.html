@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>LiteJelly · Extensions</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/extensions.css">
+</head>
+<body>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <header class="ext-topbar">
+    <div class="ext-topbar-left">
+      <a class="ext-brand" href="/"><img src="/static/favicon.svg" alt="" width="34" height="34"><span>LiteJelly</span></a>
+      <nav class="ext-nav" aria-label="Primary sections">
+        <a class="ext-nav-pill" href="/">Home</a>
+        <a class="ext-nav-pill active" href="/extensions" aria-current="page">Extensions</a>
+      </nav>
+    </div>
+    <div class="ext-topbar-right">
+      <form id="ext-global-form" class="ext-search-form" role="search">
+        <input type="search" id="ext-global-input" placeholder="Search all sources…" aria-label="Search all extensions">
+        <button type="submit" class="ext-btn primary" id="ext-global-submit">Search</button>
+      </form>
+      <a class="ext-btn" href="/user">User settings</a>
+      <a class="ext-btn" id="ext-admin-link" href="/admin" hidden>Admin</a>
+    </div>
+  </header>
+
+  <div id="ext-gate" class="ext-wrap ext-gate" hidden>
+    <section class="ext-panel">
+      <h1>Sign in required</h1>
+      <p class="ext-muted">Sign in with your LiteJelly viewer account to browse your extensions and library.</p>
+      <a class="ext-btn primary" href="/">Go to sign in</a>
+    </section>
+  </div>
+
+  <main id="ext-main" class="ext-wrap" hidden>
+    <div class="ext-toolbar" id="ext-toolbar">
+      <div class="ext-view-tabs" role="tablist" aria-label="Extensions views">
+        <button type="button" class="ext-tab active" role="tab" id="ext-tab-sources" aria-selected="true">Sources</button>
+        <button type="button" class="ext-tab" role="tab" id="ext-tab-library" aria-selected="false">Favorites &amp; Recent</button>
+        <button type="button" class="ext-tab" role="tab" id="ext-tab-search" aria-selected="false" hidden>Global search</button>
+      </div>
+      <div id="ext-who" class="ext-who"></div>
+    </div>
+
+    <div id="ext-alert" class="ext-alert" role="status" hidden></div>
+
+    <!-- Browse Sources -->
+    <section id="ext-panel-sources">
+      <div id="ext-source-pills" class="ext-source-pills"></div>
+      <div id="ext-source-empty" class="ext-panel ext-empty" hidden>
+        <h2>No active extensions available</h2>
+        <p class="ext-muted" id="ext-empty-msg">Ask your server administrator to install extensions and grant access for your profile in Admin panel → Extensions.</p>
+        <a class="ext-btn" href="/">Back to library</a>
+      </div>
+
+      <div id="ext-browse-controls" class="ext-browse-controls" hidden>
+        <div class="ext-mode-group">
+          <button type="button" class="ext-chip active" id="ext-mode-popular">Popular</button>
+          <button type="button" class="ext-chip" id="ext-mode-latest">Latest</button>
+          <form id="ext-src-search-form" class="ext-inline-search">
+            <input type="search" id="ext-src-search-input" placeholder="Filter this source…" aria-label="Search current extension">
+            <button type="submit" class="ext-btn">Go</button>
+          </form>
+        </div>
+        <div id="ext-filters" class="ext-filters"></div>
+      </div>
+
+      <div id="ext-source-banner" class="ext-warn" hidden></div>
+      <div id="ext-browse-grid" class="ext-grid" role="list"></div>
+      <div id="ext-pager" class="ext-pager" hidden>
+        <button type="button" class="ext-btn" id="ext-page-prev">Previous</button>
+        <span id="ext-page-label" class="ext-muted">Page 1</span>
+        <button type="button" class="ext-btn" id="ext-page-next">Next page</button>
+      </div>
+    </section>
+
+    <!-- Favorites & Continue Watching -->
+    <section id="ext-panel-library" hidden>
+      <div id="ext-recent-wrap" hidden>
+        <h2 class="ext-section-title">Continue watching</h2>
+        <div id="ext-recent-list" class="ext-recent-list"></div>
+      </div>
+      <h2 class="ext-section-title">Saved favorites</h2>
+      <p id="ext-fav-empty" class="ext-muted" hidden>Nothing saved yet. Open any series or movie from Sources and click Add to favorites.</p>
+      <div id="ext-fav-grid" class="ext-grid" role="list"></div>
+    </section>
+
+    <!-- Global Search -->
+    <section id="ext-panel-search" hidden>
+      <h2 class="ext-section-title" id="ext-search-heading">Search results</h2>
+      <div id="ext-search-groups" class="ext-search-groups"></div>
+    </section>
+
+    <!-- Item Detail -->
+    <section id="ext-panel-detail" hidden>
+      <div class="ext-detail-hero">
+        <div class="ext-detail-art"><img id="ext-detail-backdrop" alt=""></div>
+        <div class="ext-detail-body">
+          <div class="ext-detail-poster"><img id="ext-detail-poster" alt=""></div>
+          <div class="ext-detail-info">
+            <button type="button" class="ext-btn ext-back-btn" id="ext-detail-back">‹ Back</button>
+            <h1 id="ext-detail-title" class="ext-detail-title"></h1>
+            <p id="ext-detail-meta" class="ext-detail-meta"></p>
+            <p id="ext-detail-desc" class="ext-detail-desc"></p>
+            <div class="ext-detail-actions">
+              <button type="button" class="ext-btn primary" id="ext-play-btn">▶ Play</button>
+              <button type="button" class="ext-btn" id="ext-fav-btn">Add to favorites</button>
+              <button type="button" class="ext-btn" id="ext-tracker-btn">Trackers</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h2 class="ext-section-title">Episodes</h2>
+      <div id="ext-episodes-list" class="ext-episodes-list"></div>
+    </section>
+  </main>
+
+  <!-- Tracker Match Modal -->
+  <div id="ext-tracker-modal" class="ext-modal" role="dialog" aria-modal="true" aria-labelledby="ext-tracker-title" hidden>
+    <div class="ext-modal-card">
+      <div class="ext-modal-head">
+        <h2 id="ext-tracker-title">Link watch trackers</h2>
+        <button type="button" class="ext-btn" id="ext-tracker-close" aria-label="Close">✕</button>
+      </div>
+      <div class="ext-modal-row">
+        <select id="ext-tracker-provider" aria-label="Tracker provider">
+          <option value="anilist">AniList</option>
+          <option value="mal">MyAnimeList</option>
+          <option value="trakt">Trakt.tv</option>
+        </select>
+        <input type="search" id="ext-tracker-query" placeholder="Search title on tracker…">
+        <button type="button" class="ext-btn primary" id="ext-tracker-search-btn">Search</button>
+      </div>
+      <div id="ext-tracker-current" class="ext-muted ext-tracker-current"></div>
+      <div id="ext-tracker-results" class="ext-tracker-results"></div>
+      <div class="ext-modal-foot">
+        <button type="button" class="ext-btn" id="ext-tracker-sync-btn">Sync watched progress now</button>
+        <a class="ext-btn" href="/user#trackers">Manage tracker accounts</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/extensions.js"></script>
+</body>
+</html>

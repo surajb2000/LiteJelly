@@ -1,0 +1,662 @@
+/* LiteJelly Extensions Hub client logic */
+(function () {
+  'use strict';
+
+  var state = {
+    sources: [],
+    activeExt: '',
+    mode: 'popular',
+    page: 1,
+    query: '',
+    filters: {},
+    view: 'sources',
+    previousView: 'sources',
+    detail: null,
+    trackerItemKey: '',
+    trackerTitle: ''
+  };
+
+  function $(id) { return document.getElementById(id); }
+
+  function clear(node) {
+    if (!node) { return; }
+    while (node.firstChild) { node.removeChild(node.firstChild); }
+  }
+
+  function setText(node, value) {
+    if (!node) { return; }
+    clear(node);
+    node.appendChild(document.createTextNode(value == null ? '' : String(value)));
+  }
+
+  function showAlert(msg) {
+    var box = $('ext-alert');
+    if (!box) { return; }
+    if (!msg) {
+      box.hidden = true;
+      return;
+    }
+    setText(box, msg);
+    box.hidden = false;
+  }
+
+  function applyThemePrefs(prefs) {
+    var html = document.documentElement;
+    var p = prefs || {};
+    var theme = p.theme || '';
+    var seed = p.seed || '';
+    var accent = p.accent || '';
+    if (!theme) {
+      try { theme = localStorage.getItem('litejelly_theme') || ''; } catch (e) {}
+    }
+    if (!seed) {
+      try { seed = localStorage.getItem('litejelly_seed') || ''; } catch (e) {}
+    }
+    if (theme) { html.setAttribute('data-theme', theme); }
+    if (seed) { html.setAttribute('data-seed', seed); }
+    if (accent && /^#[0-9a-fA-F]{6}$/.test(accent)) {
+      html.style.setProperty('--accent', accent);
+    }
+  }
+
+  function apiGet(url) {
+    return fetch(url, { credentials: 'same-origin' }).then(function (resp) {
+      return resp.json().catch(function () { return {}; }).then(function (data) {
+        return { ok: resp.ok, status: resp.status, data: data };
+      });
+    });
+  }
+
+  function apiPost(url, body) {
+    return fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    }).then(function (resp) {
+      return resp.json().catch(function () { return {}; }).then(function (data) {
+        return { ok: resp.ok, status: resp.status, data: data };
+      });
+    });
+  }
+
+  function showView(viewName) {
+    state.view = viewName;
+    $('ext-panel-sources').hidden = viewName !== 'sources';
+    $('ext-panel-library').hidden = viewName !== 'library';
+    $('ext-panel-search').hidden = viewName !== 'search';
+    $('ext-panel-detail').hidden = viewName !== 'detail';
+
+    $('ext-tab-sources').classList.toggle('active', viewName === 'sources');
+    $('ext-tab-sources').setAttribute('aria-selected', viewName === 'sources' ? 'true' : 'false');
+    $('ext-tab-library').classList.toggle('active', viewName === 'library');
+    $('ext-tab-library').setAttribute('aria-selected', viewName === 'library' ? 'true' : 'false');
+    $('ext-tab-search').classList.toggle('active', viewName === 'search');
+    $('ext-tab-search').setAttribute('aria-selected', viewName === 'search' ? 'true' : 'false');
+  }
+
+  function makeCard(item, onSelect) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ext-card';
+    btn.setAttribute('role', 'listitem');
+
+    var posterBox = document.createElement('div');
+    posterBox.className = 'ext-card-poster';
+    if (item.poster_url) {
+      var img = document.createElement('img');
+      img.loading = 'lazy';
+      img.src = item.poster_url;
+      img.alt = item.title || '';
+      posterBox.appendChild(img);
+    } else {
+      var ph = document.createElement('div');
+      ph.className = 'ext-card-placeholder';
+      setText(ph, item.title || '');
+      posterBox.appendChild(ph);
+    }
+
+    var body = document.createElement('div');
+    body.className = 'ext-card-body';
+    var title = document.createElement('div');
+    title.className = 'ext-card-title';
+    setText(title, item.title || '');
+    body.appendChild(title);
+
+    var subParts = [];
+    if (item.year) { subParts.push(String(item.year)); }
+    if (item.media_type) { subParts.push(String(item.media_type)); }
+    if (subParts.length) {
+      var sub = document.createElement('div');
+      sub.className = 'ext-card-sub';
+      setText(sub, subParts.join(' · '));
+      body.appendChild(sub);
+    }
+
+    btn.appendChild(posterBox);
+    btn.appendChild(body);
+    btn.addEventListener('click', onSelect);
+    return btn;
+  }
+
+  function renderSourcePills() {
+    var box = $('ext-source-pills');
+    clear(box);
+    if (!state.sources.length) {
+      $('ext-source-empty').hidden = false;
+      $('ext-browse-controls').hidden = true;
+      $('ext-pager').hidden = true;
+      clear($('ext-browse-grid'));
+      return;
+    }
+    $('ext-source-empty').hidden = true;
+    for (var i = 0; i < state.sources.length; i++) {
+      (function (src) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ext-chip' + (src.id === state.activeExt ? ' active' : '');
+        setText(btn, src.name + (src.missing_dependencies && src.missing_dependencies.length ? ' (Deps missing)' : ''));
+        btn.addEventListener('click', function () {
+          state.activeExt = src.id;
+          state.mode = 'popular';
+          state.page = 1;
+          state.query = '';
+          state.filters = {};
+          $('ext-src-search-input').value = '';
+          renderSourcePills();
+          renderFilters();
+          loadBrowse();
+        });
+        box.appendChild(btn);
+      })(state.sources[i]);
+    }
+  }
+
+  function currentSource() {
+    for (var i = 0; i < state.sources.length; i++) {
+      if (state.sources[i].id === state.activeExt) { return state.sources[i]; }
+    }
+    return null;
+  }
+
+  function renderFilters() {
+    var src = currentSource();
+    var box = $('ext-filters');
+    clear(box);
+    $('ext-browse-controls').hidden = !src;
+    if (!src) { return; }
+
+    $('ext-mode-latest').hidden = !src.supports_latest;
+    $('ext-mode-popular').classList.toggle('active', state.mode === 'popular');
+    $('ext-mode-latest').classList.toggle('active', state.mode === 'latest');
+
+    var banner = $('ext-source-banner');
+    if (src.missing_dependencies && src.missing_dependencies.length) {
+      setText(banner, 'Requires optional package: ' + src.missing_dependencies.map(function (d) { return d.install_hint; }).join(', '));
+      banner.hidden = false;
+    } else if (src.load_error) {
+      setText(banner, src.load_error);
+      banner.hidden = false;
+    } else {
+      banner.hidden = true;
+    }
+
+    var flist = src.filters || [];
+    for (var i = 0; i < flist.length; i++) {
+      (function (f) {
+        if (f.kind === 'select') {
+          var sel = document.createElement('select');
+          sel.setAttribute('aria-label', f.label || f.key);
+          var opts = f.options || [];
+          for (var j = 0; j < opts.length; j++) {
+            var op = document.createElement('option');
+            op.value = opts[j].value;
+            setText(op, opts[j].label);
+            sel.appendChild(op);
+          }
+          sel.value = state.filters[f.key] != null ? state.filters[f.key] : (f.default || '');
+          sel.addEventListener('change', function () {
+            state.filters[f.key] = sel.value;
+            state.page = 1;
+            loadBrowse();
+          });
+          box.appendChild(sel);
+        }
+      })(flist[i]);
+    }
+  }
+
+  function loadBrowse() {
+    var src = currentSource();
+    if (!src) { return; }
+    showAlert('');
+    $('ext-mode-popular').classList.toggle('active', state.mode === 'popular');
+    $('ext-mode-latest').classList.toggle('active', state.mode === 'latest');
+
+    var qs = 'ext=' + encodeURIComponent(src.id) +
+      '&mode=' + encodeURIComponent(state.mode) +
+      '&page=' + encodeURIComponent(String(state.page)) +
+      '&q=' + encodeURIComponent(state.query) +
+      '&filters=' + encodeURIComponent(JSON.stringify(state.filters));
+    apiGet('/api/extensions/browse?' + qs).then(function (res) {
+      var grid = $('ext-browse-grid');
+      clear(grid);
+      if (!res.ok) {
+        showAlert((res.data && res.data.error) || 'Could not load source.');
+        $('ext-pager').hidden = true;
+        return;
+      }
+      var items = (res.data && res.data.items) || [];
+      for (var i = 0; i < items.length; i++) {
+        (function (item) {
+          grid.appendChild(makeCard(item, function () {
+            openDetail(src.id, item.id, 'sources');
+          }));
+        })(items[i]);
+      }
+      if (!items.length) {
+        var none = document.createElement('p');
+        none.className = 'ext-muted';
+        setText(none, 'No items returned.');
+        grid.appendChild(none);
+      }
+      var hasNext = !!(res.data && res.data.has_next);
+      $('ext-pager').hidden = !hasNext && state.page <= 1;
+      $('ext-page-prev').disabled = state.page <= 1;
+      $('ext-page-next').disabled = !hasNext;
+      setText($('ext-page-label'), 'Page ' + state.page);
+    });
+  }
+
+  function playEpisode(videoId) {
+    var ret = '/extensions?ext=' + encodeURIComponent(state.detail ? state.detail.ext_id : state.activeExt);
+    if (state.detail && state.detail.anime) {
+      ret += '&item=' + encodeURIComponent(state.detail.anime.id);
+    }
+    window.location.href = '/?watch=' + encodeURIComponent(videoId) + '&return=' + encodeURIComponent(ret);
+  }
+
+  function openDetail(extId, itemId, returnView) {
+    state.previousView = returnView || state.view;
+    showAlert('');
+    apiGet('/api/extensions/details?ext=' + encodeURIComponent(extId) + '&item=' + encodeURIComponent(itemId)).then(function (res) {
+      if (!res.ok) {
+        showAlert((res.data && res.data.error) || 'Failed to load item details.');
+        return;
+      }
+      var data = res.data || {};
+      state.detail = data;
+      var anime = data.anime || {};
+      state.trackerItemKey = data.item_key || '';
+      state.trackerTitle = anime.title || '';
+
+      setText($('ext-detail-title'), anime.title || itemId);
+      var metaParts = [];
+      if (anime.year) { metaParts.push(String(anime.year)); }
+      if (anime.status) { metaParts.push(anime.status); }
+      if (anime.genres && anime.genres.length) { metaParts.push(anime.genres.join(', ')); }
+      setText($('ext-detail-meta'), metaParts.join(' · '));
+      setText($('ext-detail-desc'), anime.description || '');
+
+      var poster = $('ext-detail-poster');
+      if (anime.poster_url) {
+        poster.src = anime.poster_url;
+        poster.hidden = false;
+      } else {
+        poster.removeAttribute('src');
+      }
+      var backdrop = $('ext-detail-backdrop');
+      if (anime.banner_url || anime.poster_url) {
+        backdrop.src = anime.banner_url || anime.poster_url;
+        backdrop.hidden = false;
+      } else {
+        backdrop.removeAttribute('src');
+      }
+
+      setText($('ext-fav-btn'), data.in_library ? '✓ In favorites' : 'Add to favorites');
+      $('ext-fav-btn').classList.toggle('primary', !!data.in_library);
+
+      var eps = data.episodes || [];
+      var epList = $('ext-episodes-list');
+      clear(epList);
+      var nextToPlay = eps.length ? eps[0].video_id : '';
+      for (var i = 0; i < eps.length; i++) {
+        (function (ep) {
+          var prog = ep.progress || null;
+          if (!nextToPlay || (prog && !prog.finished && prog.position > 0)) {
+            nextToPlay = ep.video_id;
+          }
+          var row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'ext-ep-row';
+          var main = document.createElement('div');
+          main.className = 'ext-ep-main';
+          var et = document.createElement('div');
+          et.className = 'ext-ep-title';
+          setText(et, (ep.episode_number ? 'Ep ' + ep.episode_number + ' · ' : '') + (ep.title || 'Episode'));
+          main.appendChild(et);
+          if (prog && prog.position > 0 && !prog.finished) {
+            var sub = document.createElement('div');
+            sub.className = 'ext-ep-sub';
+            var pct = prog.duration > 0 ? Math.min(99, Math.round((prog.position / prog.duration) * 100)) + '% watched' : 'In progress';
+            setText(sub, pct);
+            main.appendChild(sub);
+          }
+          var tick = document.createElement('span');
+          tick.className = 'ext-ep-tick' + (prog && prog.finished ? ' watched' : (prog && prog.position > 0 ? ' partial' : ''));
+          setText(tick, prog && prog.finished ? '✓' : '');
+          row.appendChild(main);
+          row.appendChild(tick);
+          row.addEventListener('click', function () {
+            playEpisode(ep.video_id);
+          });
+          epList.appendChild(row);
+        })(eps[i]);
+      }
+
+      $('ext-play-btn').disabled = !nextToPlay;
+      $('ext-play-btn').onclick = function () {
+        if (nextToPlay) { playEpisode(nextToPlay); }
+      };
+
+      showView('detail');
+    });
+  }
+
+  function loadLibrary() {
+    apiGet('/api/extensions/library').then(function (res) {
+      if (!res.ok) { return; }
+      var data = res.data || {};
+      var recent = data.recent || [];
+      var items = data.items || [];
+
+      var recentWrap = $('ext-recent-wrap');
+      var recentList = $('ext-recent-list');
+      clear(recentList);
+      recentWrap.hidden = recent.length === 0;
+      for (var i = 0; i < recent.length; i++) {
+        (function (r) {
+          var row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'ext-ep-row';
+          var main = document.createElement('div');
+          main.className = 'ext-ep-main';
+          var t = document.createElement('div');
+          t.className = 'ext-ep-title';
+          setText(t, (r.series_title ? r.series_title + ' · ' : '') + (r.title || r.video_id));
+          main.appendChild(t);
+          var sub = document.createElement('div');
+          sub.className = 'ext-ep-sub';
+          setText(sub, r.finished ? 'Watched' : Math.floor(r.position || 0) + 's watched');
+          main.appendChild(sub);
+          row.appendChild(main);
+          row.addEventListener('click', function () { playEpisode(r.video_id); });
+          recentList.appendChild(row);
+        })(recent[i]);
+      }
+
+      var favGrid = $('ext-fav-grid');
+      clear(favGrid);
+      $('ext-fav-empty').hidden = items.length > 0;
+      for (var j = 0; j < items.length; j++) {
+        (function (fav) {
+          favGrid.appendChild(makeCard(fav, function () {
+            openDetail(fav.ext_id, fav.item_id, 'library');
+          }));
+        })(items[j]);
+      }
+    });
+  }
+
+  function runGlobalSearch(q) {
+    if (!q) { return; }
+    showAlert('');
+    $('ext-tab-search').hidden = false;
+    setText($('ext-search-heading'), 'Search: "' + q + '"');
+    showView('search');
+    apiGet('/api/extensions/global-search?q=' + encodeURIComponent(q)).then(function (res) {
+      var container = $('ext-search-groups');
+      clear(container);
+      var groups = (res.data && res.data.results) || [];
+      if (!groups.length) {
+        var empty = document.createElement('p');
+        empty.className = 'ext-muted';
+        setText(empty, 'No permitted sources could be searched.');
+        container.appendChild(empty);
+        return;
+      }
+      for (var i = 0; i < groups.length; i++) {
+        (function (grp) {
+          var h = document.createElement('h3');
+          setText(h, grp.ext_name + ' (' + grp.items.length + ')');
+          container.appendChild(h);
+          if (grp.error) {
+            var err = document.createElement('div');
+            err.className = 'ext-warn';
+            setText(err, grp.error);
+            container.appendChild(err);
+            return;
+          }
+          var grid = document.createElement('div');
+          grid.className = 'ext-grid';
+          for (var j = 0; j < grp.items.length; j++) {
+            (function (item) {
+              grid.appendChild(makeCard(item, function () {
+                openDetail(grp.ext_id, item.id, 'search');
+              }));
+            })(grp.items[j]);
+          }
+          container.appendChild(grid);
+        })(groups[i]);
+      }
+    });
+  }
+
+  var trackerReturnFocus = null;
+
+  function closeTrackerModal() {
+    $('ext-tracker-modal').hidden = true;
+    if (trackerReturnFocus && typeof trackerReturnFocus.focus === 'function') {
+      trackerReturnFocus.focus();
+    }
+    trackerReturnFocus = null;
+  }
+
+  function openTrackerModal() {
+    if (!state.trackerItemKey) { return; }
+    trackerReturnFocus = document.activeElement;
+    $('ext-tracker-modal').hidden = false;
+    $('ext-tracker-query').value = state.trackerTitle || '';
+    $('ext-tracker-query').focus();
+    clear($('ext-tracker-results'));
+    setText($('ext-tracker-current'), 'Loading mappings…');
+    apiGet('/api/trackers/item?id=' + encodeURIComponent(state.trackerItemKey)).then(function (res) {
+      if (!res.ok) {
+        setText($('ext-tracker-current'), 'Play at least 1 episode or open episode list to match.');
+        return;
+      }
+      var maps = (res.data && res.data.mappings) || {};
+      var keys = Object.keys(maps);
+      if (!keys.length) {
+        setText($('ext-tracker-current'), 'Not matched to any tracker yet.');
+      } else {
+        setText($('ext-tracker-current'), 'Linked: ' + keys.map(function (k) {
+          return k.toUpperCase() + ' (' + (maps[k].title || maps[k].external_id) + ')';
+        }).join(' · '));
+      }
+    });
+  }
+
+  function searchTrackers() {
+    var provider = $('ext-tracker-provider').value;
+    var q = ($('ext-tracker-query').value || '').trim();
+    if (!q) { return; }
+    var kind = provider === 'trakt' ? 'show' : 'anime';
+    apiGet('/api/trackers/search?provider=' + encodeURIComponent(provider) + '&kind=' + kind + '&q=' + encodeURIComponent(q)).then(function (res) {
+      var box = $('ext-tracker-results');
+      clear(box);
+      if (!res.ok) {
+        var msg = document.createElement('p');
+        msg.className = 'ext-muted';
+        setText(msg, (res.data && res.data.error) || 'Search failed.');
+        box.appendChild(msg);
+        return;
+      }
+      var list = (res.data && res.data.results) || [];
+      for (var i = 0; i < list.length; i++) {
+        (function (hit) {
+          var row = document.createElement('div');
+          row.className = 'ext-tracker-item';
+          var label = document.createElement('span');
+          setText(label, (hit.title || '') + (hit.year ? ' (' + hit.year + ')' : ''));
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'ext-btn primary';
+          setText(btn, 'Match');
+          btn.addEventListener('click', function () {
+            apiPost('/api/trackers/match', {
+              id: state.trackerItemKey,
+              provider: provider,
+              external_id: String(hit.id),
+              title: hit.title || '',
+              year: hit.year || null
+            }).then(function (mres) {
+              if (mres.ok) { openTrackerModal(); }
+            });
+          });
+          row.appendChild(label);
+          row.appendChild(btn);
+          box.appendChild(row);
+        })(list[i]);
+      }
+    });
+  }
+
+  function init() {
+    apiGet('/api/auth/session').then(function (sres) {
+      var d = (sres && sres.data) || {};
+      applyThemePrefs(d.preferences);
+      if (d.auth_required && !d.authenticated) {
+        $('ext-gate').hidden = false;
+        return;
+      }
+      $('ext-main').hidden = false;
+      if (d.user) {
+        setText($('ext-who'), (d.user.display_name || d.user.username) + ' (@' + d.user.username + ')');
+        if (d.user.role === 'admin') { $('ext-admin-link').hidden = false; }
+      }
+      apiGet('/api/extensions').then(function (eres) {
+        if (!eres.ok) {
+          showAlert((eres.data && eres.data.error) || 'Extensions unavailable.');
+          return;
+        }
+        state.sources = (eres.data && eres.data.sources) || [];
+        var params = new URLSearchParams(window.location.search);
+        var qExt = params.get('ext') || '';
+        var qItem = params.get('item') || '';
+        if (qExt) { state.activeExt = qExt; }
+        else if (state.sources.length) { state.activeExt = state.sources[0].id; }
+
+        renderSourcePills();
+        renderFilters();
+        if (qExt && qItem) {
+          openDetail(qExt, qItem, 'sources');
+        } else if (state.activeExt) {
+          loadBrowse();
+        }
+      });
+    });
+
+    $('ext-tab-sources').addEventListener('click', function () { showView('sources'); });
+    $('ext-tab-library').addEventListener('click', function () { showView('library'); loadLibrary(); });
+    $('ext-tab-search').addEventListener('click', function () { showView('search'); });
+
+    $('ext-mode-popular').addEventListener('click', function () {
+      state.mode = 'popular';
+      state.page = 1;
+      state.query = '';
+      loadBrowse();
+    });
+    $('ext-mode-latest').addEventListener('click', function () {
+      state.mode = 'latest';
+      state.page = 1;
+      state.query = '';
+      loadBrowse();
+    });
+    $('ext-src-search-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      state.query = ($('ext-src-search-input').value || '').trim();
+      state.mode = state.query ? 'search' : 'popular';
+      state.page = 1;
+      loadBrowse();
+    });
+    $('ext-page-prev').addEventListener('click', function () {
+      if (state.page > 1) { state.page--; loadBrowse(); }
+    });
+    $('ext-page-next').addEventListener('click', function () {
+      state.page++;
+      loadBrowse();
+    });
+    $('ext-global-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      runGlobalSearch(($('ext-global-input').value || '').trim());
+    });
+    $('ext-detail-back').addEventListener('click', function () {
+      showView(state.previousView === 'library' ? 'library' : (state.previousView === 'search' ? 'search' : 'sources'));
+    });
+    $('ext-fav-btn').addEventListener('click', function () {
+      if (!state.detail || !state.detail.anime) { return; }
+      var remove = !!state.detail.in_library;
+      apiPost('/api/extensions/library', {
+        action: remove ? 'remove' : 'add',
+        ext_id: state.detail.ext_id,
+        item_id: state.detail.anime.id,
+        title: state.detail.anime.title || '',
+        poster_url: state.detail.anime.poster_url || '',
+        media_type: state.detail.anime.media_type || 'anime'
+      }).then(function (res) {
+        if (!res.ok) { return; }
+        state.detail.in_library = !!res.data.in_library;
+        setText($('ext-fav-btn'), state.detail.in_library ? '✓ In favorites' : 'Add to favorites');
+        $('ext-fav-btn').classList.toggle('primary', !!state.detail.in_library);
+      });
+    });
+    $('ext-tracker-btn').addEventListener('click', openTrackerModal);
+    $('ext-tracker-close').addEventListener('click', closeTrackerModal);
+    $('ext-tracker-search-btn').addEventListener('click', searchTrackers);
+    $('ext-tracker-sync-btn').addEventListener('click', function () {
+      if (!state.trackerItemKey) { return; }
+      apiPost('/api/trackers/sync', { id: state.trackerItemKey }).then(function (res) {
+        if (res.ok) { setText($('ext-tracker-current'), 'Queued sync to tracker!'); }
+      });
+    });
+    document.addEventListener('keydown', function (ev) {
+      var modal = $('ext-tracker-modal');
+      if (!modal || modal.hidden) { return; }
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeTrackerModal();
+        return;
+      }
+      if (ev.key === 'Tab') {
+        var focusables = modal.querySelectorAll('button:not([disabled]), select:not([disabled]), input:not([disabled]), a[href]');
+        if (!focusables.length) { return; }
+        var first = focusables[0];
+        var last = focusables[focusables.length - 1];
+        if (ev.shiftKey && document.activeElement === first) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && document.activeElement === last) {
+          ev.preventDefault();
+          first.focus();
+        }
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

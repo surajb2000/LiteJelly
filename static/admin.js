@@ -117,6 +117,7 @@
       window.localStorage.setItem('litejelly_admin_tab', panelId);
     } catch (e) { /* private mode */ }
     if (panelId === 'panel-logs') { loadLogs(); }
+    if (panelId === 'panel-extensions') { loadExtensions(); }
     setAutoRefresh(panelId === 'panel-logs' && $('log-auto').checked);
   }
 
@@ -310,6 +311,8 @@
     ['online_metadata', false],
     ['allow_viewer_identify', true],
     ['require_viewer_login', true],
+    ['extensions_enabled', true],
+    ['extensions_allow_nsfw', false],
     ['auto_scan', true],
     ['log_to_file', true],
     ['log_to_console', false]
@@ -1724,12 +1727,415 @@
       setAutoRefresh(this.checked && !$('panel-logs').hidden);
     });
     $('rescan').addEventListener('click', rescanLibrary);
+    if ($('ext-repo-add')) { $('ext-repo-add').addEventListener('click', addExtRepo); }
+    if ($('ext-zip-install')) { $('ext-zip-install').addEventListener('click', installExtZip); }
+    if ($('ext-feed-install')) { $('ext-feed-install').addEventListener('click', installCustomFeed); }
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && !$('picker').hidden) { closePicker(); }
     });
 
     refreshSession().then(function (signedIn) {
       if (signedIn) { load(); }
+    });
+  }
+
+  // -- extensions management ----------------------------------------------
+
+  var extState = {
+    repos: [],
+    installed: [],
+    available: [],
+    dependencies: {},
+    users: [],
+    profiles: []
+  };
+
+  function extRenderProfileList() {
+    var box = $('ext-install-access');
+    if (!box) { return; }
+    clear(box);
+    var items = (extState.users && extState.users.length) ? extState.users : extState.profiles;
+    if (!items || !items.length) {
+      var empty = document.createElement('span');
+      empty.className = 'hint';
+      text(empty, 'Default profile will receive access.');
+      box.appendChild(empty);
+      return;
+    }
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var pid = item.profile_id != null ? item.profile_id : item.id;
+      var labelText = item.display_name || item.username || item.name || ('Profile ' + pid);
+      var lbl = document.createElement('label');
+      lbl.className = 'ext-access-item';
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'ext-install-profile-cb';
+      cb.value = String(pid);
+      cb.checked = true;
+      lbl.appendChild(cb);
+      lbl.appendChild(document.createTextNode(labelText));
+      box.appendChild(lbl);
+    }
+  }
+
+  function extSelectedInstallProfiles() {
+    var box = $('ext-install-access');
+    if (!box) { return null; }
+    var cbs = box.querySelectorAll('.ext-install-profile-cb');
+    if (!cbs.length) { return null; }
+    var out = [];
+    for (var i = 0; i < cbs.length; i++) {
+      if (cbs[i].checked) { out.push(Number(cbs[i].value)); }
+    }
+    return out;
+  }
+
+  function extRenderDeps() {
+    var box = $('ext-deps-list');
+    if (!box) { return; }
+    clear(box);
+    var deps = extState.dependencies || {};
+    var names = Object.keys(deps);
+    for (var i = 0; i < names.length; i++) {
+      var name = names[i];
+      var info = deps[name] || {};
+      var row = document.createElement('div');
+      row.className = 'ext-dep-row';
+      var left = document.createElement('div');
+      var strong = document.createElement('strong');
+      text(strong, name);
+      left.appendChild(strong);
+      var sub = document.createElement('div');
+      sub.className = 'ext-card-meta';
+      text(sub, info.purpose || '');
+      left.appendChild(sub);
+      var pill = document.createElement('span');
+      pill.className = 'pill ' + (info.installed ? 'ready' : 'unchecked');
+      text(pill, info.installed ? ('Installed' + (info.version ? ' v' + info.version : '')) : info.install_hint);
+      row.appendChild(left);
+      row.appendChild(pill);
+      box.appendChild(row);
+    }
+  }
+
+  function extRenderRepos() {
+    var box = $('ext-repo-list');
+    if (!box) { return; }
+    clear(box);
+    if (!extState.repos.length) {
+      var none = document.createElement('p');
+      none.className = 'hint';
+      text(none, 'No extension repositories added yet.');
+      box.appendChild(none);
+      return;
+    }
+    for (var i = 0; i < extState.repos.length; i++) {
+      (function (repo) {
+        var card = document.createElement('div');
+        card.className = 'ext-card-row';
+        var head = document.createElement('div');
+        head.className = 'ext-card-head';
+        var left = document.createElement('div');
+        var title = document.createElement('strong');
+        text(title, repo.name || repo.id);
+        left.appendChild(title);
+        var meta = document.createElement('div');
+        meta.className = 'ext-card-meta';
+        var count = (repo.manifest && repo.manifest.packages) ? repo.manifest.packages.length : 0;
+        text(meta, repo.url + ' (' + count + ' packages)');
+        left.appendChild(meta);
+        var btns = document.createElement('div');
+        btns.className = 'actions';
+        var syncBtn = document.createElement('button');
+        syncBtn.type = 'button';
+        syncBtn.className = 'btn';
+        text(syncBtn, 'Sync');
+        syncBtn.addEventListener('click', function () {
+          request('POST', '/api/admin/extensions/repo', { action: 'sync', repo_id: repo.id }).then(extApplyPayload);
+        });
+        var delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn danger';
+        text(delBtn, 'Remove');
+        delBtn.addEventListener('click', function () {
+          request('POST', '/api/admin/extensions/repo', { action: 'delete', repo_id: repo.id }).then(extApplyPayload);
+        });
+        btns.appendChild(syncBtn);
+        btns.appendChild(delBtn);
+        head.appendChild(left);
+        head.appendChild(btns);
+        card.appendChild(head);
+        if (repo.last_error) {
+          var errBox = document.createElement('div');
+          errBox.className = 'ext-warn-box';
+          text(errBox, 'Last sync error: ' + repo.last_error);
+          card.appendChild(errBox);
+        }
+        box.appendChild(card);
+      })(extState.repos[i]);
+    }
+  }
+
+  function extRenderAvailable() {
+    var box = $('ext-available-list');
+    if (!box) { return; }
+    clear(box);
+    if (!extState.available.length) {
+      return;
+    }
+    for (var i = 0; i < extState.available.length; i++) {
+      (function (pkg) {
+        var row = document.createElement('div');
+        row.className = 'ext-card-row';
+        var head = document.createElement('div');
+        head.className = 'ext-card-head';
+        var left = document.createElement('div');
+        var title = document.createElement('strong');
+        text(title, pkg.name + ' (v' + pkg.version + ')');
+        left.appendChild(title);
+        var meta = document.createElement('div');
+        meta.className = 'ext-card-meta';
+        text(meta, '[' + (pkg.lang || 'en').toUpperCase() + '] · ' + pkg.repo_name + (pkg.description ? ' — ' + pkg.description : ''));
+        left.appendChild(meta);
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn ' + (pkg.installed ? '' : 'primary');
+        text(btn, pkg.installed ? 'Update / Reinstall' : 'Install');
+        btn.addEventListener('click', function () {
+          showStatus('ext-install-status', 'Installing ' + pkg.name + '…');
+          request('POST', '/api/admin/extensions/install', {
+            action: 'repo',
+            repo_id: pkg.repo_id,
+            ext_id: pkg.id,
+            allowed_profile_ids: extSelectedInstallProfiles()
+          }).then(function (result) {
+            if (!result.ok) {
+              showStatus('ext-install-status', errorText(result, 'Install failed.'), 'error');
+              return;
+            }
+            showStatus('ext-install-status', 'Installed ' + pkg.name, 'ok');
+            extApplyPayload(result);
+          });
+        });
+        head.appendChild(left);
+        head.appendChild(btn);
+        row.appendChild(head);
+        if (pkg.missing_dependencies && pkg.missing_dependencies.length) {
+          var warn = document.createElement('div');
+          warn.className = 'ext-warn-box';
+          text(warn, 'Requires optional pip package: ' + pkg.missing_dependencies.map(function (d) { return d.install_hint; }).join(' ; '));
+          row.appendChild(warn);
+        }
+        box.appendChild(row);
+      })(extState.available[i]);
+    }
+  }
+
+  function extRenderInstalled() {
+    var box = $('ext-installed-list');
+    var countBadge = $('tab-ext-count');
+    if (countBadge) {
+      text(countBadge, String(extState.installed.length));
+      countBadge.hidden = extState.installed.length === 0;
+    }
+    if (!box) { return; }
+    clear(box);
+    if (!extState.installed.length) {
+      var none = document.createElement('p');
+      none.className = 'hint';
+      text(none, 'No extensions installed yet.');
+      box.appendChild(none);
+      return;
+    }
+    var profiles = (extState.users && extState.users.length) ? extState.users : extState.profiles;
+    for (var i = 0; i < extState.installed.length; i++) {
+      (function (ext) {
+        var row = document.createElement('div');
+        row.className = 'ext-card-row';
+        var head = document.createElement('div');
+        head.className = 'ext-card-head';
+        var left = document.createElement('div');
+        var title = document.createElement('strong');
+        text(title, ext.name + ' (v' + ext.version + ')');
+        left.appendChild(title);
+        var meta = document.createElement('div');
+        meta.className = 'ext-card-meta';
+        text(meta, ext.id + ' · ' + (ext.lang || 'en').toUpperCase() + (ext.description ? ' · ' + ext.description : ''));
+        left.appendChild(meta);
+
+        var btns = document.createElement('div');
+        btns.className = 'actions';
+        var toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'btn';
+        text(toggleBtn, ext.enabled ? 'Disable' : 'Enable');
+        toggleBtn.addEventListener('click', function () {
+          request('POST', '/api/admin/extensions/toggle', {
+            ext_id: ext.id,
+            enabled: !ext.enabled
+          }).then(extApplyPayload);
+        });
+        var uninstallBtn = document.createElement('button');
+        uninstallBtn.type = 'button';
+        uninstallBtn.className = 'btn danger';
+        text(uninstallBtn, 'Uninstall');
+        uninstallBtn.addEventListener('click', function () {
+          request('POST', '/api/admin/extensions/uninstall', { ext_id: ext.id }).then(extApplyPayload);
+        });
+        btns.appendChild(toggleBtn);
+        btns.appendChild(uninstallBtn);
+        head.appendChild(left);
+        head.appendChild(btns);
+        row.appendChild(head);
+
+        if (ext.missing_dependencies && ext.missing_dependencies.length) {
+          var depWarn = document.createElement('div');
+          depWarn.className = 'ext-warn-box';
+          text(depWarn, 'This extension needs: ' + ext.missing_dependencies.map(function (d) { return d.install_hint; }).join(' · ') + ' (will stay blocked until installed)');
+          row.appendChild(depWarn);
+        } else if (ext.load_error) {
+          var errWarn = document.createElement('div');
+          errWarn.className = 'ext-warn-box';
+          text(errWarn, ext.load_error);
+          row.appendChild(errWarn);
+        }
+
+        if (profiles && profiles.length) {
+          var accessBar = document.createElement('div');
+          accessBar.className = 'ext-access-row';
+          var labelLead = document.createElement('span');
+          labelLead.className = 'ext-card-meta';
+          text(labelLead, 'User access:');
+          accessBar.appendChild(labelLead);
+          var cbs = [];
+          for (var j = 0; j < profiles.length; j++) {
+            var prof = profiles[j];
+            var pid = prof.profile_id != null ? prof.profile_id : prof.id;
+            var lbl = document.createElement('label');
+            lbl.className = 'ext-access-item';
+            var cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.value = String(pid);
+            cb.checked = !!(ext.user_access && ext.user_access[String(pid)]);
+            cbs.push(cb);
+            lbl.appendChild(cb);
+            lbl.appendChild(document.createTextNode(prof.display_name || prof.username || prof.name || ('Profile ' + pid)));
+            accessBar.appendChild(lbl);
+          }
+          var saveAccessBtn = document.createElement('button');
+          saveAccessBtn.type = 'button';
+          saveAccessBtn.className = 'btn';
+          text(saveAccessBtn, 'Save access');
+          saveAccessBtn.addEventListener('click', (function (extId, boxCbs) {
+            return function () {
+              var allowed = [];
+              for (var k = 0; k < boxCbs.length; k++) {
+                if (boxCbs[k].checked) { allowed.push(Number(boxCbs[k].value)); }
+              }
+              request('POST', '/api/admin/extensions/toggle', {
+                ext_id: extId,
+                allowed_profile_ids: allowed
+              }).then(function (result) {
+                if (result.ok) { showStatus('ext-installed-status', 'Updated access for ' + extId, 'ok'); }
+                extApplyPayload(result);
+              });
+            };
+          })(ext.id, cbs));
+          accessBar.appendChild(saveAccessBtn);
+          row.appendChild(accessBar);
+        }
+
+        box.appendChild(row);
+      })(extState.installed[i]);
+    }
+  }
+
+  function extApplyPayload(result) {
+    if (!result || !result.ok) { return; }
+    var d = result.data || {};
+    extState.repos = d.repos || [];
+    extState.installed = d.installed || [];
+    extState.available = d.available || [];
+    extState.dependencies = d.dependencies || extState.dependencies;
+    if (d.users) { extState.users = d.users; }
+    if (d.profiles) { extState.profiles = d.profiles; }
+    extRenderDeps();
+    extRenderProfileList();
+    extRenderRepos();
+    extRenderAvailable();
+    extRenderInstalled();
+  }
+
+  function loadExtensions() {
+    request('GET', '/api/admin/extensions').then(function (result) {
+      if (result.ok) { extApplyPayload(result); }
+    });
+  }
+
+  function addExtRepo() {
+    var url = ($('ext-repo-url').value || '').trim();
+    var name = ($('ext-repo-name').value || '').trim();
+    if (!url) { showStatus('ext-repo-status', 'Enter a repository JSON URL.', 'error'); return; }
+    showStatus('ext-repo-status', 'Syncing repo…');
+    withBusy('ext-repo-add', function () {
+      return request('POST', '/api/admin/extensions/repo', { action: 'add', url: url, name: name }).then(function (result) {
+        if (!result.ok) {
+          showStatus('ext-repo-status', errorText(result, 'Repo sync failed.'), 'error');
+          return;
+        }
+        $('ext-repo-url').value = '';
+        $('ext-repo-name').value = '';
+        showStatus('ext-repo-status', 'Synced repository.', 'ok');
+        extApplyPayload(result);
+      });
+    });
+  }
+
+  function installExtZip() {
+    var input = $('ext-zip-file');
+    var file = input && input.files && input.files[0];
+    if (!file) { showStatus('ext-install-status', 'Choose a .zip or .ljext file first.', 'error'); return; }
+    showStatus('ext-install-status', 'Uploading bundle…');
+    var reader = new FileReader();
+    reader.onload = function () {
+      request('POST', '/api/admin/extensions/install', {
+        action: 'zip_base64',
+        zip_base64: String(reader.result || ''),
+        allowed_profile_ids: extSelectedInstallProfiles()
+      }).then(function (result) {
+        if (!result.ok) {
+          showStatus('ext-install-status', errorText(result, 'Upload failed.'), 'error');
+          return;
+        }
+        input.value = '';
+        showStatus('ext-install-status', 'Extension installed.', 'ok');
+        extApplyPayload(result);
+      });
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function installCustomFeed() {
+    var name = ($('ext-feed-name').value || '').trim() || 'Custom M3U / JSON Feed';
+    var url = ($('ext-feed-url').value || '').trim();
+    if (!url) { showStatus('ext-install-status', 'Enter a feed URL.', 'error'); return; }
+    var slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'custom_feed';
+    showStatus('ext-install-status', 'Adding feed extension…');
+    request('POST', '/api/admin/extensions/install', {
+      action: 'custom_feed',
+      ext_id: slug,
+      name: name,
+      feed_url: url,
+      allowed_profile_ids: extSelectedInstallProfiles()
+    }).then(function (result) {
+      if (!result.ok) {
+        showStatus('ext-install-status', errorText(result, 'Failed to add feed.'), 'error');
+        return;
+      }
+      $('ext-feed-url').value = '';
+      showStatus('ext-install-status', 'Added custom feed.', 'ok');
+      extApplyPayload(result);
     });
   }
 

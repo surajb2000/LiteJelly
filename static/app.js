@@ -184,6 +184,7 @@
    detailData: null,
    libraryScrollY: 0,
    heroVideoId: '',
+   returnUrl: '',
    canPopPlayer: false,
    columns: 4,
    ffmpegAvailable: false,
@@ -431,7 +432,8 @@
    series: params.series || '',
    season: params.season || 'all',
    detail: params.film || '',
-   watchId: params.watch || ''
+   watchId: params.watch || '',
+   returnTo: (params.return && params.return.indexOf('/extensions') === 0) ? params.return : ''
    };
   }
 
@@ -493,6 +495,7 @@
    state.genre = route.genre;
    state.sort = route.sort;
    state.query = route.query;
+   state.returnUrl = route.returnTo || '';
    if (el.searchInput) el.searchInput.value = state.query;
    if (el.sortSelect) el.sortSelect.value = state.sort;
    syncChipGroup(el.watchChips, 'watch');
@@ -1611,7 +1614,10 @@
   }
 
  async function openVideo(videoId, options) {
-   const video = state.videos.find(item => item.id === videoId);
+   let video = state.videos.find(item => item.id === videoId);
+   if (!video && videoId && videoId.indexOf('ext:') === 0) {
+    video = { id: videoId, title: 'Loading...', category: 'anime' };
+   }
    if (!video) return;
 
    if (state.playback) saveProgress(true);
@@ -1955,7 +1961,10 @@
    startSubtitleTicker();
    state.qualities = Array.isArray(plan.qualities) ? plan.qualities : [];
    if (plan.quality) state.quality = plan.quality;
-   const current = state.videos.find(item => item.id === plan.id);
+   let current = state.videos.find(item => item.id === plan.id);
+   if (!current && plan && plan.id && plan.id.indexOf('ext:') === 0) {
+    current = { id: plan.id, series_id: plan.item_key, series_title: plan.series_title, title: plan.title, episode_title: plan.title, category: 'anime' };
+   }
    state.trackScope = (current && (current.series_id || current.id)) || plan.id;
 
    updateOsdHeader(current, plan);
@@ -2196,6 +2205,12 @@
    // The resume rail is built server-side, so refresh it rather than guessing.
    loadLibrary({ silent: true });
 
+   if (state.returnUrl) {
+    const dest = state.returnUrl;
+    state.returnUrl = '';
+    window.location.href = dest;
+    return;
+   }
    const canPop = state.canPopPlayer || !!(window.history && history.state && history.state.pushed);
    state.canPopPlayer = false;
    if (!skipHistory && canPop && history.state && history.state.view === 'PLAYER') {

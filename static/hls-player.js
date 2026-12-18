@@ -37,6 +37,10 @@
     const metrics = ctx.metrics;
 
     if (!initial && !ctx.forceRestart && ctx.hlsActive()) {
+      if (plan.ext_hls_vod) {
+        video.currentTime = Math.max(0, target);
+        return;
+      }
       const rawLocal = target - hls.anchor + metrics.timelineBias;
       const minStart = typeof hls.minLocalStart === 'number' ? hls.minLocalStart : 0;
       if (rawLocal >= -0.25 && rawLocal >= minStart - 0.25) {
@@ -54,21 +58,25 @@
 
     let sessData = null;
     const reqAt = Date.now();
-    try {
-      const resp = await fetch(hlsSessionUrl(plan, point.ss, point.landing), {
-        cache: 'no-store',
-        signal: operation.signal
-      });
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      sessData = await resp.json();
-      if (!sessData || !sessData.ok || !sessData.playlist_url) {
-        throw new Error((sessData && sessData.error) || 'Invalid HLS session');
+    if (plan.ext_hls_vod) {
+      sessData = { ok: true, playlist_url: plan.hls_url, anchor: 0 };
+    } else {
+      try {
+        const resp = await fetch(hlsSessionUrl(plan, point.ss, point.landing), {
+          cache: 'no-store',
+          signal: operation.signal
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        sessData = await resp.json();
+        if (!sessData || !sessData.ok || !sessData.playlist_url) {
+          throw new Error((sessData && sessData.error) || 'Invalid HLS session');
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        if (!ctx.session.current(operation) || state.playback !== plan) return;
+        ctx.fallbackFromHls(err ? err.message : 'HLS request failed', target);
+        return;
       }
-    } catch (err) {
-      if (err && err.name === 'AbortError') return;
-      if (!ctx.session.current(operation) || state.playback !== plan) return;
-      ctx.fallbackFromHls(err ? err.message : 'HLS request failed', target);
-      return;
     }
     if (!ctx.session.current(operation) || state.playback !== plan) return;
     metrics.streamTtfbMs = Date.now() - reqAt;

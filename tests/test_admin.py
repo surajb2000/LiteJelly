@@ -263,6 +263,7 @@ class RestartRequiredTests(unittest.TestCase):
                 "panel-users",
                 "panel-library",
                 "panel-integrations",
+                "panel-extensions",
                 "panel-playback",
                 "panel-logs",
                 "panel-advanced",
