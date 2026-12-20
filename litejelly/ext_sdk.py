@@ -17,7 +17,8 @@ from urllib.parse import urlencode, urljoin
 import urllib.request
 import zlib
 
-from .ext_crypto import CRYPTOGRAPHY_AVAILABLE, CRYPTOGRAPHY_VERSION, ExtensionDependencyError
+from . import ext_crypto
+from .ext_crypto import ExtensionDependencyError
 from .ext_dom import BS4_AVAILABLE, BS4_VERSION, ExtDocument, require_bs4
 from .net import open_remote, validate_remote_url
 
@@ -57,8 +58,9 @@ def optional_dependency_status() -> dict[str, dict[str, Any]]:
             "purpose": "Full CSS4 HTML scraping compatibility for complex sources.",
         },
         "cryptography": {
-            "installed": CRYPTOGRAPHY_AVAILABLE,
-            "version": CRYPTOGRAPHY_VERSION,
+            # Read through the module so the live value (and test patches) apply.
+            "installed": ext_crypto.CRYPTOGRAPHY_AVAILABLE,
+            "version": ext_crypto.CRYPTOGRAPHY_VERSION,
             "install_hint": "pip install cryptography",
             "purpose": "AES-CBC/CTR decryption used by encrypted stream hosters.",
         },
