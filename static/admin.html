@@ -203,7 +203,7 @@
       <nav class="tabs" id="tabs" role="tablist">
         <button type="button" class="tab" role="tab" data-panel="panel-general" aria-selected="true">General</button>
         <button type="button" class="tab" role="tab" data-panel="panel-users" aria-selected="false"><span>Users</span><span id="tab-users-count" class="tab-count" hidden>0</span></button>
-        <button type="button" class="tab" role="tab" data-panel="panel-library" aria-selected="false">Library</button>
+        <button type="button" class="tab" role="tab" data-panel="panel-library" aria-selected="false"><span>Library</span><span id="tab-library-count" class="tab-count" hidden>0</span></button>
         <button type="button" class="tab" role="tab" data-panel="panel-integrations" aria-selected="false">Integrations</button>
         <button type="button" class="tab" role="tab" data-panel="panel-extensions" aria-selected="false"><span>Extensions</span><span id="tab-ext-count" class="tab-count" hidden>0</span></button>
         <button type="button" class="tab" role="tab" data-panel="panel-playback" aria-selected="false">Playback</button>
@@ -432,9 +432,15 @@
             Allow viewers to identify unrecognized files from the library
           </label>
           <p class="hint">
-            Lets anyone on the network match items in the Unrecognized bucket;
-            already recognized films, shows and anime stay locked to admins.
+            Lets viewers match items in the Unrecognized bucket directly; edits
+            suggested for already recognized films, shows and anime wait in the
+            Suggested edits queue below for admin approval.
           </p>
+        </div>
+        <div class="field" id="suggestions-wrap">
+          <label>Suggested edits</label>
+          <p id="suggestions-status" class="save-status" role="status"></p>
+          <div id="suggestions-list" class="users-list"></div>
         </div>
         <p class="hint">
           Fix badly named files or assign a whole folder to a series, anime, or

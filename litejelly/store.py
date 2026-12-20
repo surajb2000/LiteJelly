@@ -356,6 +356,30 @@ class ProgressStore:
                 PRIMARY KEY (profile_id, ext_id)
             )
         """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS identify_suggestions (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                profile_id      INTEGER NOT NULL,
+                submitted_by    TEXT NOT NULL DEFAULT '',
+                video_id        TEXT NOT NULL DEFAULT '',
+                dir_index       INTEGER,
+                folder          TEXT NOT NULL DEFAULT '',
+                scope           TEXT NOT NULL,
+                current_title   TEXT NOT NULL DEFAULT '',
+                current_kind    TEXT NOT NULL DEFAULT '',
+                current_year    INTEGER,
+                suggested_title TEXT NOT NULL,
+                suggested_kind  TEXT NOT NULL,
+                suggested_year  INTEGER,
+                poster_url      TEXT NOT NULL DEFAULT '',
+                backdrop_url    TEXT NOT NULL DEFAULT '',
+                note            TEXT NOT NULL DEFAULT '',
+                status          TEXT NOT NULL DEFAULT 'pending',
+                review_note     TEXT NOT NULL DEFAULT '',
+                created_at      REAL NOT NULL,
+                reviewed_at     REAL
+            )
+        """)
         self._conn.commit()
 
     def _prepare_profiles(self) -> None:
@@ -477,7 +501,7 @@ class ProgressStore:
                 "tracker_accounts", "tracker_app_configs", "tracker_queue",
                 "tracker_state", "tracker_links", "user_preferences",
                 "ext_user_access", "ext_library", "ext_progress",
-                "ext_stream_preferences",
+                "ext_stream_preferences", "identify_suggestions",
             ):
                 self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
             self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
@@ -810,7 +834,7 @@ class ProgressStore:
                 "tracker_accounts", "tracker_app_configs", "tracker_queue",
                 "tracker_state", "tracker_links", "user_preferences",
                 "ext_user_access", "ext_library", "ext_progress",
-                "ext_stream_preferences",
+                "ext_stream_preferences", "identify_suggestions",
             ):
                     self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
                 self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
@@ -2065,3 +2089,117 @@ class ProgressStore:
             "audio_type": audio_type,
             "quality": quality,
         }
+
+    # --- Metadata Edit Suggestions (Admin Approval Queue) --------------
+    def create_identify_suggestion(
+        self,
+        profile_id: int,
+        *,
+        submitted_by: str,
+        video_id: str,
+        dir_index: int | None,
+        folder: str,
+        scope: str,
+        current_title: str,
+        current_kind: str,
+        current_year: int | None,
+        suggested_title: str,
+        suggested_kind: str,
+        suggested_year: int | None,
+        poster_url: str = "",
+        backdrop_url: str = "",
+        note: str = "",
+    ) -> dict:
+        now = time.time()
+        with self._lock, self._conn:
+            pid = self._profile_or_default(profile_id)
+            cur = self._conn.execute(
+                """
+                INSERT INTO identify_suggestions (
+                    profile_id, submitted_by, video_id, dir_index, folder, scope,
+                    current_title, current_kind, current_year,
+                    suggested_title, suggested_kind, suggested_year,
+                    poster_url, backdrop_url, note, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+                """,
+                (
+                    pid,
+                    str(submitted_by or "")[:80],
+                    str(video_id or ""),
+                    int(dir_index) if dir_index is not None else None,
+                    str(folder or "")[:500],
+                    str(scope or "folder"),
+                    str(current_title or "")[:300],
+                    str(current_kind or "")[:32],
+                    int(current_year) if current_year is not None else None,
+                    str(suggested_title or "")[:300],
+                    str(suggested_kind or "")[:32],
+                    int(suggested_year) if suggested_year is not None else None,
+                    str(poster_url or "")[:1000],
+                    str(backdrop_url or "")[:1000],
+                    str(note or "")[:500],
+                    now,
+                ),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM identify_suggestions WHERE id = ?",
+                (cur.lastrowid,),
+            ).fetchone()
+        return dict(row)
+
+    def get_identify_suggestion(self, suggestion_id: int) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM identify_suggestions WHERE id = ?",
+                (int(suggestion_id),),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_identify_suggestions(self, status: str = "pending", limit: int = 100) -> list[dict]:
+        clean_status = str(status or "pending").strip().lower()
+        eff_limit = max(1, min(int(limit), 200))
+        with self._lock:
+            if clean_status == "all":
+                rows = self._conn.execute(
+                    "SELECT * FROM identify_suggestions ORDER BY created_at DESC LIMIT ?",
+                    (eff_limit,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM identify_suggestions WHERE status = ? ORDER BY created_at DESC LIMIT ?",
+                    (clean_status, eff_limit),
+                ).fetchall()
+        return [dict(row) for row in rows]
+
+    def count_pending_identify_suggestions(self) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) FROM identify_suggestions WHERE status = 'pending'"
+            ).fetchone()
+        return int(row[0]) if row else 0
+
+    def resolve_identify_suggestion(
+        self,
+        suggestion_id: int,
+        status: str,
+        review_note: str = "",
+    ) -> dict | None:
+        if status not in ("approved", "rejected"):
+            raise ValueError("Invalid suggestion status")
+        now = time.time()
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                """
+                UPDATE identify_suggestions
+                SET status = ?, review_note = ?, reviewed_at = ?
+                WHERE id = ? AND status = 'pending'
+                """,
+                (status, str(review_note or "")[:500], now, int(suggestion_id)),
+            )
+            if cur.rowcount == 0:
+                return None
+            row = self._conn.execute(
+                "SELECT * FROM identify_suggestions WHERE id = ?",
+                (int(suggestion_id),),
+            ).fetchone()
+        return dict(row) if row else None

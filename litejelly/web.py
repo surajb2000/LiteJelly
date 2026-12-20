@@ -455,6 +455,8 @@ class Application:
             ("POST", "/api/admin/images/clear"): AdminRoutes.admin_images_clear,
             ("GET", "/api/admin/library/items"): AdminRoutes.admin_library_items,
             ("POST", "/api/admin/library/identify"): AdminRoutes.admin_library_identify,
+            ("GET", "/api/admin/suggestions"): AdminRoutes.admin_suggestions,
+            ("POST", "/api/admin/suggestions/resolve"): AdminRoutes.admin_suggestions_resolve,
             ("POST", "/api/admin/encoder/test"): AdminRoutes.admin_encoder_test,
             ("GET", "/api/admin/session"): AdminRoutes.admin_session,
             ("POST", "/api/admin/setup"): AdminRoutes.admin_setup,
@@ -1445,12 +1447,6 @@ class Routes:
             if video is None or not _user_allows_video(app, viewer, video):
                 h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
                 return
-            if not is_admin and video.category != "unrecognized":
-                h.send_api_error(
-                    HTTPStatus.FORBIDDEN,
-                    "Only unrecognized items can be searched by viewers",
-                )
-                return
         q = (query.get("q", [""])[0] or "").strip()[:300]
         if not q:
             h.send_api_error(HTTPStatus.BAD_REQUEST, "Search query is required")
@@ -1506,6 +1502,69 @@ class Routes:
             # One uniform answer so restricted viewers cannot probe hidden folders.
             if not targets or not all(_user_allows_video(app, viewer, v) for v in targets):
                 h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
+                return
+            if any(v.category != "unrecognized" for v in targets):
+                scope = str(body.get("scope") or "").strip().lower()
+                kind = str(body.get("kind") or "").strip().lower()
+                title = str(body.get("title") or "").strip()[:300]
+                if scope not in ("folder", "file"):
+                    h.send_api_error(HTTPStatus.BAD_REQUEST, "Scope must be 'folder' or 'file'")
+                    return
+                if kind not in ("movies", "shows", "anime"):
+                    h.send_api_error(HTTPStatus.BAD_REQUEST, "Kind must be movies, shows, or anime")
+                    return
+                if not title:
+                    h.send_api_error(HTTPStatus.BAD_REQUEST, "Title is required")
+                    return
+                year_val = None
+                if body.get("year") not in (None, ""):
+                    try:
+                        parsed_year = int(body["year"])
+                        if 1800 <= parsed_year <= 2200:
+                            year_val = parsed_year
+                        else:
+                            raise ValueError
+                    except (TypeError, ValueError):
+                        h.send_api_error(HTTPStatus.BAD_REQUEST, "Year must be between 1800 and 2200")
+                        return
+                poster_url = str(body.get("poster_url") or "").strip()
+                backdrop_url = str(body.get("backdrop_url") or "").strip()
+                if poster_url and not poster_url.startswith("https://"):
+                    poster_url = ""
+                if backdrop_url and not backdrop_url.startswith("https://"):
+                    backdrop_url = ""
+                anchor = targets[0]
+                profile = Routes._profile(h, body.get("profile"), viewer=viewer)
+                if profile is None:
+                    return
+                submitter = str(
+                    (viewer or {}).get("display_name")
+                    or (viewer or {}).get("username")
+                    or "Viewer"
+                )
+                saved = app.progress.create_identify_suggestion(
+                    profile,
+                    submitted_by=submitter,
+                    video_id=anchor.id,
+                    dir_index=anchor.dir_index,
+                    folder=anchor.folder or "",
+                    scope=scope,
+                    current_title=getattr(anchor, "series_title", "") or anchor.title or anchor.name or "",
+                    current_kind=anchor.category or "",
+                    current_year=anchor.year,
+                    suggested_title=title,
+                    suggested_kind=kind,
+                    suggested_year=year_val,
+                    poster_url=poster_url,
+                    backdrop_url=backdrop_url,
+                    note=str(body.get("note") or "").strip(),
+                )
+                h.send_json({
+                    "ok": True,
+                    "queued": True,
+                    "suggestion": saved,
+                    "message": "Edit submitted for admin approval",
+                }, status=HTTPStatus.ACCEPTED)
                 return
             wait = app.rescan_cooldown_remaining()
             if wait > 0:

@@ -915,10 +915,17 @@
     const scoped = state.season === 'all'
      ? episodes : episodes.filter(row => String(row.season) === state.season);
     const scope = state.season === 'all' ? 'all' : 'season';
-    return [
+    const actions = [
      { label: 'Mark ' + scope + ' watched', run: () => bulkMark(scoped, true) },
      { label: 'Mark ' + scope + ' unwatched', run: () => bulkMark(scoped, false) }
     ];
+    if (deps.openIdentify && episodes.length && (state.allowViewerIdentify || state.isAdmin)) {
+     actions.push({
+      label: state.isAdmin ? 'Fix match' : 'Suggest edit',
+      run: () => deps.openIdentify(episodes[0].id, el.seriesMoreBtn)
+     });
+    }
+    return actions;
    });
    bindTrackers(state.seriesId, data.category || 'shows', data.title || '');
 
@@ -974,9 +981,16 @@
    bindMoreMenu(() => {
     const watched = watchStateOf(video) === 'watched';
     const row = { id: video.id, duration: (state.progress[video.id] || {}).duration || 0 };
-    return [
+    const actions = [
      { label: watched ? 'Mark as unwatched' : 'Mark as watched', run: () => bulkMark([row], !watched) }
     ];
+    if (deps.openIdentify && (state.allowViewerIdentify || state.isAdmin)) {
+     actions.push({
+      label: state.isAdmin ? 'Fix match' : 'Suggest edit',
+      run: () => deps.openIdentify(video.id, el.seriesMoreBtn)
+     });
+    }
+    return actions;
    });
    bindTrackers(video.id, video.category || 'movies', video.title || video.name || '');
 

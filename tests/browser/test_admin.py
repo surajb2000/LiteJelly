@@ -123,6 +123,8 @@ class AdminKeyTests(unittest.TestCase):
                 return
         elif parsed.path == "/api/admin/library/items":
             data = getattr(self, "identify_listing", {"ok": True, "items": [], "folders": []})
+        elif parsed.path == "/api/admin/suggestions":
+            data = getattr(self, "suggestions_listing", {"ok": True, "suggestions": [], "pending_count": 0})
         elif parsed.path == "/api/admin/library/identify":
             body = json.loads(route.request.post_data or "{}")
             self.identify_posts = getattr(self, "identify_posts", [])

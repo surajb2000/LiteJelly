@@ -57,12 +57,14 @@
    }
   }
    if (!video) return;
-   if (video.category !== 'unrecognized' && !state.isAdmin) return;
    if (!state.allowViewerIdentify && !state.isAdmin) return;
+   const isSuggestion = video.category !== 'unrecognized' && !state.isAdmin;
 
    const hasFolder = !!(video.folder && String(video.folder).trim());
    const defaultScope = hasFolder ? 'folder' : 'file';
-   const defaultKind = (video.season !== null && video.season !== undefined) ? 'shows' : 'movies';
+   const defaultKind = (video.category === 'movies' || video.category === 'shows' || video.category === 'anime')
+    ? video.category
+    : ((video.season !== null && video.season !== undefined) ? 'shows' : 'movies');
    const initialTitle = suggestIdentifyQuery(video, defaultScope);
 
    state.identifyReturnFocus = triggerEl || document.activeElement;
@@ -73,7 +75,8 @@
    scope: defaultScope,
    posterUrl: '',
    backdropUrl: '',
-   matchedTitle: ''
+   matchedTitle: '',
+   isSuggestion: isSuggestion
    };
 
    el.identifySub.textContent = video.folder
@@ -85,8 +88,11 @@
    el.identifyQuery.value = initialTitle;
    el.identifyTitle.value = initialTitle;
    el.identifyYear.value = video.year ? String(video.year) : '';
-   el.identifySearchStatus.textContent = '';
+   el.identifySearchStatus.textContent = isSuggestion
+    ? 'Already recognized — edits are sent to Admin for approval before updating .nfo files.'
+    : '';
    el.identifyResults.replaceChildren();
+   el.identifySave.textContent = isSuggestion ? 'Submit suggestion' : 'Save match';
    el.identifySave.disabled = false;
    el.identifySearchBtn.disabled = false;
 
@@ -275,6 +281,10 @@
     throw new Error((body && body.error) || 'Could not save match');
    }
    closeIdentifyModal();
+   if (body && body.queued) {
+    showToast(body.message || 'Edit submitted for admin approval');
+    return;
+   }
    showToast('Identified: ' + title);
    await loadLibrary({ silent: true });
    } catch (err) {

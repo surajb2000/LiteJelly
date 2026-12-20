@@ -4140,6 +4140,7 @@
    announce: announce,
     openVideo: openVideo,
    openTrackers: openTrackersModal,
+   openIdentify: openIdentifyModal,
    autoTrackerSync: autoTrackerSync,
    syncUrl: syncUrl,
    glidePill: glidePill,

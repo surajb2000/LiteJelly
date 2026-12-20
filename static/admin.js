@@ -117,6 +117,7 @@
       window.localStorage.setItem('litejelly_admin_tab', panelId);
     } catch (e) { /* private mode */ }
     if (panelId === 'panel-logs') { loadLogs(); }
+    if (panelId === 'panel-library') { loadSuggestions(); }
     if (panelId === 'panel-extensions') { loadExtensions(); }
     syncDirtyState();
     setAutoRefresh(panelId === 'panel-logs' && $('log-auto').checked);
@@ -632,6 +633,97 @@
         showStatus('id-status', 'Saved ' + result.data.nfo + ' and rescanned', 'ok');
         load();
       });
+    });
+  }
+
+  // -- suggested metadata edits queue ------------------------------------
+
+  function setSuggestionsBadge(count) {
+    var badge = $('tab-library-count');
+    if (!badge) { return; }
+    var n = Number(count) || 0;
+    badge.hidden = n <= 0;
+    text(badge, String(n));
+  }
+
+  function formatSuggestionMeta(item) {
+    var parts = [];
+    if (item.current_title) {
+      parts.push(item.current_title + (item.current_kind ? ' (' + item.current_kind + ')' : ''));
+    }
+    var target = (item.suggested_title || '') + (item.suggested_kind ? ' (' + item.suggested_kind + (item.suggested_year ? ', ' + item.suggested_year : '') + ')' : '');
+    return (parts.length ? parts.join('') + ' \u2192 ' : '') + target;
+  }
+
+  function resolveSuggestion(id, action) {
+    showStatus('suggestions-status', action === 'approve' ? 'Applying match\u2026' : 'Rejecting\u2026');
+    request('POST', '/api/admin/suggestions/resolve', { id: id, action: action }).then(function (result) {
+      if (!result.ok) {
+        showStatus('suggestions-status', errorText(result, 'Action failed'), 'error');
+        return;
+      }
+      showStatus('suggestions-status', action === 'approve' ? 'Approved and rescanned.' : 'Suggestion rejected.', 'ok');
+      setSuggestionsBadge(result.data.pending_count);
+      loadSuggestions();
+      if (action === 'approve') { load(); }
+    });
+  }
+
+  function renderSuggestions(items, pendingCount) {
+    var list = $('suggestions-list');
+    if (!list) { return; }
+    clear(list);
+    setSuggestionsBadge(pendingCount);
+    if (!items || !items.length) {
+      var empty = document.createElement('p');
+      empty.className = 'hint';
+      empty.appendChild(document.createTextNode('No pending edits from viewers.'));
+      list.appendChild(empty);
+      return;
+    }
+    for (var i = 0; i < items.length; i++) {
+      (function (item) {
+        var row = document.createElement('div');
+        row.className = 'user-row';
+        var info = document.createElement('div');
+        info.className = 'user-meta';
+        var title = document.createElement('strong');
+        title.appendChild(document.createTextNode(formatSuggestionMeta(item)));
+        var sub = document.createElement('span');
+        sub.className = 'hint';
+        var by = item.submitted_by || 'Viewer';
+        var where = item.scope === 'folder' && item.folder ? ('Folder: ' + item.folder) : 'Single file';
+        sub.appendChild(document.createTextNode('By ' + by + ' \u00b7 ' + where));
+        info.appendChild(title);
+        info.appendChild(sub);
+
+        var actions = document.createElement('div');
+        actions.className = 'user-actions';
+        var approve = document.createElement('button');
+        approve.type = 'button';
+        approve.className = 'btn';
+        approve.appendChild(document.createTextNode('Approve'));
+        approve.addEventListener('click', function () { resolveSuggestion(item.id, 'approve'); });
+        var reject = document.createElement('button');
+        reject.type = 'button';
+        reject.className = 'btn danger';
+        reject.appendChild(document.createTextNode('Reject'));
+        reject.addEventListener('click', function () { resolveSuggestion(item.id, 'reject'); });
+        actions.appendChild(approve);
+        actions.appendChild(reject);
+
+        row.appendChild(info);
+        row.appendChild(actions);
+        list.appendChild(row);
+      })(items[i]);
+    }
+  }
+
+  function loadSuggestions() {
+    if (!$('suggestions-list')) { return; }
+    request('GET', '/api/admin/suggestions?status=pending').then(function (result) {
+      if (!result.ok) { return; }
+      renderSuggestions(result.data.suggestions || [], result.data.pending_count || 0);
     });
   }
 
@@ -1587,6 +1679,7 @@
       loadProfiles();
       loadUsers();
       loadIdentifyItems();
+      loadSuggestions();
       // The remembered tab may have been opened before signing in, when its own data request was refused.
       if (!$('panel-extensions').hidden) { loadExtensions(); }
       if (!$('panel-logs').hidden) { loadLogs(); }

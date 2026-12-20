@@ -1131,11 +1131,12 @@ class LiveServerTests(unittest.TestCase):
             self.assertEqual(img_res.status, 200)
             self.assertTrue(img_res.read().startswith(b"\xff\xd8"))
 
-        # Viewer search & identify are refused on already-recognized items.
+        # Viewer identify on already-recognized items queues a suggestion for admin approval
+        # instead of overwriting .nfo directly.
         conn.request("GET", f"/api/library/search?q=Show&kind=shows&video_id={recognized['id']}")
-        refused_search = conn.getresponse()
-        self.assertEqual(refused_search.status, 403)
-        refused_search.read()
+        search_res = conn.getresponse()
+        self.assertEqual(search_res.status, 200)
+        search_res.read()
 
         conn.request(
             "POST",
@@ -1145,12 +1146,75 @@ class LiveServerTests(unittest.TestCase):
                 "scope": "file",
                 "video_id": recognized["id"],
                 "kind": "movies",
-                "title": "Hijacked",
+                "title": "Suggested Fix",
             }),
         )
-        refused_id = conn.getresponse()
-        self.assertEqual(refused_id.status, 403)
-        refused_id.read()
+        queued_res = conn.getresponse()
+        self.assertEqual(queued_res.status, 202)
+        queued_body = json.loads(queued_res.read())
+        self.assertTrue(queued_body["queued"])
+        sid = queued_body["suggestion"]["id"]
+        self.assertEqual(self.app.library.get(recognized["id"]).category, "shows")
+        self.assertEqual(self.app.progress.count_pending_identify_suggestions(), 1)
+
+        # Non-admin cannot read or resolve the admin approval queue.
+        conn.request("GET", "/api/admin/suggestions")
+        denied_q = conn.getresponse()
+        self.assertEqual(denied_q.status, 401)
+        denied_q.read()
+
+        # Admin can reject a suggestion without touching .nfo.
+        admin_token = self.app.sessions.create("admin")
+        admin_headers = {
+            **WRITE_HEADERS,
+            "Cookie": f"litejelly_admin={admin_token}",
+            "X-LiteJelly-Admin": "1",
+        }
+        conn.request("GET", "/api/admin/suggestions?status=pending", headers={"Cookie": f"litejelly_admin={admin_token}"})
+        list_res = conn.getresponse()
+        self.assertEqual(list_res.status, 200)
+        self.assertEqual(json.loads(list_res.read())["pending_count"], 1)
+
+        conn.request(
+            "POST",
+            "/api/admin/suggestions/resolve",
+            headers=admin_headers,
+            body=json.dumps({"id": sid, "action": "reject"}),
+        )
+        rej_res = conn.getresponse()
+        self.assertEqual(rej_res.status, 200)
+        self.assertEqual(json.loads(rej_res.read())["pending_count"], 0)
+        self.assertEqual(self.app.library.get(recognized["id"]).category, "shows")
+
+        # Approving a queued suggestion writes the .nfo and rescans.
+        conn.request(
+            "POST",
+            "/api/library/identify",
+            headers=WRITE_HEADERS,
+            body=json.dumps({
+                "scope": "file",
+                "video_id": recognized["id"],
+                "kind": "anime",
+                "title": "Approved Anime",
+            }),
+        )
+        queued2_res = conn.getresponse()
+        self.assertEqual(queued2_res.status, 202)
+        sid2 = json.loads(queued2_res.read())["suggestion"]["id"]
+
+        conn.request(
+            "POST",
+            "/api/admin/suggestions/resolve",
+            headers=admin_headers,
+            body=json.dumps({"id": sid2, "action": "approve"}),
+        )
+        app_res = conn.getresponse()
+        self.assertEqual(app_res.status, 200)
+        app_body = json.loads(app_res.read())
+        self.assertEqual(app_body["pending_count"], 0)
+        self.assertEqual(app_body["suggestion"]["status"], "approved")
+        self.assertEqual(self.app.library.get(recognized["id"]).category, "anime")
+        self.assertEqual(self.app.library.get(recognized["id"]).title, "Approved Anime")
 
         # Disabled viewer identify blocks non-admin on unrecognized items too.
         self.app.config.allow_viewer_identify = False

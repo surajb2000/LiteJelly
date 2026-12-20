@@ -943,6 +943,86 @@ class AdminRoutes:
         h.send_json(result)
 
     @staticmethod
+    def admin_suggestions(h, query):
+        """List viewer-submitted metadata fix suggestions awaiting review."""
+        if not h.require_admin(query):
+            return
+        status_filter = str(query.get("status", ["pending"])[0] or "pending").strip().lower()
+        if status_filter not in ("pending", "approved", "rejected", "all"):
+            status_filter = "pending"
+        items = h.app.progress.list_identify_suggestions(status=status_filter)
+        pending_count = h.app.progress.count_pending_identify_suggestions()
+        h.send_json({
+            "ok": True,
+            "suggestions": items,
+            "pending_count": pending_count,
+        })
+
+    @staticmethod
+    def admin_suggestions_resolve(h, query):
+        """Approve (apply .nfo + rescan) or reject a pending viewer suggestion."""
+        if not h.require_admin(query, write=True):
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        try:
+            suggestion_id = int(body.get("id"))
+        except (TypeError, ValueError):
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Valid suggestion id is required")
+            return
+        action = str(body.get("action") or "").strip().lower()
+        if action not in ("approve", "reject"):
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Action must be 'approve' or 'reject'")
+            return
+        review_note = str(body.get("review_note") or "").strip()[:500]
+        suggestion = h.app.progress.get_identify_suggestion(suggestion_id)
+        if suggestion is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Suggestion not found")
+            return
+        if suggestion["status"] != "pending":
+            h.send_api_error(HTTPStatus.CONFLICT, f"Suggestion already {suggestion['status']}")
+            return
+
+        if action == "reject":
+            updated = h.app.progress.resolve_identify_suggestion(
+                suggestion_id, "rejected", review_note=review_note,
+            )
+            h.send_json({
+                "ok": True,
+                "suggestion": updated,
+                "pending_count": h.app.progress.count_pending_identify_suggestions(),
+            })
+            return
+
+        identify_payload = {
+            "scope": suggestion["scope"],
+            "kind": suggestion["suggested_kind"],
+            "title": suggestion["suggested_title"],
+            "year": suggestion["suggested_year"],
+            "poster_url": suggestion["poster_url"],
+            "backdrop_url": suggestion["backdrop_url"],
+            "video_id": suggestion["video_id"],
+            "dir_index": suggestion["dir_index"],
+            "folder": suggestion["folder"],
+        }
+        status, err, result = apply_library_identify(
+            h.app, identify_payload, require_unrecognized=False,
+        )
+        if result is None:
+            h.send_api_error(status, err)
+            return
+        updated = h.app.progress.resolve_identify_suggestion(
+            suggestion_id, "approved", review_note=review_note,
+        )
+        h.send_json({
+            "ok": True,
+            "suggestion": updated,
+            "applied": result,
+            "pending_count": h.app.progress.count_pending_identify_suggestions(),
+        })
+
+    @staticmethod
     def admin_opensubtitles(h, query):
         """What is configured, never including the password."""
         if not h.require_admin(query):
