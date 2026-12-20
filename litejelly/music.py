@@ -13,9 +13,28 @@ import subprocess
 import threading
 from typing import Any
 
+from .paths import prune_cache_bytes
+
+try:
+    import mutagen  # type: ignore[import-not-found]
+    MUTAGEN_AVAILABLE = True
+    MUTAGEN_VERSION = str(getattr(mutagen, "version_string", "") or "")
+except ImportError:
+    mutagen = None  # type: ignore[assignment]
+    MUTAGEN_AVAILABLE = False
+    MUTAGEN_VERSION = ""
+
 log = logging.getLogger("litejelly.music")
 
-AUDIO_EXTENSIONS = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav"}
+AUDIO_EXTENSIONS = {
+    ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav",
+    ".wma", ".ape", ".wv", ".dsf", ".dff", ".aiff", ".aif",
+}
+
+BROWSER_TRANSCODE_EXTS = {".wma", ".ape", ".wv", ".dsf", ".dff", ".aiff", ".aif"}
+LOSSLESS_EXTS = {".flac", ".wav", ".ape", ".wv", ".dsf", ".dff", ".aiff", ".aif"}
+LOSSLESS_CODECS = {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "wavpack", "ape", "dsd_lsbf", "dsd_msbf", "dsd_lsbf_planar", "dsd_msbf_planar"}
+MUSIC_COVER_CACHE_BYTES = 128 * 1024 * 1024
 
 AUDIO_MIMES = {
     ".mp3": "audio/mpeg",
@@ -25,7 +44,39 @@ AUDIO_MIMES = {
     ".ogg": "audio/ogg",
     ".opus": "audio/ogg; codecs=opus",
     ".wav": "audio/wav",
+    ".wma": "audio/x-ms-wma",
+    ".ape": "audio/x-ape",
+    ".wv": "audio/x-wavpack",
+    ".dsf": "audio/x-dsf",
+    ".dff": "audio/x-dff",
+    ".aiff": "audio/aiff",
+    ".aif": "audio/aiff",
 }
+
+
+def format_quality_badge(
+    ext: str,
+    *,
+    codec: str = "",
+    sample_rate: int = 0,
+    bit_depth: int = 0,
+    bitrate: int = 0,
+) -> tuple[bool, bool, str]:
+    """Return ``(lossless, hi_res, label)`` for an audio track."""
+    clean_ext = str(ext or "").lower().lstrip(".")
+    clean_codec = str(codec or "").lower()
+    lossless = (f".{clean_ext}" in LOSSLESS_EXTS) or (clean_codec in LOSSLESS_CODECS)
+    hi_res = bool(lossless and (bit_depth >= 24 or sample_rate > 48000))
+    label_codec = clean_codec.upper() if clean_codec and not clean_codec.startswith("pcm_") else clean_ext.upper()
+    if lossless and sample_rate > 0:
+        khz = f"{sample_rate / 1000:.1f}".rstrip("0").rstrip(".")
+        if bit_depth > 0:
+            return lossless, hi_res, f"{bit_depth}-bit/{khz} kHz {label_codec}".strip()
+        return lossless, hi_res, f"{khz} kHz {label_codec}".strip()
+    if bitrate > 0:
+        kbps = round(bitrate / 1000) if bitrate > 2000 else round(bitrate)
+        return lossless, hi_res, f"{kbps} kbps {label_codec}".strip()
+    return lossless, hi_res, label_codec
 
 COVER_NAMES = (
     "cover.jpg", "cover.jpeg", "cover.png", "cover.webp",
@@ -181,6 +232,14 @@ class MusicTrack:
     root_path: str
     cover_path: str = ""
     has_cover: bool = False
+    sample_rate: int = 0
+    bit_depth: int = 0
+    bitrate: int = 0
+    codec: str = ""
+    lossless: bool = False
+    hi_res: bool = False
+    quality_badge: str = ""
+    needs_transcode: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -248,18 +307,111 @@ class MusicLibrary:
         except OSError as exc:
             log.debug("Could not persist music tag cache: %s", exc)
 
-    def _probe_tags(self, full_path: Path, size: int, mtime: float) -> dict[str, Any]:
+    def _extract_mutagen_cover(self, audio_file: Any, full_path: Path) -> str:
+        if self.cache_dir is None:
+            return ""
+        raw_bytes: bytes | None = None
+        mime = "image/jpeg"
+        try:
+            pics = getattr(audio_file, "pictures", None)
+            if pics:
+                raw_bytes = bytes(pics[0].data)
+                mime = str(getattr(pics[0], "mime", "") or mime).lower()
+            elif getattr(audio_file, "tags", None):
+                tags = audio_file.tags
+                for key in list(tags.keys()):
+                    low = str(key).lower()
+                    if low.startswith("apic"):
+                        frame = tags[key]
+                        raw_bytes = bytes(frame.data)
+                        mime = str(getattr(frame, "mime", "") or mime).lower()
+                        break
+                    if low == "covr" and tags[key]:
+                        item = tags[key][0]
+                        raw_bytes = bytes(item)
+                        fmt = getattr(item, "imageformat", 0)
+                        mime = "image/png" if fmt == 14 else "image/jpeg"
+                        break
+        except Exception:
+            return ""
+        if not raw_bytes:
+            return ""
+        suffix = ".png" if "png" in mime else (".webp" if "webp" in mime else ".jpg")
+        digest = hashlib.sha256(str(full_path).encode("utf-8")).hexdigest()[:24]
+        cover_dir = self.cache_dir / "music_covers"
+        out_path = cover_dir / f"{digest}{suffix}"
+        try:
+            cover_dir.mkdir(parents=True, exist_ok=True)
+            if not out_path.is_file():
+                out_path.write_bytes(raw_bytes)
+                prune_cache_bytes(cover_dir, MUSIC_COVER_CACHE_BYTES)
+            return str(out_path)
+        except OSError:
+            return ""
+
+    def _probe_with_mutagen(self, full_path: Path) -> tuple[dict[str, Any], str] | None:
+        if not MUTAGEN_AVAILABLE or mutagen is None:
+            return None
+        try:
+            audio = mutagen.File(str(full_path), easy=False)
+            easy = mutagen.File(str(full_path), easy=True)
+        except Exception:
+            return None
+        if audio is None:
+            return None
+
+        def _first(key: str) -> str:
+            if easy is None:
+                return ""
+            val = easy.get(key)
+            if isinstance(val, (list, tuple)) and val:
+                return str(val[0]).strip()
+            return str(val).strip() if val is not None else ""
+
+        info = getattr(audio, "info", None)
+        duration = float(getattr(info, "length", 0.0) or 0.0)
+        sample_rate = int(getattr(info, "sample_rate", 0) or 0)
+        bit_depth = int(getattr(info, "bits_per_sample", 0) or 0)
+        bitrate = int(getattr(info, "bitrate", 0) or 0)
+        codec = str(getattr(info, "codec", "") or type(audio).__name__.replace("MP4", "alac" if bit_depth else "aac")).lower()
+        tags = {
+            "title": _first("title"),
+            "artist": _first("artist"),
+            "album": _first("album"),
+            "album_artist": _first("albumartist"),
+            "track_no": _parse_int_pair(_first("tracknumber")),
+            "disc_no": _parse_int_pair(_first("discnumber")),
+            "year": _parse_year(_first("date") or _first("originaldate")),
+            "genre": _first("genre"),
+            "duration": round(max(0.0, duration), 2),
+            "sample_rate": sample_rate,
+            "bit_depth": bit_depth,
+            "bitrate": bitrate,
+            "codec": codec,
+        }
+        embedded_cover = self._extract_mutagen_cover(audio, full_path)
+        return tags, embedded_cover
+
+    def _probe_tags(self, full_path: Path, size: int, mtime: float) -> tuple[dict[str, Any], str]:
         key = f"{full_path}"
         cached = self._tag_cache.get(key)
         if cached and cached.get("size") == size and cached.get("mtime") == mtime:
-            return cached.get("tags") or {}
+            if cached.get("v") == 2:
+                return cached.get("tags") or {}, str(cached.get("cover") or "")
+
+        mut_res = self._probe_with_mutagen(full_path)
+        if mut_res is not None:
+            tags, emb_cover = mut_res
+            self._tag_cache[key] = {"v": 2, "size": size, "mtime": mtime, "tags": tags, "cover": emb_cover}
+            return tags, emb_cover
+
         if not self.ffprobe_bin:
-            return {}
+            return {}, ""
         try:
             proc = subprocess.run(
                 [
                     self.ffprobe_bin, "-v", "quiet", "-print_format", "json",
-                    "-show_format", str(full_path),
+                    "-show_format", "-show_streams", "-select_streams", "a:0", str(full_path),
                 ],
                 capture_output=True,
                 text=True,
@@ -267,16 +419,30 @@ class MusicLibrary:
                 check=False,
             )
             if proc.returncode != 0 or not proc.stdout:
-                return {}
+                return {}, ""
             data = json.loads(proc.stdout)
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
-            return {}
+            return {}, ""
         fmt = data.get("format") or {}
+        stream = (data.get("streams") or [{}])[0] if isinstance(data.get("streams"), list) else {}
         raw_tags = {str(k).lower(): str(v).strip() for k, v in (fmt.get("tags") or {}).items() if v is not None}
         try:
             duration = max(0.0, float(fmt.get("duration") or 0.0))
         except (TypeError, ValueError):
             duration = 0.0
+        try:
+            sample_rate = int(stream.get("sample_rate") or 0)
+        except (TypeError, ValueError):
+            sample_rate = 0
+        try:
+            bit_depth = int(stream.get("bits_per_raw_sample") or stream.get("bits_per_sample") or 0)
+        except (TypeError, ValueError):
+            bit_depth = 0
+        try:
+            bitrate = int(stream.get("bit_rate") or fmt.get("bit_rate") or 0)
+        except (TypeError, ValueError):
+            bitrate = 0
+        codec = str(stream.get("codec_name") or "").lower()
         tags = {
             "title": raw_tags.get("title", ""),
             "artist": raw_tags.get("artist", ""),
@@ -287,9 +453,13 @@ class MusicLibrary:
             "year": _parse_year(raw_tags.get("date") or raw_tags.get("year") or raw_tags.get("originaldate")),
             "genre": raw_tags.get("genre", ""),
             "duration": round(duration, 2),
+            "sample_rate": sample_rate,
+            "bit_depth": bit_depth,
+            "bitrate": bitrate,
+            "codec": codec,
         }
-        self._tag_cache[key] = {"size": size, "mtime": mtime, "tags": tags}
-        return tags
+        self._tag_cache[key] = {"v": 2, "size": size, "mtime": mtime, "tags": tags, "cover": ""}
+        return tags, ""
 
     def scan(self, force: bool = False) -> list[MusicTrack]:
         del force
@@ -323,7 +493,7 @@ class MusicLibrary:
                         rel = full.relative_to(base).as_posix()
                         fallback = _parse_filename_meta(rel)
                         before_len = len(self._tag_cache)
-                        probed = self._probe_tags(full, stat.st_size, stat.st_mtime)
+                        probed, embedded_cover = self._probe_tags(full, stat.st_size, stat.st_mtime)
                         if len(self._tag_cache) != before_len:
                             dirty = True
 
@@ -336,10 +506,18 @@ class MusicLibrary:
                         year = probed.get("year") or fallback["year"]
                         genre = str(probed.get("genre") or "")
                         duration = float(probed.get("duration") or 0.0)
+                        sample_rate = int(probed.get("sample_rate") or 0)
+                        bit_depth = int(probed.get("bit_depth") or 0)
+                        bitrate = int(probed.get("bitrate") or 0)
+                        codec = str(probed.get("codec") or "").lower()
+                        lossless, hi_res, quality_badge = format_quality_badge(
+                            ext, codec=codec, sample_rate=sample_rate, bit_depth=bit_depth, bitrate=bitrate,
+                        )
+                        needs_transcode = ext in BROWSER_TRANSCODE_EXTS
 
                         if folder_path not in cover_cache:
                             cover_cache[folder_path] = _find_folder_cover(folder_path, base)
-                        cover_path = cover_cache[folder_path]
+                        cover_path = embedded_cover if (embedded_cover and Path(embedded_cover).is_file()) else cover_cache[folder_path]
 
                         tracks.append(MusicTrack(
                             id=_make_id(root_key, rel),
@@ -363,6 +541,14 @@ class MusicLibrary:
                             root_path=root_key,
                             cover_path=cover_path,
                             has_cover=bool(cover_path),
+                            sample_rate=sample_rate,
+                            bit_depth=bit_depth,
+                            bitrate=bitrate,
+                            codec=codec,
+                            lossless=lossless,
+                            hi_res=hi_res,
+                            quality_badge=quality_badge,
+                            needs_transcode=needs_transcode,
                         ))
             except OSError as exc:
                 log.warning("Could not scan music directory %s: %s", entry.path, exc)

@@ -14,7 +14,7 @@ from unittest import mock
 from litejelly.auth import hash_password
 from litejelly.config import Config, MediaDir
 from litejelly.library import Library
-from litejelly.music import MusicLibrary, build_music_payload, parse_lrc
+from litejelly.music import MusicLibrary, build_music_payload, format_quality_badge, parse_lrc
 from litejelly.web import Application, create_server
 
 
@@ -86,6 +86,55 @@ class MusicScannerTests(unittest.TestCase):
                 # Rescanning unchanged file uses the cached tags without calling ffprobe.
                 music.scan()
                 self.assertEqual(run_mock.call_count, 1)
+
+    def test_hires_badges_dsd_transcode_flag_and_mutagen_embedded_cover(self):
+        self.assertEqual(
+            format_quality_badge(".flac", codec="flac", sample_rate=96000, bit_depth=24),
+            (True, True, "24-bit/96 kHz FLAC"),
+        )
+        self.assertEqual(
+            format_quality_badge(".flac", codec="flac", sample_rate=44100, bit_depth=16),
+            (True, False, "16-bit/44.1 kHz FLAC"),
+        )
+        self.assertEqual(
+            format_quality_badge(".mp3", codec="mp3", bitrate=320000),
+            (False, False, "320 kbps MP3"),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mdir = root / "music"
+            mdir.mkdir()
+            (mdir / "master.flac").write_bytes(b"fLaC" + b"\x00" * 64)
+            (mdir / "tape.dsf").write_bytes(b"DSD " + b"\x00" * 64)
+
+            class _FakePic:
+                data = b"\x89PNG\r\n\x1a\n" + b"pic"
+                mime = "image/png"
+
+            class _FakeAudio:
+                pictures = [_FakePic()]
+                tags = None
+                info = mock.Mock(length=180.0, sample_rate=96000, bits_per_sample=24, bitrate=2800000, codec="flac")
+
+            class _FakeEasy:
+                def get(self, key):
+                    return {"title": ["Masterpiece"], "artist": ["HiRes Artist"], "album": ["Studio"], "tracknumber": ["1/5"]}.get(key)
+
+            fake_mutagen = mock.Mock()
+            fake_mutagen.File.side_effect = lambda _p, easy=False: _FakeEasy() if easy else _FakeAudio()
+
+            dirs = [MediaDir(path=str(mdir), content_type="music")]
+            music = MusicLibrary(dirs, cache_dir=root / "cache")
+            with mock.patch("litejelly.music.MUTAGEN_AVAILABLE", True), \
+                 mock.patch("litejelly.music.mutagen", fake_mutagen):
+                tracks = music.scan()
+            by_ext = {t.extension: t for t in tracks}
+            self.assertTrue(by_ext["flac"].hi_res)
+            self.assertEqual(by_ext["flac"].quality_badge, "24-bit/96 kHz FLAC")
+            self.assertTrue(by_ext["flac"].has_cover)
+            self.assertFalse(by_ext["flac"].needs_transcode)
+            self.assertTrue(by_ext["dsf"].needs_transcode)
 
 
 class MusicHttpRoutesTests(unittest.TestCase):
@@ -177,6 +226,13 @@ class MusicHttpRoutesTests(unittest.TestCase):
         self.assertEqual(st, 206)
         self.assertEqual(raw, b"0123456789")
         self.assertEqual(hdrs.get("Content-Range"), "bytes 0-9/1000")
+
+        # Invalid transcode format returns 400; missing ffmpeg returns 503.
+        st, _h, _raw, _c = self._req("GET", f"/media/music?id={alpha_id}&transcode=ogg", headers=auth)
+        self.assertEqual(st, 400)
+        with mock.patch.object(self.app.tools, "ffmpeg", None):
+            st, _h, _raw, _c = self._req("GET", f"/media/music?id={alpha_id}&transcode=flac", headers=auth)
+            self.assertEqual(st, 503)
 
         # Cover serves PNG bytes.
         st, hdrs, raw, _c = self._req("GET", f"/api/music/cover?id={alpha_id}", headers=auth)

@@ -1,4 +1,7 @@
 # Optional recommended dependencies.
 # LiteJelly also boots and runs on pure Python 3.10+ stdlib without installing these;
-# when Pillow is present, posters/backdrops/avatars are downscaled and cached as WebP.
+# when Pillow is present, posters/backdrops/avatars are downscaled and cached as WebP;
+# when mutagen is present, music tags and embedded album covers are read directly in
+# Python (falling back to ffprobe and folder cover art when absent).
 pillow>=10.0.0
+mutagen>=1.47.0

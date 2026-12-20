@@ -5,9 +5,10 @@ from __future__ import annotations
 from http import HTTPStatus
 from pathlib import Path
 
+from .ffmpeg import popen_quiet
 from .music import build_music_payload, find_lyrics_path, parse_lrc
 from .paths import resolve_within
-from .streaming import serve_file_range
+from .streaming import CHUNK_SIZE, serve_file_range
 
 
 def _viewer_allows_track(viewer: dict | None, track) -> bool:
@@ -80,7 +81,57 @@ class MusicRoutes:
         if not target.is_file():
             h.send_api_error(HTTPStatus.NOT_FOUND, "Track file missing")
             return
-        serve_file_range(h, target, content_type=track.mime)
+        transcode = str(query.get("transcode", [""])[0] or "").strip().lower()
+        if not transcode:
+            serve_file_range(h, target, content_type=track.mime)
+            return
+        if transcode not in ("flac", "mp3"):
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "transcode must be 'flac' or 'mp3'")
+            return
+        ffmpeg_bin = getattr(h.app.tools, "ffmpeg", None)
+        if not ffmpeg_bin:
+            h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, "FFmpeg is required for audio transcoding")
+            return
+        if transcode == "flac":
+            cmd = [ffmpeg_bin, "-nostdin", "-hide_banner", "-loglevel", "error",
+                   "-i", str(target), "-vn", "-c:a", "flac", "-f", "flac", "pipe:1"]
+            out_mime = "audio/flac"
+        else:
+            cmd = [ffmpeg_bin, "-nostdin", "-hide_banner", "-loglevel", "error",
+                   "-i", str(target), "-vn", "-c:a", "libmp3lame", "-b:a", "320k", "-f", "mp3", "pipe:1"]
+            out_mime = "audio/mpeg"
+        if getattr(h, "_head_only", False):
+            h.send_bytes(b"", out_mime)
+            return
+        proc = popen_quiet(cmd)
+        if not h.app.track_stream(proc):
+            proc.terminate()
+            h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, "Server is shutting down")
+            return
+        try:
+            h.close_connection = True
+            h.begin_response(HTTPStatus.OK, {
+                "Content-Type": out_mime,
+                "Cache-Control": "no-store",
+                "Connection": "close",
+                "Accept-Ranges": "none",
+            })
+            while True:
+                chunk = proc.stdout.read(CHUNK_SIZE)
+                if not chunk or not h.write_body(chunk):
+                    break
+        finally:
+            if proc.stdout is not None:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except (OSError, Exception):
+                pass
+            h.app.forget_stream(proc)
 
     @staticmethod
     def lyrics(h, query):

@@ -45,8 +45,13 @@
     return '/api/music/cover?id=' + encodeURIComponent(trackId) + '&w=' + (size || 320);
   }
 
-  function streamUrl(trackId) {
-    return '/media/music?id=' + encodeURIComponent(trackId);
+  function streamUrl(trackId, transcode) {
+    var base = '/media/music?id=' + encodeURIComponent(trackId);
+    return transcode ? (base + '&transcode=' + encodeURIComponent(transcode)) : base;
+  }
+
+  function preferredTranscode(track) {
+    return track && track.lossless ? 'flac' : 'mp3';
   }
 
   function renderArt(container, trackId, fallbackText, isRound) {
@@ -153,6 +158,13 @@
 
     var dur = document.createElement('span');
     dur.className = 'track-dur';
+    if (track.quality_badge) {
+      var pill = document.createElement('span');
+      pill.className = 'quality-pill' + (track.hi_res ? ' is-hires' : '');
+      pill.appendChild(document.createTextNode(track.hi_res ? ('HI-RES \u00b7 ' + track.quality_badge) : track.quality_badge));
+      meta.appendChild(document.createTextNode(' '));
+      meta.appendChild(pill);
+    }
     dur.appendChild(document.createTextNode(track.duration > 0 ? formatTime(track.duration) : '—'));
 
     row.appendChild(num);
@@ -524,9 +536,11 @@
     var audio = $('music-audio');
     $('mini-player').hidden = false;
     $('mp-title').textContent = track.title;
-    $('mp-artist').textContent = track.artist + ' \u00b7 ' + track.album;
+    $('mp-artist').textContent = track.artist + ' \u00b7 ' + track.album +
+      (track.quality_badge ? (' \u00b7 ' + (track.hi_res ? 'HI-RES ' : '') + track.quality_badge) : '');
     renderArt($('mp-cover'), track.has_cover ? track.id : '', track.title, false);
-    audio.src = streamUrl(track.id);
+    audio.dataset.transcoded = track.needs_transcode ? '1' : '';
+    audio.src = streamUrl(track.id, track.needs_transcode ? preferredTranscode(track) : '');
     audio.play().catch(function () {});
     updateMediaSession(track);
     loadLyrics(track.id);
@@ -622,6 +636,14 @@
     audio.addEventListener('play', function () { syncPlayButtons(true); });
     audio.addEventListener('pause', function () { syncPlayButtons(false); scheduleSaveState(); });
     audio.addEventListener('ended', function () { nextTrack(true); });
+    audio.addEventListener('error', function () {
+      var cur = state.queue[state.queueIndex];
+      if (cur && !audio.dataset.transcoded) {
+        audio.dataset.transcoded = '1';
+        audio.src = streamUrl(cur.id, preferredTranscode(cur));
+        audio.play().catch(function () {});
+      }
+    });
     audio.addEventListener('timeupdate', function () {
       $('mp-elapsed').textContent = formatTime(audio.currentTime);
       if (audio.duration > 0) {
