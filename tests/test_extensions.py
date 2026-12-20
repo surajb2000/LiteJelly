@@ -1047,6 +1047,112 @@ class ExtensionNetworkPolicyTests(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_artwork_rejects_svg_sandboxes_images_and_keys_cache_by_headers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp)
+
+            svg_sink = _MemorySink()
+            ext_proxy.proxy_artwork(
+                svg_sink, cache_dir, "https://cdn.example.test/evil.svg",
+                opener=lambda _req, _t, _h: _FakeResp(b"<svg></svg>", headers={"Content-Type": "image/svg+xml"}),
+            )
+            self.assertEqual(svg_sink.status, 415)
+
+            seen = []
+
+            def img_opener(req, _t, _h):
+                auth = req.get_header("Authorization") or ""
+                seen.append(auth)
+                return _FakeResp(f"img:{auth}".encode("utf-8"), headers={"Content-Type": "image/png"})
+
+            sink1 = _MemorySink()
+            ext_proxy.proxy_artwork(
+                sink1, cache_dir, "https://cdn.example.test/poster.png",
+                cdn_headers={"Authorization": "Bearer a"}, opener=img_opener,
+            )
+            self.assertEqual(sink1.status, 200)
+            self.assertEqual(sink1.headers.get("Content-Security-Policy"), "sandbox")
+            self.assertEqual(bytes(sink1.body), b"img:Bearer a")
+
+            sink2 = _MemorySink()
+            ext_proxy.proxy_artwork(
+                sink2, cache_dir, "https://cdn.example.test/poster.png",
+                cdn_headers={"Authorization": "Bearer b"}, opener=img_opener,
+            )
+            self.assertEqual(bytes(sink2.body), b"img:Bearer b")
+            self.assertEqual(seen, ["Bearer a", "Bearer b"])
+
+    def test_rewrite_m3u8_handles_iframe_playlist_and_propagates_ext_id(self):
+        issued = []
+
+        def issue_token(*, url, headers, allowed_hosts, kind, ext_id=""):
+            issued.append((url, kind, ext_id))
+            return f"t{len(issued)}"
+
+        manifest = (
+            "#EXTM3U\n"
+            '#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=86000,URI="iframes.m3u8"\n'
+            "#EXT-X-STREAM-INF:BANDWIDTH=1000000\n"
+            "main.m3u8\n"
+        )
+        out = ext_proxy.rewrite_m3u8_playlist(
+            manifest,
+            "https://origin.example.test/v/master.m3u8",
+            cdn_headers={},
+            allowed_hosts=(),
+            issue_token=issue_token,
+            ext_id="demo_ext",
+        )
+        self.assertIn('/media/ext/hls?tok=t1', out)
+        self.assertEqual(issued, [
+            ("https://origin.example.test/v/iframes.m3u8", "hls", "demo_ext"),
+            ("https://origin.example.test/v/main.m3u8", "hls", "demo_ext"),
+        ])
+
+    def test_revoking_extension_access_blocks_existing_media_token(self):
+        from types import SimpleNamespace
+        from litejelly.ext_routes import _check_media_token_access
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(app_dir=Path(tmp))
+            (Path(tmp) / "data").mkdir(parents=True, exist_ok=True)
+            store = ProgressStore(cfg.db_path)
+            try:
+                mgr = ExtensionManager(store, cfg)
+                alice = store.create_user("alice", "hash")
+                pid = int(alice["profile_id"])
+                manifest = dict(SAMPLE_EXT_MANIFEST, id="tok_ext", name="Tok Ext")
+                mgr.install_zip_bytes(
+                    _make_zip_bytes({
+                        "manifest.json": json.dumps(manifest).encode("utf-8"),
+                        "source.py": SAMPLE_EXT_PY.encode("utf-8"),
+                    }),
+                    allowed_profile_ids=[pid],
+                )
+                tok = mgr.issue_media_token(url="https://cdn.example.test/a.mp4", ext_id="tok_ext")
+                entry = mgr.get_media_token(tok)
+
+                class _FakeHandler:
+                    def __init__(self):
+                        self.errors = []
+                        self.app = SimpleNamespace(extensions=mgr)
+
+                    def resolve_profile(self, _raw, viewer=None):
+                        return int(viewer["profile_id"])
+
+                    def send_api_error(self, status, message, extra=None):
+                        self.errors.append((int(status), message))
+
+                h_ok = _FakeHandler()
+                self.assertTrue(_check_media_token_access(h_ok, alice, entry))
+
+                store.set_extension_access("tok_ext", [])
+                h_revoked = _FakeHandler()
+                self.assertFalse(_check_media_token_access(h_revoked, alice, entry))
+                self.assertEqual(h_revoked.errors[0][0], 403)
+            finally:
+                store.close()
+
 
 if __name__ == "__main__":
     unittest.main()

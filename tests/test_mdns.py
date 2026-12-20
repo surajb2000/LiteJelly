@@ -216,6 +216,32 @@ class MdnsResponderLifecycleTests(unittest.TestCase):
         self.assertIn("10.123.45.6", ips)
         self.assertEqual(ips[0], "192.168.43.1")
 
+    def test_stop_sends_goodbye_per_interface(self):
+        import socket
+
+        if_ips = []
+        sent = []
+
+        class _MultiSock:
+            def setsockopt(self, level, optname, value):
+                if level == socket.IPPROTO_IP and optname == socket.IP_MULTICAST_IF:
+                    if_ips.append(socket.inet_ntoa(value))
+
+            def sendto(self, data, addr):
+                sent.append((data, addr))
+
+            def close(self):
+                pass
+
+        responder = MdnsResponder(ip_provider=lambda: ["192.168.88.7", "192.168.43.1"])
+        responder._sock = _MultiSock()
+        responder._hostname = "litejelly.local"
+        responder._last_ips = ["192.168.88.7", "192.168.43.1"]
+        responder.stop()
+        self.assertEqual(if_ips, ["192.168.88.7", "192.168.43.1"])
+        self.assertEqual(len(sent), 2)
+        self.assertTrue(all(addr == (MDNS_ADDR, MDNS_PORT) for _d, addr in sent))
+
 
 if __name__ == "__main__":
     unittest.main()

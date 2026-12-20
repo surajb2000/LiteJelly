@@ -12,7 +12,8 @@ from .extensions import ExtensionAccessError, ext_item_key
 from .paths import resolve_within
 
 
-def _tokenize_artwork(app, raw_url: str, *, allowed_hosts: tuple[str, ...] = (), headers: dict | None = None) -> str:
+def _tokenize_artwork(app, raw_url: str, *, allowed_hosts: tuple[str, ...] = (),
+                      headers: dict | None = None, ext_id: str = "") -> str:
     text = str(raw_url or "").strip()
     if not text or not text.startswith(("http://", "https://")):
         return ""
@@ -21,6 +22,7 @@ def _tokenize_artwork(app, raw_url: str, *, allowed_hosts: tuple[str, ...] = (),
         headers=headers or {},
         allowed_hosts=allowed_hosts,
         kind="art",
+        ext_id=ext_id,
     )
     return "/media/ext/art?" + urllib.parse.urlencode({"tok": tok})
 
@@ -38,17 +40,37 @@ def _original_artwork_url(app, raw_url) -> str:
     return ""
 
 
-def _rewrite_anime_images(app, item: dict, *, allowed_hosts: tuple[str, ...] = (), headers: dict | None = None) -> dict:
+def _rewrite_anime_images(app, item: dict, *, allowed_hosts: tuple[str, ...] = (),
+                          headers: dict | None = None, ext_id: str = "") -> dict:
     out = dict(item)
     if out.get("poster_url", "").startswith(("http://", "https://")):
-        proxied = _tokenize_artwork(app, out["poster_url"], allowed_hosts=allowed_hosts, headers=headers)
+        proxied = _tokenize_artwork(
+            app, out["poster_url"], allowed_hosts=allowed_hosts, headers=headers, ext_id=ext_id,
+        )
         if proxied:
             out["poster_url"] = proxied
     if out.get("banner_url", "").startswith(("http://", "https://")):
-        proxied_banner = _tokenize_artwork(app, out["banner_url"], allowed_hosts=allowed_hosts, headers=headers)
+        proxied_banner = _tokenize_artwork(
+            app, out["banner_url"], allowed_hosts=allowed_hosts, headers=headers, ext_id=ext_id,
+        )
         if proxied_banner:
             out["banner_url"] = proxied_banner
     return out
+
+
+def _check_media_token_access(h, viewer, entry) -> bool:
+    """Re-verify viewer permission on tokens tied to an extension (revocation-safe)."""
+    if not getattr(entry, "ext_id", ""):
+        return True
+    profile = h.resolve_profile("", viewer=viewer)
+    if profile is None:
+        return False
+    try:
+        h.app.extensions.require_profile_access(profile, entry.ext_id)
+    except Exception as exc:
+        _handle_ext_error(h, exc)
+        return False
+    return True
 
 
 def _handle_ext_error(h, exc: Exception) -> None:
@@ -131,7 +153,7 @@ class ExtRoutes:
 
         hosts, img_headers = app.extensions.artwork_policy(rec)
         result["items"] = [
-            _rewrite_anime_images(app, item, allowed_hosts=hosts, headers=img_headers)
+            _rewrite_anime_images(app, item, allowed_hosts=hosts, headers=img_headers, ext_id=ext_id)
             for item in result["items"]
         ]
         h.send_json(result)
@@ -159,11 +181,13 @@ class ExtRoutes:
             return
 
         hosts, img_headers = app.extensions.artwork_policy(rec)
-        payload["anime"] = _rewrite_anime_images(app, payload["anime"], allowed_hosts=hosts, headers=img_headers)
+        payload["anime"] = _rewrite_anime_images(
+            app, payload["anime"], allowed_hosts=hosts, headers=img_headers, ext_id=ext_id,
+        )
         for ep in payload["episodes"]:
             if ep.get("thumbnail_url", "").startswith(("http://", "https://")):
                 ep["thumbnail_url"] = _tokenize_artwork(
-                    app, ep["thumbnail_url"], allowed_hosts=hosts, headers=img_headers,
+                    app, ep["thumbnail_url"], allowed_hosts=hosts, headers=img_headers, ext_id=ext_id,
                 )
         h.send_json(payload)
 
@@ -185,7 +209,7 @@ class ExtRoutes:
             rec = app.progress.get_installed_extension(grp["ext_id"]) or {}
             hosts, img_headers = app.extensions.artwork_policy(rec)
             grp["items"] = [
-                _rewrite_anime_images(app, item, allowed_hosts=hosts, headers=img_headers)
+                _rewrite_anime_images(app, item, allowed_hosts=hosts, headers=img_headers, ext_id=grp["ext_id"])
                 for item in grp["items"]
             ]
         h.send_json({"results": groups})
@@ -219,7 +243,7 @@ class ExtRoutes:
             if eid not in policies:
                 policies[eid] = app.extensions.artwork_policy(record_for(eid))
             hosts, img_headers = policies[eid]
-            return _tokenize_artwork(app, raw_url, allowed_hosts=hosts, headers=img_headers)
+            return _tokenize_artwork(app, raw_url, allowed_hosts=hosts, headers=img_headers, ext_id=eid)
 
         rows = []
         for row in app.progress.list_ext_library(profile, ext_id=ext_id):
@@ -357,13 +381,15 @@ class ExtRoutes:
 
     @staticmethod
     def proxy_stream(h, query):
-        ok, _viewer = h.require_viewer()
+        ok, viewer = h.require_viewer()
         if not ok:
             return
         tok = str(query.get("tok", [""])[0] or "").strip()
         entry = h.app.extensions.get_media_token(tok)
         if entry is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Expired or invalid stream token")
+            return
+        if not _check_media_token_access(h, viewer, entry):
             return
         ext_proxy.proxy_stream(
             h,
@@ -376,7 +402,7 @@ class ExtRoutes:
 
     @staticmethod
     def proxy_hls(h, query):
-        ok, _viewer = h.require_viewer()
+        ok, viewer = h.require_viewer()
         if not ok:
             return
         tok = str(query.get("tok", [""])[0] or "").strip()
@@ -384,24 +410,29 @@ class ExtRoutes:
         if entry is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Expired or invalid HLS token")
             return
+        if not _check_media_token_access(h, viewer, entry):
+            return
         ext_proxy.proxy_hls_playlist(
             h,
             h.app.extensions,
             entry.url,
             entry.headers,
             entry.allowed_hosts,
+            ext_id=entry.ext_id,
             opener=h.app.extensions._remote_opener,
         )
 
     @staticmethod
     def proxy_hls_asset(h, query):
-        ok, _viewer = h.require_viewer()
+        ok, viewer = h.require_viewer()
         if not ok:
             return
         tok = str(query.get("tok", [""])[0] or "").strip()
         entry = h.app.extensions.get_media_token(tok)
         if entry is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Expired or invalid segment token")
+            return
+        if not _check_media_token_access(h, viewer, entry):
             return
         ext_proxy.proxy_hls_asset(
             h,
@@ -413,13 +444,15 @@ class ExtRoutes:
 
     @staticmethod
     def proxy_sub(h, query):
-        ok, _viewer = h.require_viewer()
+        ok, viewer = h.require_viewer()
         if not ok:
             return
         tok = str(query.get("tok", [""])[0] or "").strip()
         entry = h.app.extensions.get_media_token(tok)
         if entry is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Expired or invalid subtitle token")
+            return
+        if not _check_media_token_access(h, viewer, entry):
             return
         fmt = str(query.get("format", ["vtt"])[0] or "vtt").strip().lower()
         try:
@@ -438,13 +471,15 @@ class ExtRoutes:
 
     @staticmethod
     def proxy_art(h, query):
-        ok, _viewer = h.require_viewer()
+        ok, viewer = h.require_viewer()
         if not ok:
             return
         tok = str(query.get("tok", [""])[0] or "").strip()
         entry = h.app.extensions.get_media_token(tok)
         if entry is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Expired or invalid artwork token")
+            return
+        if not _check_media_token_access(h, viewer, entry):
             return
         ext_proxy.proxy_artwork(
             h,

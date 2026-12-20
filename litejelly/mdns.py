@@ -370,12 +370,26 @@ class MdnsResponder:
             self._active = False
 
         if sock is not None:
-            try:
-                goodbye = build_mdns_response(hostname, ips, ttl=0)
-                if goodbye:
-                    sock.sendto(goodbye, (MDNS_ADDR, MDNS_PORT))
-            except OSError:
-                pass
+            if ips:
+                sent_per_if = False
+                if hasattr(sock, "setsockopt"):
+                    for ip in ips:
+                        goodbye = build_mdns_response(hostname, [ip], ttl=0)
+                        if not goodbye:
+                            continue
+                        try:
+                            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+                            sock.sendto(goodbye, (MDNS_ADDR, MDNS_PORT))
+                            sent_per_if = True
+                        except OSError:
+                            pass
+                if not sent_per_if:
+                    try:
+                        goodbye = build_mdns_response(hostname, ips, ttl=0)
+                        if goodbye:
+                            sock.sendto(goodbye, (MDNS_ADDR, MDNS_PORT))
+                    except OSError:
+                        pass
             try:
                 sock.close()
             except OSError:
@@ -410,15 +424,16 @@ class MdnsResponder:
         """Join 224.0.0.251 on every interface IP (hotspot, Wi-Fi, Ethernet)."""
         if not hasattr(sock, "setsockopt"):
             return
-        for ip in ips:
-            if ip in self._joined_ips:
-                continue
-            try:
-                mreq = struct.pack("=4s4s", socket.inet_aton(MDNS_ADDR), socket.inet_aton(ip))
-                sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
-                self._joined_ips.add(ip)
-            except OSError:
-                pass
+        with self._lock:
+            for ip in ips:
+                if ip in self._joined_ips:
+                    continue
+                try:
+                    mreq = struct.pack("=4s4s", socket.inet_aton(MDNS_ADDR), socket.inet_aton(ip))
+                    sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+                    self._joined_ips.add(ip)
+                except OSError:
+                    pass
 
     def _announce(self, sock: socket.socket, ips: list[str], target: tuple[str, int] | None = None,
                   query_id: int = 0, *, question: tuple[int, int] | None = None,
@@ -437,7 +452,8 @@ class MdnsResponder:
                 except OSError:
                     pass
             return
-        self._last_announce_at = time.time()
+        with self._lock:
+            self._last_announce_at = time.time()
 
         # Multicast per-interface so hotspot clients only receive hotspot IP
         # and Wi-Fi clients receive the Wi-Fi IP cleanly.
@@ -462,15 +478,19 @@ class MdnsResponder:
                     pass
 
     def _serve_loop(self) -> None:
-        sock = self._sock
+        with self._lock:
+            sock = self._sock
+            initial_ips = list(self._last_ips)
         if sock is None:
             return
         # Burst announcement twice on startup
-        self._announce(sock, self._last_ips)
+        self._announce(sock, initial_ips)
         if not self._stop.wait(0.6):
-            self._last_ips = self._current_ips()
-            self._sync_memberships(sock, self._last_ips)
-            self._announce(sock, self._last_ips)
+            fresh_ips = self._current_ips()
+            with self._lock:
+                self._last_ips = fresh_ips
+            self._sync_memberships(sock, fresh_ips)
+            self._announce(sock, fresh_ips)
 
         last_ip_check = time.monotonic()
         last_announce = last_ip_check
@@ -480,14 +500,19 @@ class MdnsResponder:
                 last_ip_check = now
                 fresh_ips = self._current_ips()
                 self._sync_memberships(sock, fresh_ips)
-                if fresh_ips != self._last_ips:
-                    self._last_ips = fresh_ips
+                with self._lock:
+                    changed = fresh_ips != self._last_ips
+                    if changed:
+                        self._last_ips = list(fresh_ips)
+                if changed:
                     log.info("mDNS detected LAN IP change -> %s", ", ".join(fresh_ips) or "none")
                     self._announce(sock, fresh_ips)
                     last_announce = now
             if (now - last_announce) >= ANNOUNCE_INTERVAL:
                 last_announce = now
-                self._announce(sock, self._last_ips)
+                with self._lock:
+                    cur_ips = list(self._last_ips)
+                self._announce(sock, cur_ips)
 
             try:
                 data, addr = sock.recvfrom(4096)
@@ -497,19 +522,22 @@ class MdnsResponder:
                 break
 
             query_id, questions = parse_mdns_packet(data)
+            with self._lock:
+                hostname = self._hostname
             ours = [(qtype, qclass) for qname, qtype, qclass in questions
-                    if qname == self._hostname and qtype in (_TYPE_A, _TYPE_AAAA, _TYPE_ANY)]
+                    if qname == hostname and qtype in (_TYPE_A, _TYPE_AAAA, _TYPE_ANY)]
             if not ours:
                 continue
 
-            self._queries += 1
-            self._last_query_at = time.time()
-            self._last_query_from = str(addr[0])
             ips = self._current_ips()
             peer_local = _local_ip_for_peer(addr[0])
             if peer_local and peer_local not in ips:
                 ips.insert(0, peer_local)
-            self._last_ips = ips
+            with self._lock:
+                self._queries += 1
+                self._last_query_at = time.time()
+                self._last_query_from = str(addr[0])
+                self._last_ips = list(ips)
             self._sync_memberships(sock, ips)
 
             # Only IPv6 was asked for: answer "no AAAA" with the A records alongside.

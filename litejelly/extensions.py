@@ -384,6 +384,7 @@ class _MediaToken:
     allowed_hosts: tuple[str, ...]
     created_at: float
     kind: str = "stream"  # stream | hls | hls-asset | sub | art
+    ext_id: str = ""
 
 
 class ExtensionManager:
@@ -928,7 +929,7 @@ class ExtensionManager:
         if entry_path is None or not entry_path.is_file():
             raise ExtensionInstallError(f"Entry file missing for '{ext_id}'.")
 
-        mod_name = f"litejelly_ext_{ext_id}_{int(record['updated_at'])}"
+        mod_name = f"litejelly_ext_{ext_id}_{int(record['updated_at'] * 1000)}_{secrets.token_hex(2)}"
         spec = importlib.util.spec_from_file_location(mod_name, str(entry_path))
         if spec is None or spec.loader is None:
             raise ExtensionInstallError(f"Could not create module loader for '{ext_id}'.")
@@ -1169,6 +1170,7 @@ class ExtensionManager:
         headers: dict[str, str] | None = None,
         allowed_hosts: tuple[str, ...] = (),
         kind: str = "stream",
+        ext_id: str = "",
     ) -> str:
         tok = secrets.token_urlsafe(18)
         now = time.time()
@@ -1178,6 +1180,7 @@ class ExtensionManager:
             allowed_hosts=tuple(allowed_hosts),
             created_at=now,
             kind=kind,
+            ext_id=str(ext_id or "").strip(),
         )
         with self._lock:
             if len(self._media_tokens) > 4096:

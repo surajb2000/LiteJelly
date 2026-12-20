@@ -1042,3 +1042,13 @@ class TrackerSheetTests(unittest.TestCase):
         finally:
             gate.set()
         self.assertEqual(out["anilist"], {"error": "AniList timed out"})
+
+    def test_resolve_item_videos_respects_extensions_disabled(self):
+        from litejelly import tracker_routes
+
+        self.app.config.extensions_enabled = False
+        try:
+            key, vids = tracker_routes._resolve_item_videos(self.app, self.alice, "ext:demo:abc123")
+            self.assertEqual((key, vids), ("", []))
+        finally:
+            self.app.config.extensions_enabled = True

@@ -99,6 +99,8 @@ def _resolve_item_videos(app, viewer, item_id: str) -> tuple[str, list]:
         eps.sort(key=episode_order)
         return item_id, eps
     if item_id.startswith("ext:") and hasattr(app, "extensions"):
+        if not getattr(app.config, "extensions_enabled", True):
+            return "", []
         profile_id = int(viewer["profile_id"]) if viewer else app.progress.default_profile()
         rows = app.progress.list_ext_episodes_by_item_key(item_id)
         if not rows:

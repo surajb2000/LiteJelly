@@ -215,14 +215,28 @@
         const status = data.response && data.response.code;
         if (plan.ext_hls_vod && status >= 400) {
           if (ctx.showBuffering) ctx.showBuffering(false);
-          const report = detail => { if (ctx.showToast) ctx.showToast('Stream failed: ' + detail, 8000); };
+          const report = detail => {
+            if (serial !== hls.serial) return;
+            if (ctx.showToast) ctx.showToast('Stream failed: ' + detail, 8000);
+          };
+          const inlineBody = data.response && (data.response.text || data.response.data);
+          if (typeof inlineBody === 'string' && inlineBody.trim()) {
+            try {
+              const parsed = JSON.parse(inlineBody);
+              report((parsed && parsed.error) || ('HTTP ' + status));
+              return;
+            } catch (err) { /* fall through */ }
+          }
           const failedUrl = (data.context && data.context.url) || (data.frag && data.frag.url) || data.url || '';
-          // hls.js drops error bodies, so ask the proxy once for its JSON reason.
+          // hls.js drops error bodies, so ask the proxy once with a short timeout for its JSON reason.
           if (failedUrl && failedUrl.indexOf('/media/ext/') !== -1) {
-            fetch(failedUrl, { cache: 'no-store' })
+            const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+            const timer = ctrl ? setTimeout(() => ctrl.abort(), 3000) : null;
+            fetch(failedUrl, ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' })
               .then(r => r.json())
               .then(j => report((j && j.error) || ('HTTP ' + status)))
-              .catch(() => report('HTTP ' + status));
+              .catch(() => report('HTTP ' + status))
+              .then(() => { if (timer) clearTimeout(timer); });
           } else {
             report('HTTP ' + status);
           }

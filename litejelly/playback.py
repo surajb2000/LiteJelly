@@ -470,6 +470,7 @@ def build_extension_payload(
         headers=cdn_headers,
         allowed_hosts=allowed_hosts,
         kind="hls" if is_hls else "stream",
+        ext_id=ext_id,
     )
     if is_hls:
         stream_url = f"/media/ext/hls?tok={tok}"

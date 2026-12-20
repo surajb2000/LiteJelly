@@ -156,6 +156,7 @@ def rewrite_m3u8_playlist(
     cdn_headers: dict[str, str] | None,
     allowed_hosts: tuple[str, ...],
     issue_token,
+    ext_id: str = "",
     hls_route: str = "/media/ext/hls-asset",
     playlist_route: str = "/media/ext/hls",
 ) -> str:
@@ -172,12 +173,15 @@ def rewrite_m3u8_playlist(
         abs_url = urljoin(base_url, raw_uri.strip())
         kind = "hls" if is_playlist else "hls-asset"
         eff_headers = headers if _origin_tuple(abs_url) == base_origin else cross_origin_headers
-        tok = issue_token(
-            url=abs_url,
-            headers=eff_headers,
-            allowed_hosts=allowed_hosts,
-            kind=kind,
-        )
+        tok_kwargs = {
+            "url": abs_url,
+            "headers": eff_headers,
+            "allowed_hosts": allowed_hosts,
+            "kind": kind,
+        }
+        if ext_id:
+            tok_kwargs["ext_id"] = ext_id
+        tok = issue_token(**tok_kwargs)
         route = playlist_route if is_playlist else hls_route
         return f"{route}?tok={tok}"
 
@@ -190,7 +194,7 @@ def rewrite_m3u8_playlist(
             expect_variant = True
             out_lines.append(line)
             continue
-        if line.startswith("#EXT-X-MEDIA:") and 'URI="' in line:
+        if (line.startswith("#EXT-X-MEDIA:") or line.startswith("#EXT-X-I-FRAME-STREAM-INF:")) and 'URI="' in line:
             out_lines.append(_URI_ATTR_RE.sub(
                 lambda m: f'URI="{_tokenize(m.group(1), is_playlist=True)}"',
                 line,
@@ -220,6 +224,7 @@ def proxy_hls_playlist(
     cdn_headers: dict[str, str] | None = None,
     allowed_hosts: tuple[str, ...] = (),
     *,
+    ext_id: str = "",
     opener=None,
 ) -> None:
     req_headers = sanitize_cdn_headers(cdn_headers)
@@ -240,6 +245,7 @@ def proxy_hls_playlist(
         cdn_headers=cdn_headers,
         allowed_hosts=allowed_hosts,
         issue_token=ext_mgr.issue_media_token,
+        ext_id=ext_id,
     )
     sink.send_bytes(
         rewritten.encode("utf-8"),
@@ -387,27 +393,32 @@ def proxy_artwork(
     """Proxy and bounded-cache extension poster/thumbnail artwork."""
     art_dir = cache_dir / "ext_art"
     art_dir.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:32]
+    req_headers = sanitize_cdn_headers(cdn_headers)
+    hdr_key = "\n".join(f"{k.lower()}:{v}" for k, v in sorted(req_headers.items(), key=lambda kv: kv[0].lower()))
+    digest = hashlib.sha256(f"{url}\0{hdr_key}".encode("utf-8")).hexdigest()[:32]
     data_path = art_dir / f"{digest}.bin"
     meta_path = art_dir / f"{digest}.ctype"
+    art_extra = {"Content-Security-Policy": "sandbox"}
 
     if data_path.is_file() and meta_path.is_file():
         try:
             ctype = meta_path.read_text(encoding="utf-8").strip() or "image/jpeg"
+            if ctype == "image/svg+xml":
+                sink.send_api_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "SVG artwork is not permitted")
+                return
             payload = data_path.read_bytes()
-            sink.send_bytes(payload, content_type=ctype, cache_control="public, max-age=86400")
+            sink.send_bytes(payload, content_type=ctype, cache_control="public, max-age=86400", extra=art_extra)
             return
         except OSError:
             pass
 
-    req_headers = sanitize_cdn_headers(cdn_headers)
     req_headers.setdefault("User-Agent", "LiteJelly/1.0")
     try:
         resp = _open(url, req_headers, allowed_hosts, timeout=15.0, opener=opener)
         with resp:
             ctype = ((getattr(resp, "headers", None) or {}).get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
-            if not ctype.startswith("image/"):
-                sink.send_api_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Remote asset is not an image")
+            if not ctype.startswith("image/") or ctype == "image/svg+xml":
+                sink.send_api_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Remote asset is not a supported image")
                 return
             payload = _read_bounded(resp, MAX_ARTWORK_BYTES)
     except Exception as exc:
@@ -420,7 +431,7 @@ def proxy_artwork(
         prune_cache_bytes(art_dir, ART_CACHE_BYTES)
     except OSError:
         pass
-    sink.send_bytes(payload, content_type=ctype, cache_control="public, max-age=86400")
+    sink.send_bytes(payload, content_type=ctype, cache_control="public, max-age=86400", extra=art_extra)
 
 
 def build_remote_ffmpeg_cmd(
