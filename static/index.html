@@ -150,6 +150,7 @@
 <div class="osd-time"><span id="current-time">0:00</span><span class="time-sep" aria-hidden="true">/</span><span id="total-time">0:00</span></div>
 </div>
 <div class="controls-right">
+<button id="btn-server" class="control-icon-btn server-btn hidden" title="Server" aria-label="Stream server and audio version" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><circle cx="7" cy="7" r="1" fill="currentColor" stroke="none"/><circle cx="7" cy="17" r="1" fill="currentColor" stroke="none"/></svg><span id="server-label" class="btn-label">Server</span></button>
 <button id="btn-quality" class="control-icon-btn quality-btn" title="Quality" aria-label="Video quality" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M8 9.5h8M8 14.5h5" stroke-linecap="round"/></svg><span id="quality-label" class="btn-label">Auto</span></button>
 <button id="btn-audio" class="control-icon-btn hidden" title="Audio" aria-label="Audio track" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" stroke-linecap="round"><path d="M4 9v6M8 6v12M12 4v16M16 8v8M20 10.5v3"/></svg><span id="audio-label" class="btn-label">Audio</span></button>
 <button id="btn-subtitles" class="control-icon-btn" title="Subtitles" aria-label="Subtitles" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M6.5 13.5h4M13.5 13.5h4" stroke-linecap="round"/></svg><span id="subtitle-label" class="btn-label">Off</span></button>
@@ -169,6 +170,7 @@
 <div id="search-results" class="search-results"></div>
 </div>
 <div id="audio-menu" class="popup-menu hidden" role="menu" aria-label="Audio tracks"></div>
+<div id="server-menu" class="popup-menu hidden" role="menu" aria-label="Stream server and audio version"></div>
 <div id="quality-menu" class="popup-menu hidden" role="menu" aria-label="Video quality"></div>
 <!-- Fine timing for both streams. Subtitles shift instantly in the
      browser; audio is re-muxed by ffmpeg, so it is applied once the

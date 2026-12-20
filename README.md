@@ -304,6 +304,7 @@ lucid-fermi/
 │   └── test_trickplay.py   # Sprite sheets, tile geometry, queue limits
 │
 ├── data/                   # Durable litejelly.db: progress and media identities (gitignored)
+├── docs/EXTENSIONS.md      # Guide to writing, installing, securing & troubleshooting extensions
 ├── docs/ui-guide/          # Full screenshot UI guide across every page, menu, and settings tab
 ├── .cache/                 # Regenerable media assets; legacy database retained after migration
 ├── logs/                   # Rotating log files (gitignored)

@@ -139,7 +139,8 @@
    trackersSearch: '/api/trackers/search',
    trackersItem: '/api/trackers/item',
    trackersMatch: '/api/trackers/match',
-   trackersSync: '/api/trackers/sync'
+   trackersSync: '/api/trackers/sync',
+   extPreferences: '/api/extensions/preferences'
  };
 
  const SEEK_SMALL = 10;
@@ -225,6 +226,8 @@
    burnSubtitle: '',
    quality: 'auto',
    qualities: [],
+   hlsLevels: [],
+   hlsLevelIndex: -1,
    audioOffset: 0,
    appliedAudioOffset: 0,
    subtitleOffset: 0,
@@ -1601,9 +1604,30 @@
    return isFinite(el.video.duration) ? el.video.duration : 0;
   }
 
- // Every request that rebuilds a plan has to carry the same choices, or
- // switching one of them silently resets the others.
+ const isExt = p => !!(p && (p.is_extension || (p.id && p.id.indexOf('ext:') === 0)));
+ let extCtrl = null, extCtrlP = null;
+ function loadExtCtrl() {
+   return extCtrl ? Promise.resolve(extCtrl) : extCtrlP || (extCtrlP = new Promise(r => {
+    const s = document.createElement('script'); s.src = '/static/ext-controls.js'; s.async = true;
+    s.onload = () => r(extCtrl = window.LiteJelly.createExtControls({
+     state, el, apiUrl: API.extPreferences, postJSON, viewerPayload, trimLabel, restartStream,
+     closeServerMenu, closeQualityMenu, updateQualityLabel, renderQualityMenu,
+     getTransport: () => transport, showToast
+    }));
+    s.onerror = () => r(null); document.head.appendChild(s);
+   }));
+  }
  function playbackQuery(videoId, extra) {
+   if (videoId && videoId.indexOf('ext:') === 0) {
+    let q = withViewer(API.playback + '?id=' + encodeURIComponent(videoId));
+    const srv = extra && 'server' in extra ? extra.server : state.server;
+    const at = extra && 'audio_type' in extra ? extra.audio_type : state.audioType;
+    const lv = extra && 'quality' in extra ? extra.quality : '';
+    if (srv) q += '&server=' + encodeURIComponent(srv);
+    if (at) q += '&audio_type=' + encodeURIComponent(at);
+    if (lv) q += '&quality=' + encodeURIComponent(lv);
+    return q;
+   }
    let query = withViewer(API.playback + '?id=' + encodeURIComponent(videoId)) +
    '&quality=' + encodeURIComponent((extra && extra.quality) || state.quality) +
    '&adelay=' + encodeURIComponent(extra && 'adelay' in extra ? extra.adelay : state.audioOffset);
@@ -1978,7 +2002,16 @@
    cancelUpNext();
    startSubtitleTicker();
    state.qualities = Array.isArray(plan.qualities) ? plan.qualities : [];
-   if (plan.quality) state.quality = plan.quality;
+   state.hlsLevels = []; state.hlsLevelIndex = -1;
+   if (isExt(plan)) {
+    state.server = plan.server || ''; state.audioType = plan.audio_type || '';
+    state.extQuality = plan.quality || 'Auto'; state.extFallbackNote = plan.fallback_note || '';
+    loadExtCtrl().then(c => { if (c && state.playback === plan) c.syncPlan(plan); });
+   } else {
+    if (plan.quality) state.quality = plan.quality;
+    state.server = ''; state.audioType = ''; state.extFallbackNote = '';
+    if (el.btnServer) el.btnServer.classList.add('hidden');
+   }
    let current = state.videos.find(item => item.id === plan.id);
    if (!current && plan && plan.id && plan.id.indexOf('ext:') === 0) {
     current = { id: plan.id, series_id: plan.item_key, series_title: plan.series_title, title: plan.title, episode_title: plan.title, category: 'anime' };
@@ -2009,9 +2042,11 @@
    playerSession.target = startTime;
    loadSource(startTime, true);
 
-   if (startTime > 0 && typeof startAt !== 'number') {
-   showToast('Resuming at ' + formatTime(startTime), 3000);
-  }
+   if (fresh && state.extFallbackNote) {
+    showToast(state.extFallbackNote, 3500);
+   } else if (startTime > 0 && typeof startAt !== 'number') {
+    showToast('Resuming at ' + formatTime(startTime), 3000);
+   }
 
    updateMediaSession(plan);
    updateOSD();
@@ -2428,18 +2463,27 @@
    else { renderAudioMenu(); closeAudioMenu(); }
   }
 
+ function renderServerMenu() { loadExtCtrl().then(c => c && c.renderServerMenu()); }
+ function closeServerMenu() { if (menus) menus.close('server', false); }
+ function onHlsLevels(levels) { if (isExt(state.playback)) loadExtCtrl().then(c => c && isExt(state.playback) && c.onHlsLevels(levels)); }
+
  // --- Quality ---------------------------------------------------------
  function updateQualityLabel() {
+   if (isExt(state.playback)) {
+    const a = state.hlsLevelIndex >= 0 ? state.hlsLevels.find(lv => lv.index === state.hlsLevelIndex) : null;
+    el.qualityLabel.textContent = (state.hlsLevels.length > 1 && a) ? a.label : (state.extQuality || 'Auto');
+    return;
+   }
    const level = state.qualities.find(item => item.id === state.quality);
    el.qualityLabel.textContent = level ? level.label : 'Auto';
   }
 
  function renderQualityMenu() {
-   const menu = el.qualityMenu;
+   const menu = el.qualityMenu, plan = state.playback;
+   if (isExt(plan)) { loadExtCtrl().then(c => c && isExt(state.playback) && c.renderQualityMenu()); return; }
    menu.replaceChildren();
    menu.appendChild(window.LiteJelly.popupHeading('Quality'));
 
-   const plan = state.playback;
    state.qualities.forEach(level => {
    let hint = '';
    if (level.id === 'auto') hint = 'Server default';
@@ -2472,12 +2516,11 @@
   }
   }
 
- async function selectQuality(qualityId) {
+ async function selectQuality(qualityId, hlsLevelAttr) {
    const plan = state.playback;
-   if (!plan || qualityId === state.quality) {
-   closeQualityMenu();
-   return;
-   }
+   if (!plan) { closeQualityMenu(); return; }
+   if (isExt(plan)) { const c = await loadExtCtrl(); if (c) c.selectQuality(qualityId, hlsLevelAttr); return; }
+   if (qualityId === state.quality) { closeQualityMenu(); return; }
 
    const previousQuality = state.quality;
    state.quality = qualityId;
@@ -3472,6 +3515,9 @@
    el.audioLabel = $('#audio-label');
    el.audioMenu = $('#audio-menu');
    el.subtitleLabel = $('#subtitle-label');
+   el.btnServer = $('#btn-server');
+   el.serverMenu = $('#server-menu');
+   el.serverLabel = $('#server-label');
    el.btnQuality = $('#btn-quality');
    el.qualityMenu = $('#quality-menu');
    el.qualityLabel = $('#quality-label');
@@ -4202,13 +4248,18 @@
    else selectAudio(parseInt(item.dataset.audioIndex, 10));
    });
 
+   if (el.btnServer) {
+    el.btnServer.addEventListener('click', e => { e.stopPropagation(); if (menus) menus.toggle('server'); });
+    el.serverMenu.addEventListener('click', e => { if (extCtrl) extCtrl.handleServerClick(e); });
+   }
+
    el.btnQuality.addEventListener('click', event => {
    event.stopPropagation();
    toggleQualityMenu();
    });
    el.qualityMenu.addEventListener('click', event => {
    const item = event.target.closest('.popup-item');
-   if (item) selectQuality(item.dataset.qualityId);
+   if (item) selectQuality(item.dataset.qualityId, item.dataset.hlsLevel);
    });
 
    el.btnTiming.addEventListener('click', event => {
@@ -4461,6 +4512,7 @@
    attachSubtitleTracks: attachSubtitleTracks,
    describePipeline: describePipeline,
    onRealign: () => { if (subtitles && subtitles.realign) subtitles.realign(); },
+   onHlsLevels: onHlsLevels,
    showBuffering: on => el.buffering.classList.toggle('hidden', !on),
    showToast: showToast
    });
@@ -4487,6 +4539,10 @@
    menu: el.audioMenu, button: el.btnAudio,
    canOpen: () => state.audioTracks.length >= 2,
    render: renderAudioMenu, stickyOSD: true
+   });
+   menus.register('server', {
+   menu: el.serverMenu, button: el.btnServer,
+   canOpen: () => isExt(state.playback), render: renderServerMenu, stickyOSD: true
    });
    menus.register('quality', {
    menu: el.qualityMenu, button: el.btnQuality,

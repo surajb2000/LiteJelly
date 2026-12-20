@@ -716,12 +716,87 @@ class ExtensionManager:
             k: v for k, v in self._video_cache.items() if not k.startswith(prefix)
         }
 
+    def _extension_settings_schema(self, record: dict[str, Any]) -> list[ExtSetting]:
+        missing = missing_dependencies_for(record.get("required_packages") or [])
+        if missing:
+            return []
+        try:
+            src = self._get_source(record["id"])
+            raw = src.settings_schema()
+        except Exception:
+            return []
+        return [item for item in (raw or []) if isinstance(item, ExtSetting) and item.key]
+
+    def validate_extension_settings(
+        self,
+        ext_id: str,
+        incoming: dict[str, Any],
+    ) -> tuple[dict[str, Any], str]:
+        """Validate and merge admin settings against the extension's declared schema."""
+        rec = self.store.get_installed_extension(ext_id)
+        if rec is None:
+            return {}, "Unknown extension"
+        existing = dict(rec.get("settings") or {})
+        schema = self._extension_settings_schema(rec)
+        if not schema:
+            clean: dict[str, Any] = {}
+            for key, val in incoming.items():
+                k = str(key or "").strip()
+                if not k:
+                    continue
+                if isinstance(val, bool):
+                    clean[k] = val
+                elif val is None:
+                    clean[k] = ""
+                else:
+                    clean[k] = str(val).strip()
+            return clean, ""
+
+        merged = dict(existing)
+        for field in schema:
+            if field.key not in incoming:
+                continue
+            raw_val = incoming[field.key]
+            if field.kind == "toggle":
+                merged[field.key] = bool(raw_val)
+                continue
+            text = str(raw_val if raw_val is not None else "").strip()
+            if field.secret and not text:
+                # Leaving a secret field blank keeps the existing saved secret.
+                continue
+            if field.kind == "select":
+                allowed = {
+                    str(opt.get("value", "")).strip()
+                    for opt in (field.options or [])
+                    if isinstance(opt, dict)
+                }
+                if text and text not in allowed:
+                    return {}, f"Invalid option for '{field.label}'."
+                merged[field.key] = text or str(field.default or "")
+                continue
+            if field.kind == "url" and text and not text.startswith("https://"):
+                return {}, f"'{field.label}' must start with https://."
+            merged[field.key] = text
+        return merged, ""
+
     def enrich_extension_status(self, record: dict[str, Any]) -> dict[str, Any]:
         missing = missing_dependencies_for(record.get("required_packages") or [])
         with self._lock:
             load_err = self._load_errors.get(record["id"], "")
         access = self.store.list_extension_access(record["id"])
+        schema = self._extension_settings_schema(record) if not missing else []
+        saved = dict(record.get("settings") or {})
+        secret_set: dict[str, bool] = {}
+        for field in schema:
+            if field.secret:
+                secret_set[field.key] = bool(saved.get(field.key))
+                saved[field.key] = ""
+            elif field.key not in saved and field.default != "":
+                saved[field.key] = field.default
         out = dict(record)
+        out["settings"] = saved
+        out["settings_schema"] = [f.to_dict() for f in schema]
+        out["secret_set"] = secret_set
         out["missing_dependencies"] = missing
         out["dependency_ok"] = len(missing) == 0
         out["load_error"] = load_err

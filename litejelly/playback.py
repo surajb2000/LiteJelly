@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import urllib.parse
 from pathlib import Path
 
@@ -289,6 +290,84 @@ def skip_segments(tools: FFmpegTools, metadata, enricher, video: Video,
     return cached, pending
 
 
+_EXT_AUDIO_SUFFIX_RE = re.compile(
+    r"\s*[-–·]\s*(h-?sub|s-?sub|soft\s*sub|hard\s*sub|sub|a-?dub|dub|raw)\s*$",
+    re.IGNORECASE,
+)
+_EXT_HEIGHT_RE = re.compile(r"(?<!\d)(\d{3,4})p\b", re.IGNORECASE)
+_EXT_AUDIO_LABELS = {"sub": "Sub", "dub": "Dub", "raw": "Raw"}
+
+
+def _slugify_server_id(label: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", str(label or "").strip().lower()).strip("_")
+    return slug or "default"
+
+
+def _normalize_audio_type(raw_value: str) -> str:
+    low = str(raw_value or "").strip().lower().replace(" ", "").replace("-", "")
+    if not low:
+        return ""
+    if low in {"sub", "hsub", "ssub", "softsub", "hardsub"}:
+        return "sub"
+    if low in {"dub", "adub"}:
+        return "dub"
+    if low == "raw":
+        return "raw"
+    return low
+
+
+def _parse_quality_height(label: str) -> int:
+    match = _EXT_HEIGHT_RE.search(str(label or ""))
+    if not match:
+        return 0
+    val = int(match.group(1))
+    return val if 144 <= val <= 4320 else 0
+
+
+def _normalize_ext_source(idx: int, src: dict) -> dict:
+    raw_server = str(src.get("server") or "Default").strip() or "Default"
+    audio_type = _normalize_audio_type(str(src.get("audio_type") or ""))
+    server_label = raw_server
+    if not audio_type:
+        m = _EXT_AUDIO_SUFFIX_RE.search(raw_server)
+        if m:
+            audio_type = _normalize_audio_type(m.group(1))
+            stripped = raw_server[: m.start()].strip()
+            if stripped:
+                server_label = stripped
+    raw_sid = str(src.get("server_id") or "").strip()
+    server_id = _slugify_server_id(raw_sid or server_label)
+    quality = str(src.get("quality") or "Auto").strip() or "Auto"
+    height = _parse_quality_height(quality)
+    return {
+        "index": idx,
+        "source": src,
+        "server_id": server_id,
+        "server_label": server_label,
+        "audio_type": audio_type,
+        "audio_label": _EXT_AUDIO_LABELS.get(audio_type, audio_type.title()) if audio_type else "",
+        "quality": quality,
+        "height": height,
+    }
+
+
+def _match_quality_candidate(pool: list[dict], wanted: str) -> dict | None:
+    target = str(wanted or "").strip().lower()
+    if not target or target == "auto":
+        return None
+    for entry in pool:
+        if entry["quality"].lower() == target:
+            return entry
+    target_h = int(target[:-1]) if target.endswith("p") and target[:-1].isdigit() else (
+        int(target) if target.isdigit() else 0
+    )
+    if target_h:
+        for entry in pool:
+            if entry["height"] == target_h:
+                return entry
+    return None
+
+
 def build_extension_payload(
     ext_mgr,
     profile_id: int,
@@ -303,22 +382,87 @@ def build_extension_payload(
     if not sources:
         raise KeyError("No playable video sources returned by extension")
 
-    raw_q = str(query.get("quality", [""])[0] or "").strip()
-    chosen_idx = 0
-    if raw_q.isdigit():
-        idx_num = int(raw_q)
-        if 0 <= idx_num < len(sources):
-            chosen_idx = idx_num
-    elif raw_q:
-        for idx, src in enumerate(sources):
-            if raw_q.lower() == str(src.get("quality") or "").lower():
-                chosen_idx = idx
-                break
+    ext_id = ep["ext_id"]
+    normalized = [_normalize_ext_source(idx, src) for idx, src in enumerate(sources)]
+    saved_prefs = store.get_ext_stream_preferences(profile_id, ext_id) if hasattr(store, "get_ext_stream_preferences") else {
+        "server_id": "", "audio_type": "", "quality": "",
+    }
 
-    chosen = sources[chosen_idx]
+    req_server = _slugify_server_id(str(query.get("server", [""])[0] or "")) if str(query.get("server", [""])[0] or "").strip() else ""
+    raw_audio_param = str(query.get("audio_type", [""])[0] or query.get("version", [""])[0] or "").strip()
+    req_audio = _normalize_audio_type(raw_audio_param) if raw_audio_param else ""
+    raw_q = str(query.get("quality", [""])[0] or "").strip()
+
+    chosen_entry: dict | None = None
+    fallback_notes: list[str] = []
+
+    # Legacy numeric source-index selector kept for backwards compatibility.
+    if not req_server and not req_audio and raw_q.isdigit():
+        idx_num = int(raw_q)
+        if 0 <= idx_num < len(normalized):
+            chosen_entry = normalized[idx_num]
+
+    if chosen_entry is not None:
+        audio_pool = [
+            e for e in normalized
+            if (not chosen_entry["audio_type"]) or e["audio_type"] == chosen_entry["audio_type"]
+        ] or normalized
+        quality_pool = [
+            e for e in audio_pool if e["server_id"] == chosen_entry["server_id"]
+        ] or [chosen_entry]
+    else:
+        want_audio = req_audio or _normalize_audio_type(saved_prefs.get("audio_type") or "")
+        want_server = req_server or (
+            _slugify_server_id(saved_prefs["server_id"]) if str(saved_prefs.get("server_id") or "").strip() else ""
+        )
+        want_quality = raw_q if raw_q and raw_q.lower() != "auto" else str(saved_prefs.get("quality") or "").strip()
+
+        available_audio_ids = {e["audio_type"] for e in normalized if e["audio_type"]}
+        if want_audio and available_audio_ids:
+            matched_audio = [e for e in normalized if e["audio_type"] == want_audio]
+            if matched_audio:
+                audio_pool = matched_audio
+            else:
+                audio_pool = normalized
+                wanted_lbl = _EXT_AUDIO_LABELS.get(want_audio, want_audio.title())
+                fallback_notes.append(f"{wanted_lbl} unavailable")
+        else:
+            audio_pool = normalized
+
+        if want_server:
+            matched_server = [e for e in audio_pool if e["server_id"] == want_server]
+            if matched_server:
+                quality_pool = matched_server
+            else:
+                first_sid = audio_pool[0]["server_id"]
+                quality_pool = [e for e in audio_pool if e["server_id"] == first_sid]
+                fallback_notes.append(f"Preferred server unavailable, using {quality_pool[0]['server_label']}")
+        else:
+            first_sid = audio_pool[0]["server_id"]
+            quality_pool = [e for e in audio_pool if e["server_id"] == first_sid]
+
+        if want_quality and want_quality.lower() != "auto":
+            matched_q = _match_quality_candidate(quality_pool, want_quality)
+            if matched_q is not None:
+                chosen_entry = matched_q
+            else:
+                chosen_entry = quality_pool[0]
+                if len(quality_pool) > 1 or chosen_entry["quality"].lower() != "auto":
+                    fallback_notes.append(f"{want_quality} unavailable, using {chosen_entry['quality']}")
+        else:
+            chosen_entry = quality_pool[0]
+
+    chosen_idx = chosen_entry["index"]
+    chosen = chosen_entry["source"]
     fmt = str(chosen.get("format") or "mp4").lower()
     allowed_hosts = tuple(resolved.get("allowed_hosts") or ())
     cdn_headers = dict(chosen.get("headers") or {})
+
+    badge_parts = [chosen_entry["server_label"]]
+    if chosen_entry["audio_label"]:
+        badge_parts.append(chosen_entry["audio_label"])
+    badge_parts.append(chosen_entry["quality"] or "Auto")
+    badge_detail = " · ".join(part for part in badge_parts if part and part != "Default") or (chosen_entry["quality"] or "Auto")
 
     is_hls = fmt == "hls"
     tok = ext_mgr.issue_media_token(
@@ -331,7 +475,7 @@ def build_extension_payload(
         stream_url = f"/media/ext/hls?tok={tok}"
         hls_url = stream_url
         mode = "hls"
-        badge = f"Ext HLS · {chosen.get('quality') or 'Auto'}"
+        badge = f"Ext HLS · {badge_detail}"
         native_seek = False
     else:
         if chosen.get("direct_ok") and not cdn_headers:
@@ -340,7 +484,7 @@ def build_extension_payload(
             stream_url = f"/media/ext/stream?tok={tok}"
         hls_url = ""
         mode = "direct"
-        badge = f"Extension · {chosen.get('quality') or 'Auto'}"
+        badge = f"Extension · {badge_detail}"
         native_seek = True
 
     subs: list[dict] = []
@@ -366,14 +510,33 @@ def build_extension_payload(
             "burn_in_only": False,
         })
 
-    qualities = []
-    for idx, src in enumerate(sources):
-        q_lbl = str(src.get("quality") or "Auto")
-        srv = str(src.get("server") or "").strip()
-        label = f"{q_lbl} ({srv})" if srv and srv != "Default" else q_lbl
-        qualities.append({"id": str(idx), "label": label, "height": 0})
+    servers: list[dict] = []
+    seen_servers: set[str] = set()
+    for entry in audio_pool:
+        if entry["server_id"] not in seen_servers:
+            seen_servers.add(entry["server_id"])
+            servers.append({"id": entry["server_id"], "label": entry["server_label"]})
 
-    siblings = store.list_ext_episode_index_for_item(ep["ext_id"], ep["item_id"])
+    audio_versions: list[dict] = []
+    seen_audio: set[str] = set()
+    for entry in normalized:
+        if entry["audio_type"] and entry["audio_type"] not in seen_audio:
+            seen_audio.add(entry["audio_type"])
+            audio_versions.append({"id": entry["audio_type"], "label": entry["audio_label"]})
+
+    qualities: list[dict] = []
+    seen_qualities: set[str] = set()
+    for entry in quality_pool:
+        q_key = entry["quality"].lower()
+        if q_key not in seen_qualities:
+            seen_qualities.add(q_key)
+            qualities.append({
+                "id": entry["quality"],
+                "label": entry["quality"],
+                "height": entry["height"],
+            })
+
+    siblings = store.list_ext_episode_index_for_item(ext_id, ep["item_id"])
     next_id = ""
     prev_id = ""
     for i, row in enumerate(siblings):
@@ -385,22 +548,27 @@ def build_extension_payload(
             break
 
     resume = store.get_ext_progress(profile_id, video_id) or {}
-    item_key = ep.get("item_key") or f"ext:{ep['ext_id']}:{ep['item_id']}"
+    item_key = ep.get("item_key") or f"ext:{ext_id}:{ep['item_id']}"
     title_label = ep.get("title") or "Episode"
     if ep.get("series_title"):
         title_label = f"{ep['series_title']} · {title_label}"
+
+    reason_lbl = chosen_entry["server_label"]
+    if chosen_entry["audio_label"]:
+        reason_lbl = f"{reason_lbl} · {chosen_entry['audio_label']}"
 
     return {
         "id": video_id,
         "title": title_label,
         "series_title": ep.get("series_title") or "",
         "filename": ep.get("episode_id") or video_id,
-        "ext_id": ep["ext_id"],
+        "ext_id": ext_id,
         "item_id": ep["item_id"],
         "item_key": item_key,
+        "is_extension": True,
         "mode": mode,
         "badge": badge,
-        "reason": f"Extension source ({chosen.get('server') or 'Default'})",
+        "reason": f"Extension source ({reason_lbl})",
         "duration": float(ep.get("duration") or 0.0),
         "width": 0,
         "height": 0,
@@ -420,8 +588,15 @@ def build_extension_payload(
         "audio_start_time": 0.0,
         "target_video_codec": "",
         "target_audio_codec": "",
-        "quality": str(chosen_idx),
+        "server": chosen_entry["server_id"],
+        "server_label": chosen_entry["server_label"],
+        "servers": servers,
+        "audio_type": chosen_entry["audio_type"],
+        "audio_versions": audio_versions,
+        "quality": chosen_entry["quality"],
         "qualities": qualities,
+        "ext_preferences": saved_prefs,
+        "fallback_note": " · ".join(fallback_notes),
         "native_seek": native_seek,
         "exact_seek": False,
         "mime": "",

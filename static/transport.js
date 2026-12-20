@@ -815,7 +815,8 @@
         showBuffering: deps.showBuffering,
         showToast: deps.showToast,
         displayTime: deps.displayTime,
-        onRealign: deps.onRealign
+        onRealign: deps.onRealign,
+        onHlsLevels: deps.onHlsLevels
       });
     }
 
@@ -984,6 +985,13 @@
       if (deps.onRealign) deps.onRealign();
     }
 
+    function setHlsLevel(levelIndex) {
+      if (!hls.instance) return false;
+      const idx = typeof levelIndex === 'number' ? levelIndex : -1;
+      hls.instance.currentLevel = idx;
+      return true;
+    }
+
     return {
       preference: preference,
       describe: describe,
@@ -995,6 +1003,7 @@
       onPlaying: onPlaying,
       teardown: teardown,
       load: load,
+      setHlsLevel: setHlsLevel,
       effectiveTime: effectiveTime,
       handleEarlyEnd: handleEarlyEnd,
       handleError: handleError,

@@ -319,6 +319,17 @@ class ProgressStore:
                 PRIMARY KEY (profile_id, video_id)
             )
         """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS ext_stream_preferences (
+                profile_id INTEGER NOT NULL,
+                ext_id     TEXT NOT NULL,
+                server_id  TEXT NOT NULL DEFAULT '',
+                audio_type TEXT NOT NULL DEFAULT '',
+                quality    TEXT NOT NULL DEFAULT '',
+                updated_at REAL NOT NULL,
+                PRIMARY KEY (profile_id, ext_id)
+            )
+        """)
         self._conn.commit()
 
     def _prepare_profiles(self) -> None:
@@ -440,6 +451,7 @@ class ProgressStore:
                 "tracker_accounts", "tracker_app_configs", "tracker_queue",
                 "tracker_state", "user_preferences",
                 "ext_user_access", "ext_library", "ext_progress",
+                "ext_stream_preferences",
             ):
                 self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
             self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
@@ -772,6 +784,7 @@ class ProgressStore:
                 "tracker_accounts", "tracker_app_configs", "tracker_queue",
                 "tracker_state", "user_preferences",
                 "ext_user_access", "ext_library", "ext_progress",
+                "ext_stream_preferences",
             ):
                     self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
                 self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
@@ -1666,6 +1679,7 @@ class ProgressStore:
             self._conn.execute("DELETE FROM ext_library WHERE ext_id = ?", (clean_id,))
             self._conn.execute("DELETE FROM ext_episode_index WHERE ext_id = ?", (clean_id,))
             self._conn.execute("DELETE FROM ext_progress WHERE ext_item_key LIKE ?", (f"ext:{clean_id}:%",))
+            self._conn.execute("DELETE FROM ext_stream_preferences WHERE ext_id = ?", (clean_id,))
         return removed > 0
 
     def list_extension_access(self, ext_id: str) -> dict[int, bool]:
@@ -1986,3 +2000,43 @@ class ProgressStore:
                 (profile_id, max(1, int(limit))),
             ).fetchall()
         return [self._ext_progress_dict(row) for row in rows]
+
+    def get_ext_stream_preferences(self, profile_id: int, ext_id: str) -> dict:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT server_id, audio_type, quality FROM ext_stream_preferences "
+                "WHERE profile_id = ? AND ext_id = ?",
+                (profile_id, ext_id.strip()),
+            ).fetchone()
+        return dict(row) if row else {"server_id": "", "audio_type": "", "quality": ""}
+
+    def set_ext_stream_preferences(
+        self,
+        profile_id: int,
+        ext_id: str,
+        *,
+        server_id: str,
+        audio_type: str,
+        quality: str,
+    ) -> dict:
+        now = time.time()
+        with self._lock, self._conn:
+            pid = self._profile_or_default(profile_id)
+            self._conn.execute(
+                """
+                INSERT INTO ext_stream_preferences (
+                    profile_id, ext_id, server_id, audio_type, quality, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(profile_id, ext_id) DO UPDATE SET
+                    server_id=excluded.server_id,
+                    audio_type=excluded.audio_type,
+                    quality=excluded.quality,
+                    updated_at=excluded.updated_at
+                """,
+                (pid, ext_id.strip(), server_id, audio_type, quality, now),
+            )
+        return {
+            "server_id": server_id,
+            "audio_type": audio_type,
+            "quality": quality,
+        }

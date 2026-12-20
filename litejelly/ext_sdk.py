@@ -144,6 +144,8 @@ class VideoSource:
     headers: dict[str, str] = field(default_factory=dict)
     subtitles: list[RemoteSubtitle] = field(default_factory=list)
     direct_ok: bool = False
+    server_id: str = ""
+    audio_type: str = ""
 
     def inferred_format(self) -> str:
         fmt = str(self.format or "").strip().lower()
@@ -163,6 +165,8 @@ class VideoSource:
             "url": self.url,
             "quality": self.quality,
             "server": self.server,
+            "server_id": self.server_id,
+            "audio_type": self.audio_type,
             "format": self.inferred_format(),
             "headers": dict(self.headers),
             "subtitles": [sub.to_dict() for sub in self.subtitles],
@@ -206,10 +210,11 @@ class ExtSetting:
 
     key: str
     label: str
-    kind: str = "text"  # text | password | url | toggle
+    kind: str = "text"  # text | password | url | toggle | select
     default: str = ""
     secret: bool = False
     help_text: str = ""
+    options: list[dict[str, str]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

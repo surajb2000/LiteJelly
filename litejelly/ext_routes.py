@@ -241,6 +241,63 @@ class ExtRoutes:
         h.send_json({"ok": True, "in_library": True, "item": saved})
 
     @staticmethod
+    def stream_preferences_get(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
+        if profile is None:
+            return
+        ext_id = str(query.get("ext", [""])[0] or "").strip()
+        if not ext_id:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Missing 'ext' parameter")
+            return
+        try:
+            h.app.extensions.require_profile_access(profile, ext_id)
+        except Exception as exc:
+            _handle_ext_error(h, exc)
+            return
+        prefs = h.app.progress.get_ext_stream_preferences(profile, ext_id)
+        h.send_json({"ext_id": ext_id, "preferences": prefs})
+
+    @staticmethod
+    def stream_preferences_post(h, query):
+        if h.cross_site_write():
+            return
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        profile = h.resolve_profile(body.get("profile"), viewer=viewer)
+        if profile is None:
+            return
+        ext_id = str(body.get("ext_id") or "").strip()
+        if not ext_id:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "ext_id is required")
+            return
+        try:
+            h.app.extensions.require_profile_access(profile, ext_id)
+        except Exception as exc:
+            _handle_ext_error(h, exc)
+            return
+        current = h.app.progress.get_ext_stream_preferences(profile, ext_id)
+        values = {}
+        for key in ("server_id", "audio_type", "quality"):
+            if key in body:
+                raw = body.get(key)
+                value = str(raw if raw is not None else "").strip()
+            else:
+                value = str(current.get(key) or "")
+            if len(value) > 160:
+                h.send_api_error(HTTPStatus.BAD_REQUEST, f"{key} is too long")
+                return
+            values[key] = value
+        saved = h.app.progress.set_ext_stream_preferences(profile, ext_id, **values)
+        h.send_json({"ok": True, "preferences": saved})
+
+    @staticmethod
     def proxy_stream(h, query):
         ok, _viewer = h.require_viewer()
         if not ok:

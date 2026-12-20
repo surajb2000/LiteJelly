@@ -660,5 +660,162 @@ class ExtensionProxyAndHttpTests(unittest.TestCase):
                 app.shutdown()
 
 
+class ExtensionStreamControlsTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.app_dir = Path(self._tmp.name)
+        self.cfg = Config(app_dir=self.app_dir)
+        (self.app_dir / "data").mkdir(parents=True, exist_ok=True)
+        self.store = ProgressStore(self.cfg.db_path)
+
+    def tearDown(self):
+        self.store.close()
+        self._tmp.cleanup()
+
+    def test_separates_server_audio_and_quality_with_preferences(self):
+        from litejelly.playback import build_extension_payload
+
+        ext_py = '''
+from litejelly.ext_sdk import AnimeSource, PageResult, RemoteAnime, RemoteEpisode, RemoteSubtitle, VideoSource
+
+class MultiServerSource(AnimeSource):
+    id = "multi_srv"
+    name = "Multi Server"
+    version = "1.0.0"
+    allowed_hosts = ("cdn.example.test",)
+    def popular(self, page=1, filters=None):
+        return PageResult(items=[RemoteAnime(id="s1", title="Show 1")])
+    def details(self, anime_id):
+        return RemoteAnime(id=anime_id, title="Show 1")
+    def episodes(self, anime_id):
+        return [RemoteEpisode(id="ep1", title="Ep 1", episode_number=1)]
+    def video_links(self, episode_id):
+        return [
+            VideoSource(url="https://cdn.example.test/s1-sub-720.mp4", quality="720p", server="HD-1 - H-Sub"),
+            VideoSource(url="https://cdn.example.test/s1-sub-1080.mp4", quality="1080p", server="HD-1 - H-Sub"),
+            VideoSource(url="https://cdn.example.test/s2-sub.m3u8", quality="Auto", server="HD-2", server_id="hd_2", audio_type="sub", format="hls",
+                        subtitles=[RemoteSubtitle(url="https://cdn.example.test/s2.vtt", label="English")]),
+            VideoSource(url="https://cdn.example.test/s2-dub.m3u8", quality="Auto", server="HD-2", server_id="hd_2", audio_type="dub", format="hls"),
+        ]
+'''
+        manifest = {
+            "id": "multi_srv",
+            "name": "Multi Server",
+            "version": "1.0.0",
+            "entry": "source.py",
+            "class_name": "MultiServerSource",
+            "allowed_hosts": ["cdn.example.test"],
+        }
+        mgr = ExtensionManager(self.store, self.cfg)
+        mgr.install_zip_bytes(_make_zip_bytes({
+            "manifest.json": json.dumps(manifest).encode("utf-8"),
+            "source.py": ext_py.encode("utf-8"),
+        }))
+        pid = self.store.default_profile()
+        ep_vid = mgr.details(pid, "multi_srv", "s1")["episodes"][0]["video_id"]
+
+        # Default picks first server/audio and exposes ONLY that server's qualities.
+        p1 = build_extension_payload(mgr, pid, ep_vid, {}, self.store)
+        self.assertTrue(p1["is_extension"])
+        self.assertEqual(p1["server"], "hd_1")
+        self.assertEqual(p1["server_label"], "HD-1")
+        self.assertEqual(p1["audio_type"], "sub")
+        self.assertEqual([s["id"] for s in p1["servers"]], ["hd_1", "hd_2"])
+        self.assertEqual([a["id"] for a in p1["audio_versions"]], ["sub", "dub"])
+        self.assertEqual([q["id"] for q in p1["qualities"]], ["720p", "1080p"])
+
+        # Saved preferences pick HD-2 + Dub and defer HLS Auto quality checks to manifest parse.
+        self.store.set_ext_stream_preferences(pid, "multi_srv", server_id="hd_2", audio_type="dub", quality="1080p")
+        p2 = build_extension_payload(mgr, pid, ep_vid, {}, self.store)
+        self.assertEqual(p2["server"], "hd_2")
+        self.assertEqual(p2["audio_type"], "dub")
+        self.assertEqual(p2["quality"], "Auto")
+        self.assertEqual([q["id"] for q in p2["qualities"]], ["Auto"])
+        self.assertEqual(p2["fallback_note"], "")
+
+        # Static non-Auto quality fallback reports clearly when requested resolution is missing.
+        p2b = build_extension_payload(mgr, pid, ep_vid, {"server": ["hd_1"], "audio_type": ["sub"], "quality": ["480p"]}, self.store)
+        self.assertEqual(p2b["quality"], "720p")
+        self.assertIn("480p unavailable", p2b["fallback_note"])
+
+        # Explicit query overrides saved preferences and preserves extsub index mapping.
+        p3 = build_extension_payload(mgr, pid, ep_vid, {"server": ["hd_2"], "audio_type": ["sub"]}, self.store)
+        self.assertEqual(p3["server"], "hd_2")
+        self.assertEqual(p3["audio_type"], "sub")
+        self.assertEqual(p3["subtitles"][0]["id"], "extsub:2:0")
+
+        # Uninstall cleans up saved preferences.
+        mgr.uninstall_extension("multi_srv")
+        self.assertEqual(
+            self.store.get_ext_stream_preferences(pid, "multi_srv"),
+            {"server_id": "", "audio_type": "", "quality": ""},
+        )
+
+    def test_settings_schema_validation_and_secret_redaction(self):
+        ext_py = '''
+from litejelly.ext_sdk import AnimeSource, ExtSetting, PageResult
+
+class MirrorSource(AnimeSource):
+    id = "mirror_ext"
+    name = "Mirror Ext"
+    version = "1.0.0"
+    def settings_schema(self):
+        return [
+            ExtSetting(
+                key="mirror",
+                label="Site mirror",
+                kind="select",
+                default="https://a.example.test",
+                options=[
+                    {"value": "https://a.example.test", "label": "a.example.test"},
+                    {"value": "https://b.example.test", "label": "b.example.test"},
+                ],
+            ),
+            ExtSetting(key="api_key", label="API key", kind="password", secret=True),
+        ]
+    def popular(self, page=1, filters=None):
+        return PageResult(items=[])
+'''
+        manifest = {
+            "id": "mirror_ext",
+            "name": "Mirror Ext",
+            "version": "1.0.0",
+            "entry": "source.py",
+            "class_name": "MirrorSource",
+            "allowed_hosts": ["a.example.test", "b.example.test"],
+        }
+        mgr = ExtensionManager(self.store, self.cfg)
+        mgr.install_zip_bytes(_make_zip_bytes({
+            "manifest.json": json.dumps(manifest).encode("utf-8"),
+            "source.py": ext_py.encode("utf-8"),
+        }))
+
+        clean, err = mgr.validate_extension_settings("mirror_ext", {"mirror": "https://evil.example.test"})
+        self.assertEqual(clean, {})
+        self.assertIn("Invalid option", err)
+
+        clean, err = mgr.validate_extension_settings("mirror_ext", {
+            "mirror": "https://b.example.test",
+            "api_key": "super-secret",
+            "ignored_unknown": "nope",
+        })
+        self.assertEqual(err, "")
+        self.assertEqual(clean, {"mirror": "https://b.example.test", "api_key": "super-secret"})
+        self.store.update_extension_flags("mirror_ext", settings=clean)
+
+        # Leaving secret blank keeps saved secret.
+        clean2, err2 = mgr.validate_extension_settings("mirror_ext", {"api_key": ""})
+        self.assertEqual(err2, "")
+        self.assertEqual(clean2["api_key"], "super-secret")
+
+        # Enriched status exposes schema & masks secret value.
+        status = mgr.enrich_extension_status(self.store.get_installed_extension("mirror_ext"))
+        self.assertEqual(status["settings"]["mirror"], "https://b.example.test")
+        self.assertEqual(status["settings"]["api_key"], "")
+        self.assertTrue(status["secret_set"]["api_key"])
+        self.assertEqual(status["settings_schema"][0]["kind"], "select")
+        self.assertEqual(len(status["settings_schema"][0]["options"]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

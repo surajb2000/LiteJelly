@@ -169,6 +169,22 @@
       let mediaRetries = 0;
       let lastMediaRecover = 0;
 
+      if (plan.ext_hls_vod && typeof ctx.onHlsLevels === 'function') {
+        inst.on(Hls.Events.MANIFEST_PARSED, (ev, data) => {
+          if (serial !== hls.serial) return;
+          const rawLevels = (data && Array.isArray(data.levels)) ? data.levels : (inst.levels || []);
+          const levels = [];
+          for (let i = 0; i < rawLevels.length; i++) {
+            const lv = rawLevels[i] || {};
+            const h = typeof lv.height === 'number' ? lv.height : 0;
+            const bw = typeof lv.bitrate === 'number' ? lv.bitrate : 0;
+            const name = h > 0 ? (h + 'p') : (bw > 0 ? (Math.round(bw / 1000) + ' kbps') : ('Level ' + (i + 1)));
+            levels.push({ index: i, height: h, bitrate: bw, label: name });
+          }
+          ctx.onHlsLevels(levels, inst);
+        });
+      }
+
       inst.on(Hls.Events.LEVEL_UPDATED, (ev, data) => {
         if (serial !== hls.serial) return;
         const details = data && data.details;

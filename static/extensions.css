@@ -330,6 +330,15 @@ select:focus,
   border-color: var(--accent);
 }
 
+.ext-ep-thumb {
+  width: 96px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--surface-lowest);
+  flex-shrink: 0;
+}
+
 .ext-ep-main {
   min-width: 0;
   flex: 1;

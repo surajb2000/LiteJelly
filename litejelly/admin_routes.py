@@ -1328,6 +1328,12 @@ class AdminRoutes:
         enabled = bool(body["enabled"]) if "enabled" in body else None
         pinned = bool(body["pinned"]) if "pinned" in body else None
         settings_val = body.get("settings") if isinstance(body.get("settings"), dict) else None
+        if settings_val is not None:
+            clean_settings, err = mgr.validate_extension_settings(ext_id, settings_val)
+            if err:
+                h.send_api_error(HTTPStatus.BAD_REQUEST, err)
+                return
+            settings_val = clean_settings
 
         if enabled is not None or pinned is not None or settings_val is not None:
             h.app.progress.update_extension_flags(

@@ -2051,6 +2051,89 @@
           row.appendChild(accessBar);
         }
 
+        if (ext.settings_schema && ext.settings_schema.length) {
+          var settingsBox = document.createElement('div');
+          settingsBox.className = 'ext-settings-box';
+          var settingsTitle = document.createElement('span');
+          settingsTitle.className = 'ext-card-meta';
+          text(settingsTitle, 'Settings:');
+          settingsBox.appendChild(settingsTitle);
+
+          var inputs = [];
+          for (var s = 0; s < ext.settings_schema.length; s++) {
+            var field = ext.settings_schema[s];
+            var fWrap = document.createElement('label');
+            fWrap.className = 'ext-setting-field';
+            var fLabel = document.createElement('span');
+            fLabel.className = 'ext-setting-label';
+            text(fLabel, field.label || field.key);
+            fWrap.appendChild(fLabel);
+
+            var currentVal = (ext.settings && ext.settings[field.key] != null) ? ext.settings[field.key] : (field.default || '');
+            var control;
+            if (field.kind === 'select') {
+              control = document.createElement('select');
+              var opts = field.options || [];
+              for (var o = 0; o < opts.length; o++) {
+                var optEl = document.createElement('option');
+                optEl.value = opts[o].value;
+                text(optEl, opts[o].label || opts[o].value);
+                if (String(currentVal) === String(opts[o].value)) { optEl.selected = true; }
+                control.appendChild(optEl);
+              }
+            } else if (field.kind === 'toggle') {
+              control = document.createElement('input');
+              control.type = 'checkbox';
+              control.checked = !!currentVal;
+            } else {
+              control = document.createElement('input');
+              control.type = field.kind === 'password' ? 'password' : (field.kind === 'url' ? 'url' : 'text');
+              control.value = field.secret ? '' : String(currentVal);
+              if (field.secret && ext.secret_set && ext.secret_set[field.key]) {
+                control.placeholder = 'Saved — leave blank to keep';
+              }
+            }
+            control.dataset.settingKey = field.key;
+            control.dataset.settingKind = field.kind || 'text';
+            fWrap.appendChild(control);
+            if (field.help_text) {
+              var helpEl = document.createElement('span');
+              helpEl.className = 'ext-card-meta';
+              text(helpEl, field.help_text);
+              fWrap.appendChild(helpEl);
+            }
+            inputs.push(control);
+            settingsBox.appendChild(fWrap);
+          }
+
+          var saveSettingsBtn = document.createElement('button');
+          saveSettingsBtn.type = 'button';
+          saveSettingsBtn.className = 'btn';
+          text(saveSettingsBtn, 'Save settings');
+          saveSettingsBtn.addEventListener('click', (function (extId, controls) {
+            return function () {
+              var payload = {};
+              for (var c = 0; c < controls.length; c++) {
+                var el = controls[c];
+                payload[el.dataset.settingKey] = el.dataset.settingKind === 'toggle' ? !!el.checked : el.value;
+              }
+              request('POST', '/api/admin/extensions/toggle', {
+                ext_id: extId,
+                settings: payload
+              }).then(function (result) {
+                if (result.ok) {
+                  showStatus('ext-installed-status', 'Saved settings for ' + extId, 'ok');
+                } else {
+                  showStatus('ext-installed-status', errorText(result, 'Could not save settings.'), 'error');
+                }
+                extApplyPayload(result);
+              });
+            };
+          })(ext.id, inputs));
+          settingsBox.appendChild(saveSettingsBtn);
+          row.appendChild(settingsBox);
+        }
+
         box.appendChild(row);
       })(extState.installed[i]);
     }

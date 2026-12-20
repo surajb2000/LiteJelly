@@ -447,6 +447,8 @@ class Application:
             ("GET", "/api/extensions/global-search"): ExtRoutes.global_search,
             ("GET", "/api/extensions/library"): ExtRoutes.library_get,
             ("POST", "/api/extensions/library"): ExtRoutes.library_post,
+            ("GET", "/api/extensions/preferences"): ExtRoutes.stream_preferences_get,
+            ("POST", "/api/extensions/preferences"): ExtRoutes.stream_preferences_post,
             ("GET", "/media/ext/stream"): ExtRoutes.proxy_stream,
             ("GET", "/media/ext/hls"): ExtRoutes.proxy_hls,
             ("GET", "/media/ext/hls-asset"): ExtRoutes.proxy_hls_asset,

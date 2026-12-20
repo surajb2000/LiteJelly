@@ -329,6 +329,18 @@
           var row = document.createElement('button');
           row.type = 'button';
           row.className = 'ext-ep-row';
+          if (ep.thumbnail_url) {
+            var thumb = document.createElement('img');
+            thumb.className = 'ext-ep-thumb';
+            thumb.src = ep.thumbnail_url;
+            thumb.alt = '';
+            thumb.loading = 'lazy';
+            thumb.decoding = 'async';
+            thumb.addEventListener('error', function () {
+              if (this.parentNode) { this.parentNode.removeChild(this); }
+            });
+            row.appendChild(thumb);
+          }
           var main = document.createElement('div');
           main.className = 'ext-ep-main';
           var et = document.createElement('div');
