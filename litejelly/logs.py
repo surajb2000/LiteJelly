@@ -39,6 +39,19 @@ VIEW_LEVELS = {
 LOG_DIR = "logs"
 LOG_FILE = "litejelly.log"
 
+class _PrivateRotatingFileHandler(logging.handlers.RotatingFileHandler):
+    """Log lines carry client IPs and paths; new and rotated files stay owner-only."""
+
+    def _open(self):
+        stream = super()._open()
+        if os.name != "nt":
+            try:
+                os.chmod(self.baseFilename, 0o600)
+            except OSError:
+                pass
+        return stream
+
+
 _FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 _DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
@@ -115,7 +128,12 @@ def configure(app_dir: Path, verbosity: str = DEFAULT_VERBOSITY,
         target = log_path(app_dir)
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            _file_handler = logging.handlers.RotatingFileHandler(
+            if os.name != "nt":
+                try:
+                    os.chmod(target.parent, 0o700)
+                except OSError:
+                    pass
+            _file_handler = _PrivateRotatingFileHandler(
                 target,
                 maxBytes=max(1, max_mb) * 1024 * 1024,
                 backupCount=max(0, backups),

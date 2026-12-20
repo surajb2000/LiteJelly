@@ -90,6 +90,21 @@ def migrate_database(destination: Path, legacy: Path | None) -> None:
         lock.unlink(missing_ok=True)
 
 
+def restrict_to_owner(db_path: Path) -> None:
+    """Tracker tokens and password hashes live here; keep other local users out."""
+    if os.name == "nt":
+        return
+    targets = [(db_path.parent, 0o700)] + [
+        (db_path.with_name(db_path.name + suffix), 0o600) for suffix in ("", "-wal", "-shm")
+    ]
+    for target, mode in targets:
+        try:
+            if target.exists():
+                os.chmod(target, mode)
+        except OSError as exc:
+            log.debug("Could not restrict permissions on %s: %s", target, exc)
+
+
 class ProgressStore:
     def __init__(self, db_path: Path, legacy_path: Path | None = None):
         db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -101,6 +116,7 @@ class ProgressStore:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
+        restrict_to_owner(db_path)
         try:
             self._prepare_profiles()
         except BaseException:

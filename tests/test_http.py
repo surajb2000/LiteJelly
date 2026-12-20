@@ -127,6 +127,13 @@ class LiveServerTests(unittest.TestCase):
                 self.assertEqual(response.status, 404, attempt)
         writer.assert_not_called()
 
+    def test_request_log_hides_tokens_and_oauth_codes(self):
+        from litejelly.web import _redact_query_secrets
+        line = _redact_query_secrets('"GET /media/ext/art?tok=abc&w=3 HTTP/1.1" 200 -')
+        self.assertNotIn("abc", line)
+        self.assertIn("w=3", line)
+        self.assertNotIn("xyz", _redact_query_secrets("GET /cb?code=xyz HTTP/1.1"))
+
     def test_library_is_served(self):
         conn = self.connect()
         conn.request("GET", "/api/library")

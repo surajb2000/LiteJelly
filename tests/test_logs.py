@@ -65,6 +65,20 @@ class ConfigureTests(unittest.TestCase):
         entries = logs.read_entries(self.root, 50)
         self.assertTrue(any("hello from the test" in e["message"] for e in entries))
 
+    @unittest.skipIf(sys.platform == "win32", "POSIX permissions")
+    def test_log_and_database_files_are_owner_only(self):
+        from litejelly.store import ProgressStore
+        logs.configure(self.root, verbosity="info")
+        logging.getLogger("litejelly.test").info("private line")
+        store = ProgressStore(self.root / "data" / "litejelly.db")
+        self.addCleanup(store.close)
+        modes = {
+            path: path.stat().st_mode & 0o777
+            for path in (logs.log_path(self.root), self.root / "data" / "litejelly.db",
+                         self.root / "logs", self.root / "data")
+        }
+        self.assertEqual(sorted(set(modes.values())), [0o600, 0o700], modes)
+
     def test_debug_is_withheld_at_normal_verbosity(self):
         logs.configure(self.root, verbosity="info")
         logging.getLogger("litejelly.test").debug("noisy detail")

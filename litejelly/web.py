@@ -14,6 +14,7 @@ import math
 import mimetypes
 import os
 import queue
+import re
 import socketserver
 import subprocess
 import sys
@@ -1835,6 +1836,16 @@ class Routes:
         })
 
 
+_SECRET_QUERY_RE = re.compile(
+    r"([?&](?:tok|token|secret|code|state|key|api_key|password|access_token|refresh_token)=)[^&\s]*",
+    re.IGNORECASE)
+
+
+def _redact_query_secrets(line: str) -> str:
+    """Keep request logs useful without writing bearer tokens or OAuth codes to disk."""
+    return _SECRET_QUERY_RE.sub(r"\1***", line)
+
+
 class RequestHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 15
@@ -1852,7 +1863,7 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
         if getattr(self, "path", "").startswith(
                 ("/static/", "/api/thumbnail", "/api/admin/logs")):
             return
-        log.info("%s - %s", self.address_string(), fmt % args)
+        log.info("%s - %s", self.address_string(), _redact_query_secrets(fmt % args))
 
     def log_error(self, fmt, *args):
         log.debug("%s - %s", self.address_string(), fmt % args)
