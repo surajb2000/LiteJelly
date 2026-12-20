@@ -13,31 +13,14 @@ from pathlib import Path
 
 def _resolve_one_dir(text: str) -> tuple[Path | None, str | None, str | None]:
     expanded = Path(os.path.expandvars(os.path.expanduser(text)))
-    termux_hint = (
-        " (on Termux, run 'termux-setup-storage' and grant storage access)"
-        if (os.environ.get("TERMUX_VERSION") or text.startswith("/storage/"))
-        else ""
-    )
     try:
         resolved = expanded.resolve(strict=True)
     except PermissionError:
-        try:
-            if expanded.is_dir():
-                return Path(os.path.abspath(expanded)), None, None
-        except OSError:
-            pass
-        return None, "permission", f"Permission denied: {text}{termux_hint}"
+        return None, "permission", f"Permission denied: {text}"
     except FileNotFoundError:
         return None, "missing", f"Not found: {text}"
-    except OSError:
-        try:
-            if expanded.is_dir():
-                return Path(os.path.abspath(expanded)), None, None
-        except PermissionError:
-            return None, "permission", f"Permission denied: {text}{termux_hint}"
-        except OSError:
-            pass
-        return None, "missing", f"Not found: {text}"
+    except OSError as exc:
+        return None, "missing", f"Could not access {text}: {exc.strerror or exc}"
     if not resolved.is_dir():
         return None, "not_dir", f"Not a directory: {text}"
     return resolved, None, None
@@ -62,9 +45,8 @@ def resolve_media_dir(raw_path: str) -> tuple[Path | None, str | None, str | Non
 
     Preserves legitimate leading/trailing spaces in directory names (e.g.
     ``/storage/emulated/0/Songs ``) while falling back to the trimmed form if
-    the exact path does not exist. Also handles Android/Termux paths where
-    ``Path.resolve(strict=True)`` can raise ``PermissionError`` on an
-    intermediate parent directory even though ``is_dir()`` succeeds.
+    the exact path does not exist. Permission errors are always reported directly
+    instead of being worked around.
     """
     text = strip_wrapping_quotes(raw_path)
     if not text.strip():

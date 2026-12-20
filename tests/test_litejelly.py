@@ -92,23 +92,12 @@ class ResolveMediaDirTests(unittest.TestCase):
             self.assertEqual(kind, "not_dir")
             self.assertIn("Not a directory:", err)
 
-            # Android/Termux: resolve(strict=True) raises PermissionError on an
-            # intermediate parent directory even when is_dir() succeeds.
-            with mock.patch("pathlib.Path.resolve", side_effect=PermissionError("denied")), \
-                 mock.patch("pathlib.Path.is_dir", return_value=True):
-                resolved, kind, err = resolve_media_dir("/storage/emulated/0/Songs")
-            self.assertEqual(str(resolved), os.path.abspath("/storage/emulated/0/Songs"))
-            self.assertIsNone(kind)
-            self.assertIsNone(err)
-
-            # Real permission denial surfaces the Termux storage hint instead of "Not found".
-            with mock.patch("pathlib.Path.resolve", side_effect=PermissionError("denied")), \
-                 mock.patch("pathlib.Path.is_dir", return_value=False):
+            # PermissionError is always reported directly instead of worked around.
+            with mock.patch("pathlib.Path.resolve", side_effect=PermissionError("denied")):
                 resolved, kind, err = resolve_media_dir("/storage/emulated/0/Songs")
             self.assertIsNone(resolved)
             self.assertEqual(kind, "permission")
-            self.assertIn("Permission denied:", err)
-            self.assertIn("termux-setup-storage", err)
+            self.assertEqual(err, "Permission denied: /storage/emulated/0/Songs")
 
             # Directory names with a legitimate trailing space (e.g. "Songs ") are preserved.
             spaced = root / "Songs "
