@@ -203,17 +203,24 @@ class ProgressStore:
             )
         """)
         self._conn.execute("""
-            CREATE TABLE IF NOT EXISTS tracker_mappings (
-                item_key    TEXT NOT NULL,
-                provider    TEXT NOT NULL,
-                external_id TEXT NOT NULL,
-                media_type  TEXT NOT NULL DEFAULT '',
-                title       TEXT NOT NULL DEFAULT '',
-                year        INTEGER,
-                updated_at  REAL NOT NULL,
-                PRIMARY KEY (item_key, provider)
+            CREATE TABLE IF NOT EXISTS tracker_links (
+                profile_id     INTEGER NOT NULL,
+                item_key       TEXT NOT NULL,
+                provider       TEXT NOT NULL,
+                external_id    TEXT NOT NULL,
+                media_type     TEXT NOT NULL DEFAULT '',
+                title          TEXT NOT NULL DEFAULT '',
+                year           INTEGER,
+                poster_url     TEXT NOT NULL DEFAULT '',
+                total_episodes INTEGER,
+                reconciled_at  REAL NOT NULL DEFAULT 0,
+                updated_at     REAL NOT NULL,
+                PRIMARY KEY (profile_id, item_key, provider)
             )
         """)
+        # Links used to be shared by every viewer; each viewer now links titles on
+        # their own account, so the shared table is retired rather than guessed at.
+        self._conn.execute("DROP TABLE IF EXISTS tracker_mappings")
         self._conn.execute("""
             CREATE TABLE IF NOT EXISTS tracker_queue (
                 id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -468,7 +475,7 @@ class ProgressStore:
                                          (profile_id,)).rowcount
             for table in (
                 "tracker_accounts", "tracker_app_configs", "tracker_queue",
-                "tracker_state", "user_preferences",
+                "tracker_state", "tracker_links", "user_preferences",
                 "ext_user_access", "ext_library", "ext_progress",
                 "ext_stream_preferences",
             ):
@@ -801,7 +808,7 @@ class ProgressStore:
                 self._conn.execute("DELETE FROM progress WHERE profile_id = ?", (profile_id,))
                 for table in (
                 "tracker_accounts", "tracker_app_configs", "tracker_queue",
-                "tracker_state", "user_preferences",
+                "tracker_state", "tracker_links", "user_preferences",
                 "ext_user_access", "ext_library", "ext_progress",
                 "ext_stream_preferences",
             ):
@@ -1147,55 +1154,68 @@ class ProgressStore:
             ).rowcount
         return removed > 0
 
-    def get_tracker_mapping(self, item_key: str, provider: str) -> dict | None:
+    def get_tracker_link(self, profile_id: int, item_key: str, provider: str) -> dict | None:
         with self._lock:
             row = self._conn.execute(
-                "SELECT * FROM tracker_mappings WHERE item_key = ? AND provider = ?",
-                (str(item_key or ""), str(provider or "").strip().lower()),
+                "SELECT * FROM tracker_links WHERE profile_id = ? AND item_key = ? AND provider = ?",
+                (int(profile_id), str(item_key or ""), str(provider or "").strip().lower()),
             ).fetchone()
         return dict(row) if row else None
 
-    def list_tracker_mappings(self, item_key: str) -> dict[str, dict]:
+    def list_tracker_links(self, profile_id: int, item_key: str) -> dict[str, dict]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM tracker_mappings WHERE item_key = ? ORDER BY provider",
-                (str(item_key or ""),),
+                "SELECT * FROM tracker_links WHERE profile_id = ? AND item_key = ? ORDER BY provider",
+                (int(profile_id), str(item_key or "")),
             ).fetchall()
         return {row["provider"]: dict(row) for row in rows}
 
-    def set_tracker_mapping(self, item_key: str, provider: str, external_id: str,
-                            media_type: str = "", title: str = "", year: int | None = None) -> dict:
+    def set_tracker_link(self, profile_id: int, item_key: str, provider: str, external_id: str, *,
+                         media_type: str = "", title: str = "", year: int | None = None,
+                         poster_url: str = "", total_episodes: int | None = None) -> dict:
         clean_provider = str(provider or "").strip().lower()
         now = time.time()
         with self._lock, self._conn:
             self._conn.execute(
                 """
-                INSERT INTO tracker_mappings (
-                    item_key, provider, external_id, media_type, title, year, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(item_key, provider) DO UPDATE SET
+                INSERT INTO tracker_links (
+                    profile_id, item_key, provider, external_id, media_type, title, year,
+                    poster_url, total_episodes, reconciled_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                ON CONFLICT(profile_id, item_key, provider) DO UPDATE SET
                     external_id=excluded.external_id,
                     media_type=excluded.media_type,
                     title=excluded.title,
                     year=excluded.year,
+                    poster_url=excluded.poster_url,
+                    total_episodes=excluded.total_episodes,
+                    reconciled_at=0,
                     updated_at=excluded.updated_at
                 """,
-                (str(item_key), clean_provider, str(external_id or "").strip(),
-                 str(media_type or ""), str(title or ""), year, now),
+                (int(profile_id), str(item_key), clean_provider, str(external_id or "").strip(),
+                 str(media_type or ""), str(title or ""), year, str(poster_url or ""),
+                 total_episodes, now),
             )
             row = self._conn.execute(
-                "SELECT * FROM tracker_mappings WHERE item_key = ? AND provider = ?",
-                (str(item_key), clean_provider),
+                "SELECT * FROM tracker_links WHERE profile_id = ? AND item_key = ? AND provider = ?",
+                (int(profile_id), str(item_key), clean_provider),
             ).fetchone()
         return dict(row)
 
-    def delete_tracker_mapping(self, item_key: str, provider: str) -> bool:
+    def delete_tracker_link(self, profile_id: int, item_key: str, provider: str) -> bool:
         with self._lock, self._conn:
             removed = self._conn.execute(
-                "DELETE FROM tracker_mappings WHERE item_key = ? AND provider = ?",
-                (str(item_key or ""), str(provider or "").strip().lower()),
+                "DELETE FROM tracker_links WHERE profile_id = ? AND item_key = ? AND provider = ?",
+                (int(profile_id), str(item_key or ""), str(provider or "").strip().lower()),
             ).rowcount
         return removed > 0
+
+    def mark_tracker_links_reconciled(self, profile_id: int, item_key: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE tracker_links SET reconciled_at = ? WHERE profile_id = ? AND item_key = ?",
+                (time.time(), int(profile_id), str(item_key or "")),
+            )
 
     @staticmethod
     def _tracker_app_dict(row: sqlite3.Row, include_secrets: bool = False) -> dict:

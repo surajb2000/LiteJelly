@@ -44,6 +44,74 @@ class TrackerError(Exception):
         self.auth_failed = bool(auth_failed)
 
 
+# Common list status vocabulary used by the tracker sheet across providers.
+LIST_STATUSES = ("watching", "completed", "on_hold", "dropped", "planning", "rewatching")
+_ANILIST_STATUS = {"CURRENT": "watching", "COMPLETED": "completed", "PAUSED": "on_hold",
+                   "DROPPED": "dropped", "PLANNING": "planning", "REPEATING": "rewatching"}
+_ANILIST_STATUS_OUT = {v: k for k, v in _ANILIST_STATUS.items()}
+_MAL_STATUS = {"watching": "watching", "completed": "completed", "on_hold": "on_hold",
+               "dropped": "dropped", "plan_to_watch": "planning"}
+_MAL_STATUS_OUT = {"watching": "watching", "completed": "completed", "on_hold": "on_hold",
+                   "dropped": "dropped", "planning": "plan_to_watch", "rewatching": "watching"}
+# AniList scores come back in the viewer's own scale; the sheet offers that scale.
+_ANILIST_SCORE_SCALE = {
+    "POINT_100": (100, 1), "POINT_10_DECIMAL": (10, 0.5), "POINT_10": (10, 1),
+    "POINT_5": (5, 1), "POINT_3": (3, 1),
+}
+_AIRING = {
+    "FINISHED": "Finished", "RELEASING": "Airing", "NOT_YET_RELEASED": "Not yet aired",
+    "CANCELLED": "Cancelled", "HIATUS": "On hiatus",
+    "finished_airing": "Finished", "currently_airing": "Airing", "not_yet_aired": "Not yet aired",
+    "ended": "Finished", "returning series": "Airing", "in production": "In production",
+    "planned": "Planned", "canceled": "Cancelled", "released": "Released",
+}
+
+
+def _fuzzy_to_text(value) -> str:
+    """AniList FuzzyDate -> 'YYYY-MM-DD' (or the known prefix)."""
+    if not isinstance(value, dict) or not value.get("year"):
+        return ""
+    parts = [f"{int(value['year']):04d}"]
+    if value.get("month"):
+        parts.append(f"{int(value['month']):02d}")
+        if value.get("day"):
+            parts.append(f"{int(value['day']):02d}")
+    return "-".join(parts)
+
+
+def _text_to_fuzzy(text: str) -> dict:
+    """'YYYY-MM-DD' -> AniList FuzzyDateInput; blank clears the date."""
+    bits = [b for b in str(text or "").strip()[:10].split("-") if b]
+    out = {"year": None, "month": None, "day": None}
+    for key, bit in zip(("year", "month", "day"), bits):
+        if bit.isdigit():
+            out[key] = int(bit)
+    return out
+
+
+def clean_date(text) -> str:
+    """Accept a real 'YYYY-MM-DD' date (a longer timestamp keeps its date part); else blank."""
+    import datetime as _dt
+    raw = str(text or "").strip()
+    head = raw[:10]
+    if len(raw) > 10 and raw[10] not in "T ":
+        return ""
+    try:
+        return _dt.date.fromisoformat(head).isoformat() if len(head) == 10 else ""
+    except ValueError:
+        return ""
+
+
+def _plain_text(text: str, limit: int = 1200) -> str:
+    """Strip the light HTML AniList uses in descriptions."""
+    import html as _html
+    import re as _re
+    cleaned = _re.sub(r"<br\s*/?>", "\n", str(text or ""), flags=_re.I)
+    cleaned = _re.sub(r"<[^>]+>", "", cleaned)
+    cleaned = _html.unescape(cleaned).strip()
+    return cleaned[:limit]
+
+
 def _request_json(
     url: str,
     *,
@@ -194,9 +262,15 @@ class AniListClient:
               id
               idMal
               title { romaji english }
+              format
+              status
               episodes
-              startDate { year }
-              coverImage { medium }
+              startDate { year month day }
+              endDate { year month day }
+              averageScore
+              description(asHtml: false)
+              coverImage { large medium }
+              siteUrl
             }
           }
         }
@@ -209,6 +283,8 @@ class AniListClient:
                 continue
             titles = media.get("title") or {}
             title = str(titles.get("english") or titles.get("romaji") or "")
+            cover = media.get("coverImage") or {}
+            score = media.get("averageScore")
             out.append({
                 "provider": "anilist",
                 "external_id": str(media["id"]),
@@ -216,7 +292,14 @@ class AniListClient:
                 "title": title,
                 "year": (media.get("startDate") or {}).get("year"),
                 "episodes": media.get("episodes"),
-                "poster_url": (media.get("coverImage") or {}).get("medium") or "",
+                "poster_url": cover.get("large") or cover.get("medium") or "",
+                "format": str(media.get("format") or "").replace("_", " "),
+                "airing": _AIRING.get(str(media.get("status") or ""), ""),
+                "start_date": _fuzzy_to_text(media.get("startDate")),
+                "end_date": _fuzzy_to_text(media.get("endDate")),
+                "score": round(score / 10.0, 1) if isinstance(score, (int, float)) else None,
+                "description": _plain_text(media.get("description") or ""),
+                "url": str(media.get("siteUrl") or ""),
             })
         return out
 
@@ -313,6 +396,106 @@ class AniListClient:
         }
 
 
+    @classmethod
+    def get_entry_full(cls, access_token: str, media_id: int) -> dict:
+        """The viewer's list entry plus the media facts the tracker sheet shows."""
+        gql = """
+        query ($id: Int) {
+          Media(id: $id, type: ANIME) {
+            id
+            title { romaji english }
+            format
+            status
+            episodes
+            coverImage { large }
+            siteUrl
+            mediaListEntry {
+              id
+              status
+              progress
+              score
+              startedAt { year month day }
+              completedAt { year month day }
+            }
+          }
+          Viewer { mediaListOptions { scoreFormat } }
+        }
+        """
+        data = cls._graphql(gql, {"id": int(media_id)}, access_token=access_token)
+        media = data.get("Media")
+        if not isinstance(media, dict):
+            raise TrackerError(f"AniList media {media_id} not found", status=404)
+        fmt = str(((data.get("Viewer") or {}).get("mediaListOptions") or {}).get("scoreFormat") or "POINT_10")
+        score_max, score_step = _ANILIST_SCORE_SCALE.get(fmt, (10, 1))
+        entry = media.get("mediaListEntry") or {}
+        titles = media.get("title") or {}
+        return {
+            "provider": "anilist",
+            "external_id": str(media.get("id") or media_id),
+            "title": str(titles.get("english") or titles.get("romaji") or ""),
+            "poster_url": str((media.get("coverImage") or {}).get("large") or ""),
+            "format": str(media.get("format") or "").replace("_", " "),
+            "airing": _AIRING.get(str(media.get("status") or ""), ""),
+            "total": media.get("episodes"),
+            "url": str(media.get("siteUrl") or ""),
+            "on_list": bool(entry),
+            "entry_id": entry.get("id"),
+            "status": _ANILIST_STATUS.get(str(entry.get("status") or ""), ""),
+            "progress": int(entry.get("progress") or 0),
+            "score": float(entry["score"]) if entry.get("score") else None,
+            "score_max": score_max,
+            "score_step": score_step,
+            "started": _fuzzy_to_text(entry.get("startedAt")),
+            "completed": _fuzzy_to_text(entry.get("completedAt")),
+            "editable": ["status", "progress", "score", "started", "completed"],
+        }
+
+    @classmethod
+    def save_entry(cls, access_token: str, media_id: int, *, status: str | None = None,
+                   progress: int | None = None, score: float | None = None,
+                   started: str | None = None, completed: str | None = None) -> None:
+        """Create or update the viewer's entry; only the given fields change."""
+        decl = ["$mediaId: Int"]
+        args = ["mediaId: $mediaId"]
+        variables: dict = {"mediaId": int(media_id)}
+        if status is not None:
+            if status not in _ANILIST_STATUS_OUT:
+                raise TrackerError(f"Unknown list status '{status}'")
+            decl.append("$status: MediaListStatus")
+            args.append("status: $status")
+            variables["status"] = _ANILIST_STATUS_OUT[status]
+        if progress is not None:
+            decl.append("$progress: Int")
+            args.append("progress: $progress")
+            variables["progress"] = max(0, int(progress))
+        if score is not None:
+            decl.append("$score: Float")
+            args.append("score: $score")
+            variables["score"] = max(0.0, float(score))
+        if started is not None:
+            decl.append("$startedAt: FuzzyDateInput")
+            args.append("startedAt: $startedAt")
+            variables["startedAt"] = _text_to_fuzzy(started)
+        if completed is not None:
+            decl.append("$completedAt: FuzzyDateInput")
+            args.append("completedAt: $completedAt")
+            variables["completedAt"] = _text_to_fuzzy(completed)
+        gql = ("mutation (" + ", ".join(decl) + ") { SaveMediaListEntry("
+               + ", ".join(args) + ") { id status progress } }")
+        cls._graphql(gql, variables, access_token=access_token)
+
+    @classmethod
+    def delete_entry(cls, access_token: str, media_id: int) -> bool:
+        entry = cls.get_entry_full(access_token, media_id)
+        if not entry.get("entry_id"):
+            return False
+        cls._graphql(
+            "mutation ($id: Int) { DeleteMediaListEntry(id: $id) { deleted } }",
+            {"id": int(entry["entry_id"])}, access_token=access_token,
+        )
+        return True
+
+
 # ---------------------------------------------------------------------------
 # MyAnimeList (Anime — REST v2 + OAuth2 PKCE plain)
 # ---------------------------------------------------------------------------
@@ -398,7 +581,7 @@ class MalClient:
         params = urllib.parse.urlencode({
             "q": query,
             "limit": max(1, min(limit, 15)),
-            "fields": "id,title,num_episodes,start_date,main_picture",
+            "fields": "id,title,num_episodes,start_date,end_date,main_picture,mean,media_type,status,synopsis",
         })
         _, data = _request_json(
             f"{MAL_API_ROOT}/anime?{params}", headers=headers, allowed_hosts=MAL_HOSTS
@@ -411,6 +594,7 @@ class MalClient:
                 continue
             start_date = str(node.get("start_date") or "")
             year = int(start_date[:4]) if len(start_date) >= 4 and start_date[:4].isdigit() else None
+            picture = node.get("main_picture") or {}
             out.append({
                 "provider": "mal",
                 "external_id": str(node["id"]),
@@ -418,7 +602,14 @@ class MalClient:
                 "title": str(node.get("title") or ""),
                 "year": year,
                 "episodes": node.get("num_episodes") or None,
-                "poster_url": (node.get("main_picture") or {}).get("medium") or "",
+                "poster_url": picture.get("large") or picture.get("medium") or "",
+                "format": str(node.get("media_type") or "").replace("_", " ").upper(),
+                "airing": _AIRING.get(str(node.get("status") or ""), ""),
+                "start_date": start_date,
+                "end_date": str(node.get("end_date") or ""),
+                "score": node.get("mean"),
+                "description": _plain_text(node.get("synopsis") or ""),
+                "url": f"https://myanimelist.net/anime/{int(node['id'])}",
             })
         return out
 
@@ -474,6 +665,85 @@ class MalClient:
             "progress": int(saved.get("num_episodes_watched") or target_ep),
             "status": str(saved.get("status") or target_status),
         }
+
+
+    @staticmethod
+    def get_entry_full(access_token: str, mal_id: int) -> dict:
+        _, data = _request_json(
+            f"{MAL_API_ROOT}/anime/{int(mal_id)}?fields=id,title,main_picture,num_episodes,"
+            "media_type,status,my_list_status",
+            headers={"Authorization": f"Bearer {access_token}"},
+            allowed_hosts=MAL_HOSTS,
+        )
+        if not isinstance(data, dict) or not data.get("id"):
+            raise TrackerError(f"MAL media {mal_id} not found", status=404)
+        entry = data.get("my_list_status") or {}
+        status = _MAL_STATUS.get(str(entry.get("status") or ""), "")
+        if entry.get("is_rewatching"):
+            status = "rewatching"
+        return {
+            "provider": "mal",
+            "external_id": str(data["id"]),
+            "title": str(data.get("title") or ""),
+            "poster_url": str((data.get("main_picture") or {}).get("large")
+                              or (data.get("main_picture") or {}).get("medium") or ""),
+            "format": str(data.get("media_type") or "").replace("_", " ").upper(),
+            "airing": _AIRING.get(str(data.get("status") or ""), ""),
+            "total": data.get("num_episodes") or None,
+            "url": f"https://myanimelist.net/anime/{int(data['id'])}",
+            "on_list": bool(entry),
+            "status": status,
+            "progress": int(entry.get("num_episodes_watched") or 0),
+            "score": float(entry["score"]) if entry.get("score") else None,
+            "score_max": 10,
+            "score_step": 1,
+            "started": clean_date(entry.get("start_date")),
+            "completed": clean_date(entry.get("finish_date")),
+            "editable": ["status", "progress", "score", "started", "completed"],
+        }
+
+    @staticmethod
+    def save_entry(access_token: str, mal_id: int, *, status: str | None = None,
+                   progress: int | None = None, score: float | None = None,
+                   started: str | None = None, completed: str | None = None) -> None:
+        form: dict[str, str] = {}
+        if status is not None:
+            if status not in _MAL_STATUS_OUT:
+                raise TrackerError(f"Unknown list status '{status}'")
+            form["status"] = _MAL_STATUS_OUT[status]
+            form["is_rewatching"] = "true" if status == "rewatching" else "false"
+        if progress is not None:
+            form["num_watched_episodes"] = str(max(0, int(progress)))
+        if score is not None:
+            form["score"] = str(max(0, min(10, int(round(float(score))))))
+        if started is not None:
+            form["start_date"] = clean_date(started)
+        if completed is not None:
+            form["finish_date"] = clean_date(completed)
+        if not form:
+            return
+        _request_json(
+            f"{MAL_API_ROOT}/anime/{int(mal_id)}/my_list_status",
+            method="PATCH",
+            headers={"Authorization": f"Bearer {access_token}"},
+            form_body=form,
+            allowed_hosts=MAL_HOSTS,
+        )
+
+    @staticmethod
+    def delete_entry(access_token: str, mal_id: int) -> bool:
+        try:
+            _request_json(
+                f"{MAL_API_ROOT}/anime/{int(mal_id)}/my_list_status",
+                method="DELETE",
+                headers={"Authorization": f"Bearer {access_token}"},
+                allowed_hosts=MAL_HOSTS,
+            )
+        except TrackerError as exc:
+            if exc.status == 404:
+                return False
+            raise
+        return True
 
 
 # ---------------------------------------------------------------------------
@@ -599,7 +869,7 @@ class TraktClient:
             path = f"{TRAKT_API_ROOT}/search/imdb/{clean_imdb}"
         else:
             trakt_type = "show" if kind in ("show", "series", "anime") else "movie"
-            params = urllib.parse.urlencode({"query": query, "limit": max(1, min(limit, 15))})
+            params = urllib.parse.urlencode({"query": query, "limit": max(1, min(limit, 15)), "extended": "full"})
             path = f"{TRAKT_API_ROOT}/search/{trakt_type}?{params}"
         _, data = _request_json(path, headers=cls._headers(client_id), allowed_hosts=TRAKT_HOSTS)
         if not isinstance(data, list):
@@ -624,8 +894,15 @@ class TraktClient:
                 "media_type": item_type,
                 "title": str(obj.get("title") or ""),
                 "year": obj.get("year"),
-                "episodes": None,
+                "episodes": obj.get("aired_episodes"),
                 "poster_url": "",
+                "format": "Show" if item_type == "show" else "Movie",
+                "airing": _AIRING.get(str(obj.get("status") or "").lower(), ""),
+                "start_date": clean_date(obj.get("first_aired") or obj.get("released")),
+                "end_date": "",
+                "score": round(float(obj["rating"]), 1) if obj.get("rating") else None,
+                "description": _plain_text(obj.get("overview") or ""),
+                "url": f"https://trakt.tv/{item_type}s/{ids.get('slug') or trakt_id}",
             })
         return out
 
@@ -676,3 +953,106 @@ class TraktClient:
             "progress": progress,
             "added": added,
         }
+
+    @staticmethod
+    def _ids(external_id: str) -> dict:
+        ext = str(external_id or "").strip()
+        if ext.startswith("tt"):
+            return {"imdb": ext}
+        if ext.isdigit():
+            return {"trakt": int(ext)}
+        return {"slug": ext}
+
+    @classmethod
+    def get_entry_full(cls, client_id: str, access_token: str, *, media_kind: str,
+                       external_id: str) -> dict:
+        """Watched progress (per episode for shows) and the viewer's rating."""
+        is_show = media_kind in ("show", "series", "anime")
+        kind = "shows" if is_show else "movies"
+        ext = urllib.parse.quote(str(external_id).strip(), safe="")
+        headers = cls._headers(client_id, access_token)
+        _, info = _request_json(f"{TRAKT_API_ROOT}/{kind}/{ext}?extended=full",
+                                headers=headers, allowed_hosts=TRAKT_HOSTS)
+        info = info if isinstance(info, dict) else {}
+        trakt_id = (info.get("ids") or {}).get("trakt")
+        watched: list[list[int]] = []
+        total = None
+        if is_show:
+            _, prog = _request_json(f"{TRAKT_API_ROOT}/shows/{ext}/progress/watched",
+                                    headers=headers, allowed_hosts=TRAKT_HOSTS)
+            prog = prog if isinstance(prog, dict) else {}
+            total = prog.get("aired") or info.get("aired_episodes")
+            for season in prog.get("seasons") or []:
+                for ep in season.get("episodes") or []:
+                    if ep.get("completed"):
+                        watched.append([int(season.get("number") or 0), int(ep.get("number") or 0)])
+            progress = int(prog.get("completed") or len(watched))
+        else:
+            _, hist = _request_json(f"{TRAKT_API_ROOT}/sync/history/movies/{ext}?limit=1",
+                                    headers=headers, allowed_hosts=TRAKT_HOSTS)
+            progress = 1 if isinstance(hist, list) and hist else 0
+            total = 1
+        _, ratings = _request_json(f"{TRAKT_API_ROOT}/sync/ratings/{kind}",
+                                   headers=headers, allowed_hosts=TRAKT_HOSTS)
+        score = None
+        for row in ratings if isinstance(ratings, list) else []:
+            obj = row.get("show" if is_show else "movie") or {}
+            if trakt_id and (obj.get("ids") or {}).get("trakt") == trakt_id:
+                score = float(row.get("rating") or 0) or None
+                break
+        status = "completed" if total and progress >= int(total) else ("watching" if progress else "")
+        slug = (info.get("ids") or {}).get("slug") or external_id
+        return {
+            "provider": "trakt",
+            "external_id": str(trakt_id or external_id),
+            "title": str(info.get("title") or ""),
+            "poster_url": "",
+            "format": "Show" if is_show else "Movie",
+            "airing": _AIRING.get(str(info.get("status") or "").lower(), ""),
+            "total": total,
+            "url": f"https://trakt.tv/{kind}/{slug}",
+            "on_list": bool(progress or score),
+            "status": status,
+            "progress": progress,
+            "watched_episodes": watched,
+            "score": score,
+            "score_max": 10,
+            "score_step": 1,
+            "started": "",
+            "completed": "",
+            "editable": ["score"],
+        }
+
+    @classmethod
+    def save_rating(cls, client_id: str, access_token: str, *, media_kind: str,
+                    external_id: str, score: float | None) -> None:
+        kind = "shows" if media_kind in ("show", "series", "anime") else "movies"
+        item: dict = {"ids": cls._ids(external_id)}
+        if score:
+            item["rating"] = max(1, min(10, int(round(float(score)))))
+            path = "/sync/ratings"
+        else:
+            path = "/sync/ratings/remove"
+        _request_json(f"{TRAKT_API_ROOT}{path}", method="POST",
+                      headers=cls._headers(client_id, access_token),
+                      json_body={kind: [item]}, allowed_hosts=TRAKT_HOSTS)
+
+    @classmethod
+    def add_watched(cls, client_id: str, access_token: str, *, media_kind: str,
+                    external_id: str, episodes: list[tuple[int, int]] | None = None) -> None:
+        """Add watched history: specific (season, episode) pairs for shows, or the film."""
+        ids = cls._ids(external_id)
+        if media_kind in ("show", "series", "anime"):
+            seasons: dict[int, list[dict]] = {}
+            for season, episode in episodes or []:
+                seasons.setdefault(int(season), []).append({"number": int(episode)})
+            if not seasons:
+                return
+            body: dict = {"shows": [{"ids": ids, "seasons": [
+                {"number": number, "episodes": eps} for number, eps in sorted(seasons.items())
+            ]}]}
+        else:
+            body = {"movies": [{"ids": ids}]}
+        _request_json(f"{TRAKT_API_ROOT}/sync/history", method="POST",
+                      headers=cls._headers(client_id, access_token),
+                      json_body=body, allowed_hosts=TRAKT_HOSTS)

@@ -294,7 +294,7 @@ class TrackerSyncWorkerTests(unittest.TestCase):
         mal_acc = self.store.get_tracker_account(self.profile_id, "mal", include_secrets=True)
         self.assertEqual(mal_acc["access_token"], "mal-fresh")
         self.assertEqual(mal_acc["refresh_token"], "ref-new")
-        mapping = self.store.get_tracker_mapping("ser-frieren", "anilist")
+        mapping = self.store.get_tracker_link(self.profile_id, "ser-frieren", "anilist")
         self.assertEqual(mapping["external_id"], "154587")
         # Duplicate auto-scrobble for same episode is skipped now.
         self.assertEqual(self.worker.record_progress(self.profile_id, anime, 95, 100), [])
@@ -305,7 +305,7 @@ class TrackerSyncWorkerTests(unittest.TestCase):
             id="m1", category="movies", series_id=None, series_title="",
             title="Movie One", season=None, episode=None, year=2024, mal_id=None, meta={},
         )
-        self.store.set_tracker_mapping("m1", "trakt", "901", media_type="movie", title="Movie One", year=2024)
+        self.store.set_tracker_link(self.profile_id, "m1", "trakt", "901", media_type="movie", title="Movie One", year=2024)
         self.worker.record_progress(self.profile_id, film, 90, 100)
 
         with mock.patch("litejelly.trackers.open_remote", side_effect=_http_error(503)):
@@ -446,7 +446,7 @@ class TrackerHttpRoutesTests(unittest.TestCase):
                 return _FakeHttpResp({"access_token": "trakt-tok", "refresh_token": "trakt-ref", "expires_in": 3600})
             if req.full_url.endswith("/users/settings"):
                 return _FakeHttpResp({"user": {"username": "alice-trakt", "ids": {"slug": "alice-trakt"}}})
-            if req.full_url.endswith("/search/movie?query=Perfect+Days&limit=8"):
+            if req.full_url.endswith("/search/movie?query=Perfect+Days&limit=8&extended=full"):
                 return _FakeHttpResp([{"type": "movie", "movie": {"title": "Perfect Days", "year": 2023, "ids": {"trakt": 555, "imdb": "tt27503384"}}}])
             raise AssertionError(req.full_url)
 
@@ -605,3 +605,179 @@ class TrackerHttpRoutesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TrackerEntryClientTests(unittest.TestCase):
+    def test_mal_and_trakt_entries_map_to_common_fields(self):
+        sent = []
+
+        def fake_open(req, timeout=15, allowed_hosts=()):
+            sent.append((req.get_method(), req.full_url, req.data))
+            url = req.full_url
+            if "api.myanimelist.net" in url and req.get_method() == "GET":
+                return _FakeHttpResp({"id": 52991, "title": "Frieren", "num_episodes": 28,
+                                      "media_type": "tv", "status": "finished_airing",
+                                      "main_picture": {"large": "https://cdn/mal.jpg"},
+                                      "my_list_status": {"status": "watching", "score": 9,
+                                                         "num_episodes_watched": 5, "is_rewatching": False,
+                                                         "start_date": "2024-01-02"}})
+            if "api.myanimelist.net" in url:
+                return _FakeHttpResp({})
+            if url.endswith("/shows/frieren?extended=full"):
+                return _FakeHttpResp({"title": "Frieren", "status": "ended", "aired_episodes": 28,
+                                      "ids": {"trakt": 77, "slug": "frieren"}})
+            if url.endswith("/progress/watched"):
+                return _FakeHttpResp({"aired": 28, "completed": 2, "seasons": [
+                    {"number": 1, "episodes": [{"number": 1, "completed": True},
+                                               {"number": 2, "completed": True},
+                                               {"number": 3, "completed": False}]}]})
+            if url.endswith("/sync/ratings/shows"):
+                return _FakeHttpResp([{"rating": 8, "show": {"ids": {"trakt": 77}}}])
+            raise AssertionError(url)
+
+        with mock.patch("litejelly.trackers.open_remote", side_effect=fake_open):
+            mal = MalClient.get_entry_full("tok", 52991)
+            MalClient.save_entry("tok", 52991, status="planning", score=7.6, completed="2024-02-30x")
+            trakt = TraktClient.get_entry_full("cid", "tok", media_kind="show", external_id="frieren")
+
+        self.assertEqual((mal["status"], mal["progress"], mal["total"], mal["score"], mal["started"]),
+                         ("watching", 5, 28, 9.0, "2024-01-02"))
+        method, _url, form = sent[1]
+        self.assertEqual(method, "PATCH")
+        # MAL's own words, a whole-number score, and a malformed date cleared rather than sent.
+        self.assertEqual(form.decode(), "status=plan_to_watch&is_rewatching=false&score=8&finish_date=")
+        self.assertEqual((trakt["progress"], trakt["total"], trakt["score"], trakt["watched_episodes"]),
+                         (2, 28, 8.0, [[1, 1], [1, 2]]))
+
+
+class TrackerSheetTests(unittest.TestCase):
+    """Per-viewer links, live entries and forward-only two-way sync (Aniyomi-style)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        show = root / "anime" / "Frieren"
+        show.mkdir(parents=True)
+        for ep in range(1, 5):
+            (show / f"Frieren.S01E0{ep}.mkv").write_bytes(b"0" * 1024)
+        cfg = Config(app_dir=root, port=0, host="127.0.0.1",
+                     media_dirs=[MediaDir(path=str(root / "anime"), content_type="anime")],
+                     anilist_client_id="ac-id", require_viewer_login=True)
+        cfg.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.app = Application(cfg)
+        self.app.trackers._auto_start = False
+        self.app.library.scan(force=True)
+        self.alice = self.app.progress.create_user("alice", hash_password("PassAlice1!"))
+        self.carol = self.app.progress.create_user("carol", hash_password("PassCarol1!"))
+        self.app.progress.upsert_tracker_account(int(self.alice["profile_id"]), "anilist",
+                                                 external_username="alice-ani", access_token="tok-a")
+        self.episodes = sorted(self.app.library.videos, key=lambda v: v.episode)
+        self.series_id = self.episodes[0].series_id
+        self.httpd = create_server(self.app)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.remote = {"progress": 3, "status": "CURRENT", "saves": []}
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.app.shutdown()
+        self.tmp.cleanup()
+
+    _req = TrackerHttpRoutesTests._req
+
+    def _fake_anilist(self, req, timeout=15, allowed_hosts=()):
+        body = json.loads(req.data.decode("utf-8"))
+        if "SaveMediaListEntry" in body["query"]:
+            variables = body["variables"]
+            self.remote["saves"].append(variables)
+            if "progress" in variables:
+                self.remote["progress"] = variables["progress"]
+            if "status" in variables:
+                self.remote["status"] = variables["status"]
+            return _FakeHttpResp({"data": {"SaveMediaListEntry": {"id": 5, "status": self.remote["status"],
+                                                                  "progress": self.remote["progress"]}}})
+        if "mediaListEntry" in body["query"]:
+            return _FakeHttpResp({"data": {
+                "Media": {"id": 154587, "title": {"english": "Frieren"}, "format": "TV", "status": "FINISHED",
+                          "episodes": 28, "coverImage": {"large": "https://img/frieren.jpg"},
+                          "siteUrl": "https://anilist.co/anime/154587",
+                          "mediaListEntry": {"id": 5, "status": self.remote["status"],
+                                             "progress": self.remote["progress"], "score": 9,
+                                             "startedAt": {"year": 2024, "month": 1, "day": 2},
+                                             "completedAt": {}}},
+                "Viewer": {"mediaListOptions": {"scoreFormat": "POINT_10"}},
+            }})
+        raise AssertionError(req.full_url)
+
+    def _finished(self, profile):
+        done = self.app.progress.all(profile)
+        return [v.episode for v in self.episodes if (done.get(v.id) or {}).get("finished")]
+
+    def test_bind_pulls_remote_ahead_pushes_local_ahead_and_stays_per_viewer(self):
+        st, _, alice = self._req("POST", "/api/auth/login", {"username": "alice", "password": "PassAlice1!"})
+        st, _, carol = self._req("POST", "/api/auth/login", {"username": "carol", "password": "PassCarol1!"})
+        alice_pid = int(self.alice["profile_id"])
+        self.app.progress.save(self.episodes[0].id, 0, 0, True, profile=alice_pid)
+
+        with mock.patch("litejelly.trackers.open_remote", side_effect=self._fake_anilist):
+            # Only connected trackers are offered; nothing linked yet.
+            st, sheet, _ = self._req("GET", f"/api/trackers/sheet?id={self.series_id}", cookie=alice)
+            self.assertEqual(st, 200)
+            self.assertEqual([r["provider"] for r in sheet["rows"]], ["anilist"])
+            self.assertIsNone(sheet["rows"][0]["link"])
+            self.assertEqual([c["provider"] for c in sheet["connectable"]], ["mal"])
+
+            # Linking pulls AniList's progress (3) forward into LiteJelly.
+            st, sheet, _ = self._req("POST", "/api/trackers/bind", {
+                "id": self.series_id, "provider": "anilist", "external_id": "154587", "title": "Frieren",
+            }, cookie=alice)
+            self.assertEqual(st, 200)
+            self.assertEqual(self._finished(alice_pid), [1, 2, 3])
+            self.assertEqual(sheet["applied"]["marked"], 2)
+            entry = sheet["rows"][0]["entry"]
+            self.assertEqual((entry["status"], entry["progress"], entry["total"], entry["score"]),
+                             ("watching", 3, 28, 9.0))
+            self.assertEqual(entry["started"], "2024-01-02")
+            # Covers come through the same-origin image proxy (the page CSP blocks other hosts).
+            self.assertTrue(entry["poster_url"].startswith("/media/ext/art?tok="))
+            self.assertEqual(self.remote["saves"], [])
+
+            # Watching further here moves AniList forward on the next sync.
+            self.app.progress.save(self.episodes[3].id, 0, 0, True, profile=alice_pid)
+            st, sheet, _ = self._req("GET", f"/api/trackers/sheet?id={self.series_id}", cookie=alice)
+            self.assertEqual(self.remote["progress"], 4)
+            self.assertEqual(sheet["applied"]["pushed"], ["AniList"])
+
+            # A hand edit lowers progress everywhere, so it does not bounce back.
+            st, sheet, _ = self._req("POST", "/api/trackers/entry", {
+                "id": self.series_id, "provider": "anilist", "progress": 2,
+            }, cookie=alice)
+            self.assertEqual(st, 200)
+            self.assertEqual(self._finished(alice_pid), [1, 2])
+            self.assertEqual(self.remote["progress"], 2)
+
+            # Status and score edits go to AniList in its own vocabulary.
+            st, _, _ = self._req("POST", "/api/trackers/entry", {
+                "id": self.series_id, "provider": "anilist", "status": "on_hold", "score": 8,
+            }, cookie=alice)
+            self.assertEqual(self.remote["saves"][-1]["status"], "PAUSED")
+            self.assertEqual(self.remote["saves"][-1]["score"], 8.0)
+
+            # Another viewer neither sees Alice's link nor can write to her tracker.
+            st, other, _ = self._req("GET", f"/api/trackers/sheet?id={self.series_id}", cookie=carol)
+            self.assertEqual(other["rows"], [])
+            st, _, _ = self._req("POST", "/api/trackers/bind", {
+                "id": self.series_id, "provider": "anilist", "external_id": "1",
+            }, cookie=carol)
+            self.assertEqual(st, 400)
+
+            # Background sync on opening the show is rate-limited.
+            st, auto, _ = self._req("GET", f"/api/trackers/sheet?id={self.series_id}&auto=1", cookie=alice)
+            self.assertIsNone(auto["applied"])
+
+            st, sheet, _ = self._req("POST", "/api/trackers/unbind",
+                                     {"id": self.series_id, "provider": "anilist"}, cookie=alice)
+            self.assertIsNone(sheet["rows"][0]["link"])
+            self.assertIsNone(self.app.progress.get_tracker_link(alice_pid, self.series_id, "anilist"))
+

@@ -17,6 +17,8 @@ from .tracker_sync import (
     item_key_for_video,
     resolve_tracker_app,
 )
+from . import tracker_sheet
+from .ext_routes import _original_artwork_url, _tokenize_artwork
 from .trackers import (
     AniListClient,
     MalClient,
@@ -57,6 +59,23 @@ def _tracker_capabilities(app, profile_id: int = 0) -> dict:
             "has_server_default": bool(getattr(cfg, "trakt_client_id", "") and getattr(cfg, "trakt_client_secret", "")),
         },
     }
+
+
+# Cover art comes from the trackers' CDNs; the page CSP only allows same-origin
+# images, so covers go through the bounded, cached image proxy.
+TRACKER_IMAGE_HOSTS = ("s4.anilist.co", "img.anili.st", "cdn.myanimelist.net", "api-cdn.myanimelist.net")
+
+
+def _proxied_cover(app, url: str) -> str:
+    return _tokenize_artwork(app, url, allowed_hosts=TRACKER_IMAGE_HOSTS) if url else ""
+
+
+def _proxy_sheet_images(app, payload: dict) -> dict:
+    for row in payload.get("rows") or []:
+        for part in (row.get("entry"), row.get("link")):
+            if part and part.get("poster_url"):
+                part["poster_url"] = _proxied_cover(app, part["poster_url"])
+    return payload
 
 
 def _request_origin(h) -> str:
@@ -489,6 +508,8 @@ class TrackerRoutes:
                     kind=kind,
                     imdb_id=imdb_id,
                 )
+            for result in results:
+                result["poster_url"] = _proxied_cover(h.app, result.get("poster_url") or "")
             h.send_json({"results": results})
         except TrackerError as exc:
             h.send_api_error(HTTPStatus.BAD_GATEWAY if exc.retryable else HTTPStatus.BAD_REQUEST, str(exc))
@@ -508,7 +529,7 @@ class TrackerRoutes:
             return
         first = vids[0]
         kind = classify_media_kind(first)
-        mappings = h.app.progress.list_tracker_mappings(item_key)
+        mappings = h.app.progress.list_tracker_links(profile, item_key)
         synced = h.app.progress.list_tracker_synced_for_videos(profile, [v.id for v in vids])
         h.send_json({
             "item_key": item_key,
@@ -537,9 +558,12 @@ class TrackerRoutes:
         if provider not in TRACKER_PROVIDERS:
             h.send_api_error(HTTPStatus.BAD_REQUEST, "Unknown tracker provider")
             return
+        profile = h.resolve_profile(body.get("profile"), viewer=viewer)
+        if profile is None:
+            return
         ext_id = str(body.get("external_id") or "").strip()
         if not ext_id:
-            removed = h.app.progress.delete_tracker_mapping(item_key, provider)
+            removed = h.app.progress.delete_tracker_link(profile, item_key, provider)
             h.send_json({"ok": True, "removed": removed})
             return
         year_val = body.get("year")
@@ -547,7 +571,8 @@ class TrackerRoutes:
             year = int(year_val) if year_val not in (None, "") else None
         except (TypeError, ValueError):
             year = None
-        saved = h.app.progress.set_tracker_mapping(
+        saved = h.app.progress.set_tracker_link(
+            profile,
             item_key,
             provider,
             ext_id,
@@ -601,3 +626,118 @@ class TrackerRoutes:
             "queued": queued,
             "queue_count": h.app.progress.count_tracker_queue(profile),
         })
+
+    # --- Tracker sheet (per viewer, Aniyomi-style) --------------------------
+    @staticmethod
+    def _sheet_item(h, item_id: str, viewer, profile: int):
+        item_key, vids = _resolve_item_videos(h.app, viewer, str(item_id or "").strip())
+        if not vids:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Item not found")
+            return None
+        return tracker_sheet.SheetItem(h.app, profile, item_key, vids)
+
+    @staticmethod
+    def _sheet_error(h, exc: TrackerError) -> None:
+        status = HTTPStatus.BAD_GATEWAY if exc.retryable else HTTPStatus.BAD_REQUEST
+        if exc.auth_failed:
+            status = HTTPStatus.UNAUTHORIZED
+        h.send_api_error(status, str(exc))
+
+    @staticmethod
+    def trackers_sheet(h, query):
+        """Connected trackers for a title with live entries; reconciles forward-only."""
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
+        if profile is None:
+            return
+        item = TrackerRoutes._sheet_item(h, query.get("id", [""])[0], viewer, profile)
+        if item is None:
+            return
+        auto = query.get("auto", [""])[0] in ("1", "true")
+        h.send_json(_proxy_sheet_images(h.app, tracker_sheet.sheet_payload(h.app, item, auto=auto)))
+
+    @staticmethod
+    def _write_target(h):
+        """Common checks for sheet writes: returns (item, provider, body) or Nones."""
+        if h.cross_site_write():
+            return None, "", None
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return None, "", None
+        body = h.read_json_body()
+        if body is None:
+            return None, "", None
+        profile = h.resolve_profile(body.get("profile"), viewer=viewer)
+        if profile is None:
+            return None, "", None
+        item = TrackerRoutes._sheet_item(h, body.get("id"), viewer, profile)
+        if item is None:
+            return None, "", None
+        provider = str(body.get("provider") or "").strip().lower()
+        if provider not in tracker_sheet.connected_providers(h.app, profile, item.kind):
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Connect this tracker in User settings first")
+            return None, "", None
+        return item, provider, body
+
+    @staticmethod
+    def trackers_bind(h, query):
+        item, provider, body = TrackerRoutes._write_target(h)
+        if item is None:
+            return
+        ext_id = str(body.get("external_id") or "").strip()
+        if not ext_id or len(ext_id) > 64:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Choose a title to track")
+            return
+        fields = tracker_sheet.proxy_link_fields(
+            dict(body, poster_url=_original_artwork_url(h.app, body.get("poster_url"))))
+        h.app.progress.set_tracker_link(
+            item.profile, item.item_key, provider, ext_id, media_type=item.kind, **fields,
+        )
+        h.send_json(_proxy_sheet_images(h.app, tracker_sheet.sheet_payload(h.app, item)))
+
+    @staticmethod
+    def trackers_entry(h, query):
+        """Edit the viewer's entry: status, score, dates, or progress (applied everywhere)."""
+        item, provider, body = TrackerRoutes._write_target(h)
+        if item is None:
+            return
+        links = {p: l for p, l in h.app.progress.list_tracker_links(item.profile, item.item_key).items()
+                 if p in tracker_sheet.connected_providers(h.app, item.profile, item.kind)}
+        link = links.get(provider)
+        if link is None:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Link this title first")
+            return
+        try:
+            if any(k in body for k in ("status", "score", "started", "completed")):
+                tracker_sheet.save_fields(h.app, item, provider, link, body)
+            if body.get("progress") not in (None, ""):
+                try:
+                    progress = int(body["progress"])
+                except (TypeError, ValueError):
+                    h.send_api_error(HTTPStatus.BAD_REQUEST, "Progress must be a whole number")
+                    return
+                tracker_sheet.set_progress_everywhere(h.app, item, links, progress)
+        except TrackerError as exc:
+            TrackerRoutes._sheet_error(h, exc)
+            return
+        h.send_json(_proxy_sheet_images(h.app, tracker_sheet.sheet_payload(h.app, item)))
+
+    @staticmethod
+    def trackers_unbind(h, query):
+        item, provider, body = TrackerRoutes._write_target(h)
+        if item is None:
+            return
+        link = h.app.progress.get_tracker_link(item.profile, item.item_key, provider)
+        removed_remote = False
+        if link and body.get("delete_remote"):
+            try:
+                removed_remote = tracker_sheet.delete_remote(h.app, item, provider, link)
+            except TrackerError as exc:
+                TrackerRoutes._sheet_error(h, exc)
+                return
+        h.app.progress.delete_tracker_link(item.profile, item.item_key, provider)
+        payload = _proxy_sheet_images(h.app, tracker_sheet.sheet_payload(h.app, item))
+        payload["removed_remote"] = removed_remote
+        h.send_json(payload)

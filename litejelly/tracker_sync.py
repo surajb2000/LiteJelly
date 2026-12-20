@@ -21,7 +21,7 @@ def classify_media_kind(video) -> str:
 
 
 def item_key_for_video(video) -> str:
-    """Stable key used in tracker_mappings (series_id for series, video_id for films)."""
+    """Stable key used in tracker_links (series_id for series, video_id for films)."""
     return getattr(video, "series_id", None) or getattr(video, "id", "")
 
 
@@ -211,7 +211,7 @@ class TrackerSyncWorker:
 
     def _resolve_external_id(self, profile_id: int, provider: str, token: str, payload: dict) -> str:
         item_key = str(payload.get("item_key") or "")
-        cached = self.store.get_tracker_mapping(item_key, provider)
+        cached = self.store.get_tracker_link(profile_id, item_key, provider)
         if cached and cached.get("external_id"):
             return str(cached["external_id"])
 
@@ -266,8 +266,8 @@ class TrackerSyncWorker:
         if not ext_id:
             raise TrackerError(f"No {provider} match found for '{title}'", retryable=False)
 
-        self.store.set_tracker_mapping(
-            item_key, provider, ext_id, media_type=media_kind,
+        self.store.set_tracker_link(
+            profile_id, item_key, provider, ext_id, media_type=media_kind,
             title=matched_title, year=matched_year,
         )
         return ext_id

@@ -1,0 +1,377 @@
+"""Aniyomi-style tracker sheet: per-viewer links, live list entries and forward-only sync.
+
+Sync rule (both directions, never backwards on its own): the furthest point any
+side has reached wins. Episodes a tracker has seen are marked watched here, and
+trackers behind LiteJelly (or behind another linked tracker) are moved up to it.
+Lowering progress only happens when the viewer edits it by hand in the sheet,
+and then it applies to this title everywhere so it does not bounce back.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from .tracker_sync import applicable_providers, classify_media_kind, resolve_tracker_app
+from .trackers import AniListClient, LIST_STATUSES, MalClient, TrackerError, TraktClient, clean_date
+
+log = logging.getLogger("litejelly.tracker_sheet")
+
+PROVIDER_NAMES = {"anilist": "AniList", "mal": "MyAnimeList", "trakt": "Trakt"}
+# AniList and MyAnimeList count "episodes watched" along the title's own order.
+ORDINAL_PROVIDERS = ("anilist", "mal")
+AUTO_RECONCILE_SECONDS = 600.0
+
+
+def _order_key(video) -> tuple:
+    return (int(getattr(video, "season", None) or 0), float(getattr(video, "episode", None) or 0),
+            str(getattr(video, "id", "")))
+
+
+class SheetItem:
+    """One title (a series, a film or an extension show) as seen by one viewer."""
+
+    def __init__(self, app, profile: int, item_key: str, videos: list):
+        self.app = app
+        self.profile = int(profile)
+        self.item_key = item_key
+        self.videos = sorted(videos, key=_order_key)
+        self.kind = classify_media_kind(self.videos[0])
+        self.is_ext = item_key.startswith("ext:")
+        first = self.videos[0]
+        self.title = str(getattr(first, "series_title", "") or getattr(first, "title", "") or "")
+
+    # -- local watched state -------------------------------------------
+    def finished_ids(self) -> set[str]:
+        if self.is_ext:
+            rows = self.app.progress.list_ext_progress_for_item(self.profile, self.item_key)
+            return {vid for vid, row in rows.items() if row.get("finished")}
+        rows = self.app.progress.all(self.profile)
+        return {v.id for v in self.videos if (rows.get(v.id) or {}).get("finished")}
+
+    def local_progress(self, finished: set[str] | None = None) -> int:
+        """Position (1-based) of the furthest watched episode, as trackers count it."""
+        done = self.finished_ids() if finished is None else finished
+        best = 0
+        for index, video in enumerate(self.videos, start=1):
+            if video.id in done:
+                best = index
+        return best
+
+    def set_watched(self, videos: list, watched: bool) -> int:
+        changed = 0
+        for video in videos:
+            if self.is_ext:
+                idx = self.app.progress.get_ext_episode_index(video.id) or {}
+                self.app.progress.upsert_ext_progress(
+                    self.profile,
+                    ext_item_key=self.item_key,
+                    episode_id=idx.get("episode_id") or video.id,
+                    video_id=video.id,
+                    position=0.0,
+                    finished=watched,
+                    title=idx.get("title") or getattr(video, "title", "") or "",
+                    series_title=idx.get("series_title") or self.title,
+                    season=int(getattr(video, "season", None) or 1),
+                    episode=float(getattr(video, "episode", None) or 0),
+                )
+            else:
+                # A row (not a delete) when unmarking, so open pages see the newer state.
+                self.app.progress.save(video.id, 0.0, 0.0, watched, profile=self.profile)
+            changed += 1
+        return changed
+
+
+def _account(app, profile: int, provider: str) -> tuple[dict | None, str, str]:
+    """(account, fresh token, client id) or (None, '', '') when not usable."""
+    account = app.progress.get_tracker_account(profile, provider, include_secrets=True)
+    if not account or not account.get("enabled") or not account.get("has_token"):
+        return None, "", ""
+    token = app.trackers._ensure_fresh_token(profile, account)
+    cid, _secret, _custom = resolve_tracker_app(app.progress, app.config, profile, provider)
+    return account, token, cid
+
+
+def connected_providers(app, profile: int, kind: str) -> list[str]:
+    accounts = {
+        acc["provider"]: acc
+        for acc in app.progress.list_tracker_accounts(profile, include_secrets=False)
+        if acc.get("enabled") and acc.get("has_token")
+    }
+    return [p for p in applicable_providers(kind) if p in accounts]
+
+
+def fetch_entry(app, profile: int, provider: str, link: dict, kind: str) -> dict:
+    _account_row, token, cid = _account(app, profile, provider)
+    if not token:
+        raise TrackerError(f"{PROVIDER_NAMES[provider]} is not connected", auth_failed=True)
+    ext_id = str(link["external_id"])
+    if provider == "anilist":
+        return AniListClient.get_entry_full(token, int(ext_id))
+    if provider == "mal":
+        return MalClient.get_entry_full(token, int(ext_id))
+    return TraktClient.get_entry_full(cid, token, media_kind=kind, external_id=ext_id)
+
+
+def fetch_entries(app, profile: int, links: dict[str, dict], kind: str) -> dict[str, dict]:
+    """Fetch linked entries in parallel; each value is {'entry': ...} or {'error': ...}."""
+    out: dict[str, dict] = {}
+    if not links:
+        return out
+
+    def one(provider: str) -> tuple[str, dict]:
+        try:
+            return provider, {"entry": fetch_entry(app, profile, provider, links[provider], kind)}
+        except TrackerError as exc:
+            message = (f"Reconnect {PROVIDER_NAMES[provider]} in User settings"
+                       if exc.auth_failed else str(exc))
+            return provider, {"error": message}
+        except Exception as exc:  # pragma: no cover - defensive boundary per row
+            log.warning("Tracker %s entry failed: %s", provider, exc)
+            return provider, {"error": "Could not load this entry"}
+
+    with ThreadPoolExecutor(max_workers=max(1, len(links))) as pool:
+        for provider, result in pool.map(one, list(links)):
+            out[provider] = result
+    return out
+
+
+def _forward_status(entry: dict, progress: int) -> str:
+    total = entry.get("total")
+    if total and progress >= int(total):
+        return "completed"
+    current = entry.get("status") or ""
+    if current in ("", "planning", "completed"):
+        return "watching"
+    return current
+
+
+def push_progress(app, item: SheetItem, provider: str, link: dict, entry: dict, progress: int) -> None:
+    """Set an ordinal tracker's progress (and a sensible status) for this title."""
+    _acc, token, _cid = _account(app, item.profile, provider)
+    client = AniListClient if provider == "anilist" else MalClient
+    client.save_entry(token, int(link["external_id"]), progress=progress,
+                      status=_forward_status(entry, progress))
+
+
+def reconcile(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, dict]) -> dict:
+    """Bring LiteJelly and every linked tracker up to the furthest point any of them reached."""
+    applied = {"marked": 0, "marked_labels": [], "from": [], "pushed": []}
+    entries = {p: r["entry"] for p, r in fetched.items() if "entry" in r}
+    finished = item.finished_ids()
+    local_before = item.local_progress(finished)
+
+    to_mark: list = []
+    sources: set[str] = set()
+    if item.kind == "movie":
+        if not finished and any(int(e.get("progress") or 0) >= 1 for e in entries.values()):
+            to_mark = list(item.videos)
+            sources = {p for p, e in entries.items() if int(e.get("progress") or 0) >= 1}
+    else:
+        ordinal = {p: int(e.get("progress") or 0) for p, e in entries.items() if p in ORDINAL_PROVIDERS}
+        target = min(max([local_before] + list(ordinal.values())), len(item.videos))
+        if target > local_before:
+            sources |= {p for p, n in ordinal.items() if n >= target}
+        for video in item.videos[:target]:
+            if video.id not in finished:
+                to_mark.append(video)
+        trakt = entries.get("trakt")
+        if trakt:
+            seen = {(int(s), int(e)) for s, e in trakt.get("watched_episodes") or []}
+            for video in item.videos:
+                key = (int(getattr(video, "season", None) or 1), int(getattr(video, "episode", None) or 0))
+                if key in seen and video.id not in finished and video not in to_mark:
+                    to_mark.append(video)
+                    sources.add("trakt")
+
+    if to_mark:
+        item.set_watched(to_mark, True)
+        finished |= {v.id for v in to_mark}
+        applied["marked"] = len(to_mark)
+        applied["marked_labels"] = [_label(v) for v in to_mark[:1] + to_mark[-1:]] if len(to_mark) > 1 \
+            else [_label(to_mark[0])]
+        applied["from"] = sorted(PROVIDER_NAMES[p] for p in sources)
+
+    # Push forward: every linked tracker behind the new local point catches up.
+    local_now = item.local_progress(finished) if item.kind != "movie" else (1 if finished else 0)
+    for provider, entry in entries.items():
+        link = links[provider]
+        try:
+            if provider in ORDINAL_PROVIDERS:
+                cap = int(entry["total"]) if entry.get("total") else local_now
+                goal = min(local_now, cap)
+                if goal > int(entry.get("progress") or 0):
+                    push_progress(app, item, provider, link, entry, goal)
+                    entry["progress"] = goal
+                    entry["status"] = _forward_status(entry, goal)
+                    entry["on_list"] = True
+                    applied["pushed"].append(PROVIDER_NAMES[provider])
+            elif provider == "trakt":
+                _acc, token, cid = _account(app, item.profile, provider)
+                if item.kind == "movie":
+                    if finished and int(entry.get("progress") or 0) < 1:
+                        TraktClient.add_watched(cid, token, media_kind="movie", external_id=link["external_id"])
+                        entry["progress"] = 1
+                        applied["pushed"].append("Trakt")
+                else:
+                    seen = {(int(s), int(e)) for s, e in entry.get("watched_episodes") or []}
+                    missing = []
+                    for video in item.videos:
+                        key = (int(getattr(video, "season", None) or 1), int(getattr(video, "episode", None) or 0))
+                        if video.id in finished and key not in seen and key[1] > 0:
+                            missing.append(key)
+                    if missing:
+                        TraktClient.add_watched(cid, token, media_kind=item.kind,
+                                                external_id=link["external_id"], episodes=missing)
+                        entry["progress"] = int(entry.get("progress") or 0) + len(missing)
+                        entry["watched_episodes"] = sorted(seen | set(missing))
+                        applied["pushed"].append("Trakt")
+        except TrackerError as exc:
+            fetched[provider] = {"entry": entry, "error": f"Sync failed: {exc}"}
+    app.progress.mark_tracker_links_reconciled(item.profile, item.item_key)
+    return applied
+
+
+def set_progress_everywhere(app, item: SheetItem, links: dict[str, dict], progress: int) -> dict:
+    """A hand-edited progress value: applies to LiteJelly and every linked anime tracker."""
+    progress = max(0, min(int(progress), len(item.videos)))
+    finished = item.finished_ids()
+    mark = [v for v in item.videos[:progress] if v.id not in finished]
+    unmark = [v for v in item.videos[progress:] if v.id in finished]
+    item.set_watched(mark, True)
+    item.set_watched(unmark, False)
+    fetched = fetch_entries(app, item.profile, {p: l for p, l in links.items() if p in ORDINAL_PROVIDERS}, item.kind)
+    for provider, result in fetched.items():
+        entry = result.get("entry")
+        if entry is None:
+            continue
+        total = entry.get("total")
+        goal = min(progress, int(total)) if total else progress
+        if goal != int(entry.get("progress") or 0):
+            _acc, token, _cid = _account(app, item.profile, provider)
+            client = AniListClient if provider == "anilist" else MalClient
+            status = "completed" if total and goal >= int(total) else (
+                "watching" if goal and entry.get("status") in ("", "planning", "completed") else None)
+            client.save_entry(token, int(links[provider]["external_id"]), progress=goal, status=status)
+    trakt_link = links.get("trakt")
+    if trakt_link and mark:
+        _acc, token, cid = _account(app, item.profile, "trakt")
+        pairs = [(int(getattr(v, "season", None) or 1), int(getattr(v, "episode", None) or 0)) for v in mark]
+        TraktClient.add_watched(cid, token, media_kind=item.kind, external_id=trakt_link["external_id"],
+                                episodes=[p for p in pairs if p[1] > 0])
+    return {"marked": len(mark), "unmarked": len(unmark)}
+
+
+def save_fields(app, item: SheetItem, provider: str, link: dict, body: dict) -> None:
+    """Write status / score / dates the viewer edited (progress is handled separately)."""
+    _acc, token, cid = _account(app, item.profile, provider)
+    if not token:
+        raise TrackerError(f"{PROVIDER_NAMES[provider]} is not connected", auth_failed=True)
+    status = body.get("status")
+    if status is not None and status not in LIST_STATUSES:
+        raise TrackerError("Unknown list status")
+    score = body.get("score")
+    if score not in (None, ""):
+        try:
+            score = float(score)
+        except (TypeError, ValueError) as exc:
+            raise TrackerError("Score must be a number") from exc
+    elif "score" in body:
+        score = 0.0
+    started = clean_date(body["started"]) if "started" in body else None
+    completed = clean_date(body["completed"]) if "completed" in body else None
+    if provider == "trakt":
+        if "score" in body:
+            TraktClient.save_rating(cid, token, media_kind=item.kind,
+                                    external_id=link["external_id"], score=score or None)
+        return
+    client = AniListClient if provider == "anilist" else MalClient
+    client.save_entry(token, int(link["external_id"]), status=status,
+                      score=score if "score" in body else None,
+                      started=started, completed=completed)
+
+
+def delete_remote(app, item: SheetItem, provider: str, link: dict) -> bool:
+    _acc, token, _cid = _account(app, item.profile, provider)
+    if not token or provider == "trakt":
+        return False
+    client = AniListClient if provider == "anilist" else MalClient
+    return client.delete_entry(token, int(link["external_id"]))
+
+
+def build_rows(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, dict]) -> list[dict]:
+    rows = []
+    accounts = {
+        acc["provider"]: acc for acc in app.progress.list_tracker_accounts(item.profile, include_secrets=False)
+    }
+    for provider in connected_providers(app, item.profile, item.kind):
+        result = fetched.get(provider) or {}
+        rows.append({
+            "provider": provider,
+            "name": PROVIDER_NAMES[provider],
+            "account": (accounts.get(provider) or {}).get("external_username") or "",
+            "link": links.get(provider),
+            "entry": result.get("entry"),
+            "error": result.get("error", ""),
+        })
+    return rows
+
+
+def sheet_payload(app, item: SheetItem, *, auto: bool = False) -> dict:
+    links = {p: l for p, l in app.progress.list_tracker_links(item.profile, item.item_key).items()
+             if p in connected_providers(app, item.profile, item.kind)}
+    if auto:
+        fresh = links and all(time.time() - float(l.get("reconciled_at") or 0) < AUTO_RECONCILE_SECONDS
+                              for l in links.values())
+        if not links or fresh:
+            return {"item_key": item.item_key, "applied": None}
+    fetched = fetch_entries(app, item.profile, links, item.kind)
+    applied = reconcile(app, item, links, fetched)
+    payload = {
+        "item_key": item.item_key,
+        "title": item.title,
+        "kind": item.kind,
+        "episodes": len(item.videos),
+        "local_progress": item.local_progress(),
+        "applied": applied,
+    }
+    if not auto:
+        applicable = applicable_providers(item.kind)
+        connected = connected_providers(app, item.profile, item.kind)
+        payload["rows"] = build_rows(app, item, links, fetched)
+        payload["connectable"] = [
+            {"provider": p, "name": PROVIDER_NAMES[p]} for p in applicable if p not in connected
+        ]
+    return payload
+
+
+def _label(video) -> str:
+    season = getattr(video, "season", None)
+    episode = getattr(video, "episode", None)
+    if episode is None:
+        return str(getattr(video, "title", "") or "")
+    ep = int(episode) if float(episode).is_integer() else episode
+    return f"S{int(season or 1)}E{ep}" if season else f"Episode {ep}"
+
+
+def proxy_link_fields(body: dict) -> dict:
+    """Optional facts about the chosen search result, stored with the link for display."""
+    def _int(value):
+        try:
+            return int(value) if value not in (None, "") else None
+        except (TypeError, ValueError):
+            return None
+    return {
+        "title": str(body.get("title") or "")[:300],
+        "year": _int(body.get("year")),
+        "poster_url": str(body.get("poster_url") or "")[:500] if str(body.get("poster_url") or "").startswith("https://") else "",
+        "total_episodes": _int(body.get("episodes")),
+    }
+
+
+__all__ = [
+    "SheetItem", "PROVIDER_NAMES", "sheet_payload", "reconcile", "fetch_entries",
+    "set_progress_everywhere", "save_fields", "delete_remote", "build_rows", "connected_providers",
+    "proxy_link_fields",
+]
