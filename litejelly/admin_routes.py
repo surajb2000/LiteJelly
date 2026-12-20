@@ -159,9 +159,25 @@ def _cached_shows(app) -> list[dict]:
 
 
 def _drive_roots() -> list[dict]:
-    """Top level of the directory picker: drive letters on Windows, / elsewhere."""
+    """Top level of the directory picker: drive letters on Windows, common roots elsewhere."""
     if os.name != "nt":
-        return [{"name": "/", "path": "/"}]
+        roots: list[dict] = []
+        seen: set[str] = set()
+        candidates = [
+            ("/", "/"),
+            (f"Home ({Path.home().name})", str(Path.home())),
+            ("Shared storage (/storage/emulated/0)", "/storage/emulated/0"),
+        ]
+        for label, raw in candidates:
+            if raw in seen:
+                continue
+            try:
+                if os.path.isdir(raw):
+                    seen.add(raw)
+                    roots.append({"name": label, "path": raw})
+            except OSError:
+                continue
+        return roots or [{"name": "/", "path": "/"}]
     roots = []
     for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
         candidate = f"{letter}:\\"

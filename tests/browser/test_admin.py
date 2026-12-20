@@ -10,7 +10,7 @@ import json
 import mimetypes
 import unittest
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -101,12 +101,21 @@ class AdminKeyTests(unittest.TestCase):
                 self.settings_posts += 1
                 self.settings_payloads = getattr(self, "settings_payloads", [])
                 self.settings_payloads.append(json.loads(route.request.post_data or "{}"))
-            data = {"settings": SETTINGS, "content_types": ["mixed"], "presets": ["veryfast"],
+            data = {"settings": getattr(self, "settings_override", SETTINGS),
+                    "content_types": getattr(self, "content_types_override", ["mixed"]),
+                    "presets": ["veryfast"],
                     "hwaccels": ["none"], "restart_required_fields": ["port", "host"],
                     "library": {"count": 0}, "metadata": {"enabled": True, "records": 0,
                                                           "shows": []},
                     "ffmpeg": {"available": True},
                     "hls": {"bytes": 0, "sessions": 0, "active": 0}, "version": "test"}
+        elif parsed.path == "/api/admin/browse":
+            req_path = parse_qs(parsed.query).get("path", [""])[0]
+            browse_map = getattr(self, "browse_map", {})
+            if req_path in browse_map:
+                data = browse_map[req_path]
+            else:
+                data = {"path": "", "parent": None, "entries": [{"name": "media", "path": "/media"}]}
         elif parsed.path == "/api/admin/metadata/test":
             body = json.loads(route.request.post_data or "{}")
             self.key_checks.append((body.get("provider"), body.get("key")))
@@ -335,6 +344,71 @@ class AdminKeyTests(unittest.TestCase):
         self.page.locator("#save").click()
         expect(self.page.locator("#save-status")).to_contain_text("Saved")
         self.assertFalse(self.settings_payloads[-1]["allow_viewer_identify"])
+
+    def test_media_directory_cards_per_row_browse_and_picker_jump(self):
+        self.content_types_override = ["mixed", "movies", "shows", "anime", "music", "books", "comics"]
+        self.settings_override = {
+            **SETTINGS,
+            "media_dirs": [
+                {"path": "/media/shows", "content_type": "shows", "label": "TV"},
+                {"path": "/media/music", "content_type": "music", "label": "Lossless"},
+            ],
+        }
+        self.browse_map = {
+            "/media/shows": {
+                "path": "/media/shows",
+                "parent": "/media",
+                "entries": [{"name": "shows_hd", "path": "/media/shows/shows_hd"}],
+            },
+            "/media/shows/shows_hd": {"path": "/media/shows/shows_hd", "parent": "/media/shows", "entries": []},
+            "/media/music": {"path": "/media/music", "parent": "/media", "entries": []},
+            "/media/books": {"path": "/media/books", "parent": "/media", "entries": []},
+        }
+        self.page.set_viewport_size({"width": 1280, "height": 900})
+        self.page.goto(ORIGIN + "/admin")
+        self.page.locator('.tab[data-panel="panel-library"]').click()
+
+        rows = self.page.locator("#dirs .dir")
+        expect(rows).to_have_count(2)
+        # Saved directories start collapsed with clean summary + pill badge
+        expect(rows.nth(0).locator(".dir-editor")).to_be_hidden()
+        expect(rows.nth(0).locator(".dir-title")).to_have_text("TV")
+        expect(rows.nth(0).locator(".dir-pill")).to_have_text("Shows")
+        expect(rows.nth(1).locator(".dir-title")).to_have_text("Lossless")
+        expect(rows.nth(1).locator(".dir-pill")).to_have_text("Music")
+
+        # Per-row Browse on the FIRST row opens starting at /media/shows, not the last row
+        rows.nth(0).locator(".dir-browse").click()
+        expect(self.page.locator("#picker")).to_be_visible()
+        expect(self.page.locator("#picker-path")).to_have_text("/media/shows")
+        self.page.locator("#picker-list .picker-item", has_text="shows_hd").click()
+        expect(self.page.locator("#picker-path")).to_have_text("/media/shows/shows_hd")
+        self.page.locator("#picker-choose").click()
+        expect(rows.nth(0).locator(".dir-path-preview")).to_have_text("/media/shows/shows_hd")
+        expect(rows.nth(1).locator(".dir-path-preview")).to_have_text("/media/music")
+        expect(self.page.locator("#save-bar")).to_have_class("save-bar is-dirty")
+
+        # Bottom "Browse to add…" appends a new row via direct path jump without clobbering existing rows
+        self.page.locator("#browse").click()
+        expect(self.page.locator("#picker")).to_be_visible()
+        self.page.locator("#picker-jump-input").fill("/media/books")
+        self.page.locator("#picker-jump-go").click()
+        expect(self.page.locator("#picker-path")).to_have_text("/media/books")
+        self.page.locator("#picker-choose").click()
+        expect(rows).to_have_count(3)
+        expect(rows.nth(2).locator(".dir-path")).to_have_value("/media/books")
+        expect(rows.nth(2).locator(".dir-editor")).to_be_visible()
+
+        # Quick-edit pencil expands a collapsed row cleanly
+        rows.nth(1).locator(".dir-edit").click()
+        expect(rows.nth(1).locator(".dir-editor")).to_be_visible()
+        expect(rows.nth(1).locator(".dir-toggle")).to_have_attribute("aria-expanded", "true")
+
+        overflow_desktop = self.page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        self.assertLessEqual(overflow_desktop, 0)
+        self.page.set_viewport_size({"width": 375, "height": 812})
+        overflow_phone = self.page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        self.assertLessEqual(overflow_phone, 0)
 
     def test_first_time_setup_three_step_wizard(self):
         self.session_payload = {

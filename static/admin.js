@@ -258,19 +258,80 @@
     }
   }
 
-  function addDirRow(entry) {
+  function dirBasename(path) {
+    var clean = String(path || '').replace(/[\\/]+$/, '');
+    if (!clean) { return ''; }
+    var parts = clean.split(/[\\/]/);
+    return parts[parts.length - 1] || clean;
+  }
+
+  function updateDirSummary(row) {
+    var path = row.querySelector('.dir-path').value.trim();
+    var label = row.querySelector('.dir-label').value.trim();
+    var typeVal = row.querySelector('.dir-type').value || 'mixed';
+    var typeLabel = LABELS[typeVal] || (typeVal.charAt(0).toUpperCase() + typeVal.slice(1));
+    text(row.querySelector('.dir-title'), label || dirBasename(path) || 'New directory');
+    var pill = row.querySelector('.dir-pill');
+    pill.setAttribute('data-type', typeVal);
+    text(pill, typeLabel);
+    text(row.querySelector('.dir-path-preview'), path || 'No path selected');
+  }
+
+  function setDirExpanded(row, expanded, focusInput) {
+    var editor = row.querySelector('.dir-editor');
+    var toggle = row.querySelector('.dir-toggle');
+    var summaryBtn = row.querySelector('.dir-summary-btn');
+    editor.hidden = !expanded;
+    row.classList.toggle('is-expanded', !!expanded);
+    toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    toggle.setAttribute('title', expanded ? 'Collapse details' : 'Expand details');
+    toggle.setAttribute('aria-label', expanded ? 'Collapse details' : 'Expand details');
+    summaryBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    if (expanded && focusInput) {
+      row.querySelector('.dir-path').focus();
+    }
+  }
+
+  function addDirRow(entry, opts) {
+    var options = opts || {};
+    var hasEntry = !!(entry && entry.path);
     entry = entry || { path: '', content_type: 'mixed', label: '' };
     var fragment = $('tpl-dir').content.cloneNode(true);
     var row = fragment.querySelector('.dir');
-    row.querySelector('.dir-path').value = entry.path || '';
-    row.querySelector('.dir-label').value = entry.label || '';
-    fillSelect(row.querySelector('.dir-type'), state.contentTypes,
-               entry.content_type || 'mixed');
+    var pathInput = row.querySelector('.dir-path');
+    var labelInput = row.querySelector('.dir-label');
+    var typeSelect = row.querySelector('.dir-type');
+    pathInput.value = entry.path || '';
+    labelInput.value = entry.label || '';
+    fillSelect(typeSelect, state.contentTypes, entry.content_type || 'mixed');
+    updateDirSummary(row);
+
+    function toggleRow() {
+      setDirExpanded(row, row.querySelector('.dir-editor').hidden, false);
+    }
+
+    row.querySelector('.dir-summary-btn').addEventListener('click', toggleRow);
+    row.querySelector('.dir-toggle').addEventListener('click', toggleRow);
+    row.querySelector('.dir-edit').addEventListener('click', function () {
+      setDirExpanded(row, true, true);
+    });
+    row.querySelector('.dir-browse').addEventListener('click', function () {
+      openPicker(row, null, false);
+    });
+    row.querySelector('.dir-path-browse').addEventListener('click', function () {
+      openPicker(row, null, false);
+    });
     row.querySelector('.dir-remove').addEventListener('click', function () {
       row.parentNode.removeChild(row);
       syncDirtyState();
     });
+    pathInput.addEventListener('input', function () { updateDirSummary(row); });
+    labelInput.addEventListener('input', function () { updateDirSummary(row); });
+    typeSelect.addEventListener('change', function () { updateDirSummary(row); });
+
     $('dirs').appendChild(fragment);
+    var shouldExpand = options.expanded !== undefined ? options.expanded : !hasEntry;
+    setDirExpanded(row, shouldExpand, !!options.focus);
     return row;
   }
 
@@ -1321,41 +1382,68 @@
 
   // -- directory picker ----------------------------------------------------
 
-  var picker = { current: '', target: null, targetInput: null, opener: null };
+  var picker = { current: '', target: null, targetInput: null, addNew: false, opener: null };
 
-  function openPicker(row, targetInput) {
+  function setPickerStatus(message) {
+    var status = $('picker-status');
+    if (!status) { return; }
+    if (!message) {
+      status.hidden = true;
+      text(status, '');
+      return;
+    }
+    text(status, message);
+    status.hidden = false;
+  }
+
+  function openPicker(row, targetInput, addNew) {
     picker.target = row || null;
     picker.targetInput = targetInput || null;
+    picker.addNew = !!addNew;
     picker.opener = document.activeElement;
     $('picker').hidden = false;
+    setPickerStatus('');
     var srcInput = targetInput || (row ? row.querySelector('.dir-path') : null);
     var start = srcInput ? srcInput.value.trim() : '';
     loadPicker(start);
-    $('picker-cancel').focus();
+    if ($('picker-jump-input')) { $('picker-jump-input').focus(); }
+    else { $('picker-cancel').focus(); }
   }
 
   function loadPicker(path) {
     var url = '/api/admin/browse';
     if (path) { url += '?path=' + encodeURIComponent(path); }
+    setPickerStatus('');
 
     request('GET', url).then(function (result) {
       if (!result.ok) {
-        // Most likely the folder vanished; fall back to the drive list.
-        if (path) { loadPicker(''); }
+        if (path) {
+          setPickerStatus('Could not open "' + path + '". Showing top-level folders.');
+          loadPicker('');
+          return;
+        }
+        setPickerStatus(errorText(result, 'Could not list directories.'));
         return;
       }
       picker.current = result.data.path || '';
-      text($('picker-path'), picker.current || 'Select a drive');
+      text($('picker-path'), picker.current || 'Select a root folder or drive');
+      if ($('picker-jump-input')) { $('picker-jump-input').value = picker.current; }
       var list = $('picker-list');
       var hadFocusInside = list.contains(document.activeElement);
       clear(list);
 
       if (result.data.parent) {
-        appendPickerItem(list, '⬑ ' + result.data.parent, result.data.parent);
+        appendPickerItem(list, '..  (' + result.data.parent + ')', result.data.parent, true);
       }
       var entries = result.data.entries || [];
       for (var i = 0; i < entries.length; i++) {
-        appendPickerItem(list, entries[i].name, entries[i].path);
+        appendPickerItem(list, entries[i].name, entries[i].path, false);
+      }
+      if (!entries.length) {
+        var empty = document.createElement('li');
+        empty.className = 'picker-empty';
+        text(empty, 'No subfolders here. Click "Use this directory" to select it.');
+        list.appendChild(empty);
       }
       $('picker-choose').disabled = !picker.current;
       if (hadFocusInside) {
@@ -1366,10 +1454,17 @@
     });
   }
 
-  function appendPickerItem(list, label, path) {
+  function appendPickerItem(list, label, path, isParent) {
     var fragment = $('tpl-picker-item').content.cloneNode(true);
     var button = fragment.querySelector('.picker-item');
-    button.appendChild(document.createTextNode(label));
+    var icon = document.createElement('span');
+    icon.className = 'picker-item-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.appendChild(document.createTextNode(isParent ? '\u2b11' : '\u25b8'));
+    button.appendChild(icon);
+    var span = document.createElement('span');
+    text(span, label);
+    button.appendChild(span);
     button.addEventListener('click', function () { loadPicker(path); });
     list.appendChild(fragment);
   }
@@ -1379,6 +1474,7 @@
     $('picker').hidden = true;
     picker.target = null;
     picker.targetInput = null;
+    picker.addNew = false;
     picker.opener = null;
     if (opener && typeof opener.focus === 'function' && document.body.contains(opener)) {
       opener.focus();
@@ -1747,16 +1843,43 @@
       });
     }
     $('reload').addEventListener('click', function () { load(); });
-    $('add-dir').addEventListener('click', function () { addDirRow(); });
-    $('browse').addEventListener('click', function () {
-      var rows = $('dirs').querySelectorAll('.dir');
-      openPicker(rows.length ? rows[rows.length - 1] : addDirRow());
+    $('add-dir').addEventListener('click', function () {
+      addDirRow(null, { expanded: true, focus: true });
+      syncDirtyState();
     });
+    $('browse').addEventListener('click', function () {
+      openPicker(null, null, true);
+    });
+    $('picker').addEventListener('click', function (event) {
+      if (event.target === $('picker')) { closePicker(); }
+    });
+    if ($('picker-roots')) {
+      $('picker-roots').addEventListener('click', function () { loadPicker(''); });
+    }
+    if ($('picker-jump-go') && $('picker-jump-input')) {
+      $('picker-jump-go').addEventListener('click', function () {
+        loadPicker($('picker-jump-input').value.trim());
+      });
+      $('picker-jump-input').addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          loadPicker($('picker-jump-input').value.trim());
+        }
+      });
+    }
     $('picker-cancel').addEventListener('click', closePicker);
     $('picker-choose').addEventListener('click', function () {
       if (picker.current) {
-        if (picker.targetInput) { picker.targetInput.value = picker.current; }
-        else if (picker.target) { picker.target.querySelector('.dir-path').value = picker.current; }
+        if (picker.targetInput) {
+          picker.targetInput.value = picker.current;
+        } else if (picker.target) {
+          picker.target.querySelector('.dir-path').value = picker.current;
+          updateDirSummary(picker.target);
+          syncDirtyState();
+        } else if (picker.addNew) {
+          addDirRow({ path: picker.current, content_type: 'mixed', label: '' }, { expanded: true });
+          syncDirtyState();
+        }
       }
       closePicker();
     });
