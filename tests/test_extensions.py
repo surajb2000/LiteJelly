@@ -638,13 +638,10 @@ class ExtensionProxyAndHttpTests(unittest.TestCase):
                 self.assertEqual(st, 200)
                 self.assertIn(b"Test Cue", sub_raw)
 
-                # Tracker match + progress post queues automatic AniList scrobble
+                # Tracker link + progress post queues automatic AniList scrobble
                 alice_pid = next(u["profile_id"] for u in app.progress.list_users() if u["username"] == "alice")
                 app.progress.upsert_tracker_account(alice_pid, "anilist", access_token="tok_alice", external_username="alice_al")
-                st, _d, _c = req("POST", "/api/trackers/match", {
-                    "id": item_key, "provider": "anilist", "external_id": "999", "title": "Public Test Series",
-                }, cookie=alice_cookie)
-                self.assertEqual(st, 200)
+                app.progress.set_tracker_link(alice_pid, item_key, "anilist", "999", media_type="anime", title="Public Test Series")
                 with patch.object(app.trackers, "trigger") as mock_trigger:
                     st, prog_raw, _c = req("POST", "/api/progress", {
                         "id": ep1_vid, "position": 900, "duration": 1000, "finished": True,

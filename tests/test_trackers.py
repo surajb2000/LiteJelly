@@ -472,27 +472,25 @@ class TrackerHttpRoutesTests(unittest.TestCase):
             self.assertEqual(polled["status"], "authorized")
             self.assertEqual(polled["account"]["external_username"], "alice-trakt")
 
-            # Match + inspect item + manual sync
-            st, matched, _ = self._req("POST", "/api/trackers/match", {"id": anime_vid.series_id, "provider": "anilist", "external_id": "154587", "title": "Frieren"}, cookie=alice_cookie)
+            # Bind + inspect sheet via the live tracker sheet routes
+            st, sheet, _ = self._req("POST", "/api/trackers/bind", {"id": anime_vid.series_id, "provider": "anilist", "external_id": "154587", "title": "Frieren"}, cookie=alice_cookie)
             self.assertEqual(st, 200)
-            st, item_info, _ = self._req("GET", f"/api/trackers/item?id={anime_vid.series_id}", cookie=alice_cookie)
-            self.assertEqual(st, 200)
-            self.assertEqual(item_info["mappings"]["anilist"]["external_id"], "154587")
+            self.assertEqual(sheet["rows"][0]["link"]["external_id"], "154587")
 
-            # Cross-user scope enforcement: Bob cannot see/match Alice's anime
-            st, _, _ = self._req("GET", f"/api/trackers/item?id={anime_vid.series_id}", cookie=bob_cookie)
+            # Cross-user scope enforcement: Bob cannot see/bind Alice's anime
+            st, _, _ = self._req("GET", f"/api/trackers/sheet?id={anime_vid.series_id}", cookie=bob_cookie)
             self.assertEqual(st, 404)
-            st, _, _ = self._req("POST", "/api/trackers/match", {"id": anime_vid.series_id, "provider": "anilist", "external_id": "1"}, cookie=bob_cookie)
+            st, _, _ = self._req("POST", "/api/trackers/bind", {"id": anime_vid.series_id, "provider": "anilist", "external_id": "1"}, cookie=bob_cookie)
             self.assertEqual(st, 404)
 
             # Bob cannot disconnect Alice's accounts (his account list is separate/empty)
             st, bob_acc, _ = self._req("GET", "/api/trackers", cookie=bob_cookie)
             self.assertEqual(bob_acc["accounts"], [])
 
-            # Manual sync queues AniList and drains cleanly inside the mock
-            st, synced, _ = self._req("POST", "/api/trackers/sync", {"id": anime_vid.id}, cookie=alice_cookie)
-            self.assertEqual(st, 200)
-            self.assertEqual(synced["queued"], ["anilist"])
+            # Automatic scrobble queue drains cleanly inside the mock
+            alice_pid = int(self.alice["profile_id"])
+            queued = self.app.trackers.record_progress(alice_pid, anime_vid, 1, 1, finished=True)
+            self.assertEqual(queued, ["anilist"])
             self.app.trackers.process_due_once()
             self.app.trackers.stop()
 

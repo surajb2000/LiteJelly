@@ -12,8 +12,6 @@ from types import SimpleNamespace
 from .library import episode_order
 from .qr import qr_svg
 from .tracker_sync import (
-    applicable_providers,
-    classify_media_kind,
     item_key_for_video,
     resolve_tracker_app,
 )
@@ -517,119 +515,6 @@ class TrackerRoutes:
             h.send_json({"results": results})
         except TrackerError as exc:
             h.send_api_error(HTTPStatus.BAD_GATEWAY if exc.retryable else HTTPStatus.BAD_REQUEST, str(exc))
-
-    @staticmethod
-    def trackers_item(h, query):
-        ok, viewer = h.require_viewer()
-        if not ok:
-            return
-        profile = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
-        if profile is None:
-            return
-        item_id = str(query.get("id", [""])[0] or "").strip()
-        item_key, vids = _resolve_item_videos(h.app, viewer, item_id)
-        if not vids:
-            h.send_api_error(HTTPStatus.NOT_FOUND, "Item not found")
-            return
-        first = vids[0]
-        kind = classify_media_kind(first)
-        mappings = h.app.progress.list_tracker_links(profile, item_key)
-        synced = h.app.progress.list_tracker_synced_for_videos(profile, [v.id for v in vids])
-        h.send_json({
-            "item_key": item_key,
-            "media_kind": kind,
-            "providers": list(applicable_providers(kind)),
-            "mappings": mappings,
-            "synced": synced,
-        })
-
-    @staticmethod
-    def trackers_match(h, query):
-        if h.cross_site_write():
-            return
-        ok, viewer = h.require_viewer()
-        if not ok:
-            return
-        body = h.read_json_body()
-        if body is None:
-            return
-        item_id = str(body.get("id") or "").strip()
-        item_key, vids = _resolve_item_videos(h.app, viewer, item_id)
-        if not vids:
-            h.send_api_error(HTTPStatus.NOT_FOUND, "Item not found")
-            return
-        provider = str(body.get("provider") or "").strip().lower()
-        if provider not in TRACKER_PROVIDERS:
-            h.send_api_error(HTTPStatus.BAD_REQUEST, "Unknown tracker provider")
-            return
-        profile = h.resolve_profile(body.get("profile"), viewer=viewer)
-        if profile is None:
-            return
-        ext_id = str(body.get("external_id") or "").strip()
-        if not ext_id:
-            removed = h.app.progress.delete_tracker_link(profile, item_key, provider)
-            h.send_json({"ok": True, "removed": removed})
-            return
-        year_val = body.get("year")
-        try:
-            year = int(year_val) if year_val not in (None, "") else None
-        except (TypeError, ValueError):
-            year = None
-        saved = h.app.progress.set_tracker_link(
-            profile,
-            item_key,
-            provider,
-            ext_id,
-            media_type=classify_media_kind(vids[0]),
-            title=str(body.get("title") or ""),
-            year=year,
-        )
-        h.send_json({"ok": True, "mapping": saved})
-
-    @staticmethod
-    def trackers_sync(h, query):
-        if h.cross_site_write():
-            return
-        ok, viewer = h.require_viewer()
-        if not ok:
-            return
-        body = h.read_json_body()
-        if body is None:
-            return
-        profile = h.resolve_profile(body.get("profile"), viewer=viewer)
-        if profile is None:
-            return
-        item_id = str(body.get("id") or "").strip()
-        _item_key, vids = _resolve_item_videos(h.app, viewer, item_id)
-        if not vids:
-            h.send_api_error(HTTPStatus.NOT_FOUND, "Item not found")
-            return
-        provider = str(body.get("provider") or "").strip().lower()
-        if provider and provider not in TRACKER_PROVIDERS:
-            h.send_api_error(HTTPStatus.BAD_REQUEST, "Unknown tracker provider")
-            return
-        providers = (provider,) if provider else None
-        target_video = vids[-1] if len(vids) > 1 and body.get("episode_id") is None else vids[0]
-        ep_id = str(body.get("episode_id") or "").strip()
-        if ep_id:
-            match = next((v for v in vids if v.id == ep_id), None)
-            if match is None:
-                h.send_api_error(HTTPStatus.NOT_FOUND, "Episode not found")
-                return
-            target_video = match
-        elif len(vids) > 1:
-            prog = h.app.progress.all(profile)
-            watched = [v for v in vids if (prog.get(v.id) or {}).get("finished")]
-            target_video = watched[-1] if watched else vids[0]
-
-        queued = h.app.trackers.record_progress(
-            profile, target_video, 1, 1, finished=True, manual=True, providers=providers,
-        )
-        h.send_json({
-            "ok": True,
-            "queued": queued,
-            "queue_count": h.app.progress.count_tracker_queue(profile),
-        })
 
     # --- Tracker sheet (per viewer, Aniyomi-style) --------------------------
     @staticmethod

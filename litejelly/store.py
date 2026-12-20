@@ -1162,14 +1162,6 @@ class ProgressStore:
             ).fetchone()
         return dict(row) if row else None
 
-    def list_tracker_links(self, profile_id: int, item_key: str) -> dict[str, dict]:
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM tracker_links WHERE profile_id = ? AND item_key = ? ORDER BY provider",
-                (int(profile_id), str(item_key or "")),
-            ).fetchall()
-        return {row["provider"]: dict(row) for row in rows}
-
     def set_tracker_link(self, profile_id: int, item_key: str, provider: str, external_id: str, *,
                          media_type: str = "", title: str = "", year: int | None = None,
                          poster_url: str = "", total_episodes: int | None = None) -> dict:
@@ -1430,23 +1422,6 @@ class ProgressStore:
                 (profile_id, str(provider or "").strip().lower(), str(video_id)),
             ).fetchone()
         return dict(row) if row else None
-
-    def list_tracker_synced_for_videos(self, profile_id: int, video_ids: list[str]) -> dict[str, dict]:
-        if not video_ids:
-            return {}
-        placeholders = ",".join("?" for _ in video_ids)
-        with self._lock:
-            rows = self._conn.execute(
-                f"SELECT * FROM tracker_state WHERE profile_id = ? AND video_id IN ({placeholders})",
-                (profile_id, *video_ids),
-            ).fetchall()
-        out: dict[str, dict] = {}
-        for row in rows:
-            prov = row["provider"]
-            prev = out.get(prov)
-            if prev is None or row["synced_progress"] >= prev["synced_progress"]:
-                out[prov] = dict(row)
-        return out
 
     @staticmethod
     def _row_to_dict(row: sqlite3.Row) -> dict:

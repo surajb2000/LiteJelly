@@ -270,8 +270,6 @@ class PlayerTests(unittest.TestCase):
             return
         elif parsed.path == "/api/subtitle/fonts":
             data = {"id": query.get("id", [""])[0], "fonts": []}
-        elif parsed.path == "/api/trackers/item":
-            data = {"mappings": {}, "synced": {}, "providers": ["anilist", "mal", "trakt"]}
         elif parsed.path == "/api/trackers/sheet":
             data = {
                 "item_key": query.get("id", [""])[0],
