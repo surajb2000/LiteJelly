@@ -1580,6 +1580,9 @@
       loadProfiles();
       loadUsers();
       loadIdentifyItems();
+      // The remembered tab may have been opened before signing in, when its own data request was refused.
+      if (!$('panel-extensions').hidden) { loadExtensions(); }
+      if (!$('panel-logs').hidden) { loadLogs(); }
       showStatus('save-status', '');
     });
   }
