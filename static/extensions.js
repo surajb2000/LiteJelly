@@ -295,7 +295,7 @@
   function openDetail(extId, itemId, returnView, opts) {
     state.previousView = returnView || (state.view === 'detail' ? state.previousView : state.view);
     state.detailItemId = itemId;
-    showAlert('');
+    if (!opts || !opts.keepAlert) { showAlert(''); }
     apiGet('/api/extensions/details?ext=' + encodeURIComponent(extId) + '&item=' + encodeURIComponent(itemId)).then(function (res) {
       if (!res.ok) {
         showAlert((res.data && res.data.error) || 'Failed to load item details.');
@@ -589,6 +589,12 @@
           showAlert((eres.data && eres.data.error) || 'Extensions unavailable.');
           return;
         }
+        var playErr = '';
+        try {
+          playErr = sessionStorage.getItem('lj_ext_err') || '';
+          if (playErr) { sessionStorage.removeItem('lj_ext_err'); }
+        } catch (e) {}
+        if (playErr) { showAlert('Playback failed: ' + playErr); }
         state.sources = (eres.data && eres.data.sources) || [];
         var params = new URLSearchParams(window.location.search);
         var qExt = params.get('ext') || '';
@@ -599,7 +605,7 @@
         renderSourcePills();
         renderFilters();
         if (qExt && qItem) {
-          openDetail(qExt, qItem, 'sources', { skipHistory: true });
+          openDetail(qExt, qItem, 'sources', { skipHistory: true, keepAlert: !!playErr });
         } else if (state.activeExt) {
           loadBrowse();
         }

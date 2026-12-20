@@ -1676,6 +1676,7 @@
    } catch (err) {
    if (!playerSession.current(operation)) return;
    el.buffering.classList.add('hidden');
+   if (state.returnUrl) { try { sessionStorage.setItem('lj_ext_err', err.message); } catch (e) {} }
    showToast('Cannot play this file: ' + err.message, 5000);
    exitPlayer();
   }
