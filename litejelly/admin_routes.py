@@ -664,8 +664,8 @@ class AdminRoutes:
         """List subdirectories so the admin page can offer a picker."""
         if not h.require_admin(query):
             return
-        raw = query.get("path", [""])[0].strip()
-        if not raw:
+        raw = query.get("path", [""])[0]
+        if not raw.strip():
             roots = _drive_roots()
             h.send_json({"path": "", "parent": None, "entries": roots})
             return

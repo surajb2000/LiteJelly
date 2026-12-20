@@ -14,7 +14,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from .paths import resolve_media_dir
+from .paths import resolve_media_dir, strip_wrapping_quotes
 
 from .ffmpeg import HWACCEL_CHOICES
 from .logs import VERBOSITY
@@ -93,8 +93,8 @@ def _clean_media_dirs(value, errors: list[str]):
             errors.append("each media directory must be a path or an object")
             continue
 
-        raw_path = str(entry.get("path") or "").strip().strip('"').strip("'")
-        if not raw_path:
+        raw_path = strip_wrapping_quotes(entry.get("path") or "")
+        if not raw_path.strip():
             continue
 
         resolved, _kind, err = resolve_media_dir(raw_path)

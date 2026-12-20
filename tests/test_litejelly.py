@@ -110,6 +110,20 @@ class ResolveMediaDirTests(unittest.TestCase):
             self.assertIn("Permission denied:", err)
             self.assertIn("termux-setup-storage", err)
 
+            # Directory names with a legitimate trailing space (e.g. "Songs ") are preserved.
+            spaced = root / "Songs "
+            spaced.mkdir()
+            resolved, kind, err = resolve_media_dir(str(spaced))
+            self.assertEqual(resolved, spaced.resolve())
+            self.assertIsNone(kind)
+            self.assertIsNone(err)
+
+            # Accidental surrounding spaces still fall back to the trimmed path if exact doesn't exist.
+            resolved, kind, err = resolve_media_dir(f"  {folder}  ")
+            self.assertEqual(resolved, folder.resolve())
+            self.assertIsNone(kind)
+            self.assertIsNone(err)
+
 
 class RangeParsingTests(unittest.TestCase):
     SIZE = 1000

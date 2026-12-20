@@ -266,7 +266,8 @@
   }
 
   function updateDirSummary(row) {
-    var path = row.querySelector('.dir-path').value.trim();
+    var rawPath = row.querySelector('.dir-path').value;
+    var path = rawPath.trim() ? rawPath : '';
     var label = row.querySelector('.dir-label').value.trim();
     var typeVal = row.querySelector('.dir-type').value || 'mixed';
     var typeLabel = LABELS[typeVal] || (typeVal.charAt(0).toUpperCase() + typeVal.slice(1));
@@ -339,10 +340,10 @@
     var rows = $('dirs').querySelectorAll('.dir');
     var out = [];
     for (var i = 0; i < rows.length; i++) {
-      var path = rows[i].querySelector('.dir-path').value.trim();
-      if (!path) { continue; }
+      var rawPath = rows[i].querySelector('.dir-path').value.replace(/[\r\n]+/g, '');
+      if (!rawPath.trim()) { continue; }
       out.push({
-        path: path,
+        path: rawPath,
         content_type: rows[i].querySelector('.dir-type').value,
         label: rows[i].querySelector('.dir-label').value.trim()
       });
@@ -1404,7 +1405,7 @@
     $('picker').hidden = false;
     setPickerStatus('');
     var srcInput = targetInput || (row ? row.querySelector('.dir-path') : null);
-    var start = srcInput ? srcInput.value.trim() : '';
+    var start = srcInput && srcInput.value.trim() ? srcInput.value : '';
     loadPicker(start);
     if ($('picker-jump-input')) { $('picker-jump-input').focus(); }
     else { $('picker-cancel').focus(); }
@@ -1859,12 +1860,14 @@
     }
     if ($('picker-jump-go') && $('picker-jump-input')) {
       $('picker-jump-go').addEventListener('click', function () {
-        loadPicker($('picker-jump-input').value.trim());
+        var val = $('picker-jump-input').value;
+        loadPicker(val.trim() ? val : '');
       });
       $('picker-jump-input').addEventListener('keydown', function (event) {
         if (event.key === 'Enter') {
           event.preventDefault();
-          loadPicker($('picker-jump-input').value.trim());
+          var val = $('picker-jump-input').value;
+          loadPicker(val.trim() ? val : '');
         }
       });
     }

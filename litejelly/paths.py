@@ -11,17 +11,7 @@ import os
 from pathlib import Path
 
 
-def resolve_media_dir(raw_path: str) -> tuple[Path | None, str | None, str | None]:
-    """Validate and resolve a user-supplied media directory path.
-
-    Returns ``(resolved_path, error_kind, error_message)`` where ``error_kind``
-    is ``None``, ``"missing"``, ``"permission"``, or ``"not_dir"``.
-
-    Handles Android/Termux paths (like ``/storage/emulated/0/Songs``) where
-    ``Path.resolve(strict=True)`` can raise ``PermissionError`` on an
-    intermediate parent directory even though ``is_dir()`` succeeds.
-    """
-    text = str(raw_path or "").strip()
+def _resolve_one_dir(text: str) -> tuple[Path | None, str | None, str | None]:
     expanded = Path(os.path.expandvars(os.path.expanduser(text)))
     termux_hint = (
         " (on Termux, run 'termux-setup-storage' and grant storage access)"
@@ -51,6 +41,44 @@ def resolve_media_dir(raw_path: str) -> tuple[Path | None, str | None, str | Non
     if not resolved.is_dir():
         return None, "not_dir", f"Not a directory: {text}"
     return resolved, None, None
+
+
+def strip_wrapping_quotes(raw_path: str) -> str:
+    """Drop line endings and matching outer quotes while preserving folder spaces."""
+    text = str(raw_path or "").strip("\r\n")
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ('"', "'"):
+        return text[1:-1]
+    trimmed = text.strip()
+    if len(trimmed) >= 2 and trimmed[0] == trimmed[-1] and trimmed[0] in ('"', "'"):
+        return trimmed[1:-1]
+    return text
+
+
+def resolve_media_dir(raw_path: str) -> tuple[Path | None, str | None, str | None]:
+    """Validate and resolve a user-supplied media directory path.
+
+    Returns ``(resolved_path, error_kind, error_message)`` where ``error_kind``
+    is ``None``, ``"missing"``, ``"permission"``, or ``"not_dir"``.
+
+    Preserves legitimate leading/trailing spaces in directory names (e.g.
+    ``/storage/emulated/0/Songs ``) while falling back to the trimmed form if
+    the exact path does not exist. Also handles Android/Termux paths where
+    ``Path.resolve(strict=True)`` can raise ``PermissionError`` on an
+    intermediate parent directory even though ``is_dir()`` succeeds.
+    """
+    text = strip_wrapping_quotes(raw_path)
+    if not text.strip():
+        return None, "missing", "Not found: "
+    resolved, kind, err = _resolve_one_dir(text)
+    if resolved is not None:
+        return resolved, None, None
+    trimmed = text.strip()
+    if kind == "missing" and trimmed != text:
+        fallback, fb_kind, fb_err = _resolve_one_dir(trimmed)
+        if fallback is not None:
+            return fallback, None, None
+        return None, fb_kind, fb_err
+    return None, kind, err
 
 
 def resolve_within(base: Path, relative: str) -> Path | None:

@@ -7,7 +7,7 @@ import os
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
-from .paths import resolve_media_dir
+from .paths import resolve_media_dir, strip_wrapping_quotes
 
 from .settings import CONTENT_TYPES, load_overrides
 
@@ -236,8 +236,8 @@ def _resolve_media_dirs(raw_dirs: list, warnings: list[str]) -> list[MediaDir]:
         else:
             raw_path, content_type, label = entry, "mixed", ""
 
-        cleaned = str(raw_path or "").strip().strip('"').strip("'").strip()
-        if not cleaned:
+        cleaned = strip_wrapping_quotes(raw_path or "")
+        if not cleaned.strip():
             continue
         if content_type not in CONTENT_TYPES:
             warnings.append(f"Unknown content type '{content_type}' for {cleaned}; using mixed.")
