@@ -2466,7 +2466,7 @@
 
  function renderServerMenu() { loadExtCtrl().then(c => c && c.renderServerMenu()); }
  function closeServerMenu() { if (menus) menus.close('server', false); }
- function onHlsLevels(levels) { if (isExt(state.playback)) loadExtCtrl().then(c => c && isExt(state.playback) && c.onHlsLevels(levels)); }
+ function onHlsLevels(l, i) { if (isExt(state.playback)) loadExtCtrl().then(c => c && isExt(state.playback) && c.onHlsLevels(l, i)); }
 
  // --- Quality ---------------------------------------------------------
  function updateQualityLabel() {
@@ -4466,6 +4466,20 @@
    if (!supported) document.documentElement.classList.add('no-flex-gap');
   }
 
+ let extHomeView = null;
+ function extHome(rails) {
+   if (extHomeView) return extHomeView.render(rails);
+   if (extHomeView === false) return;
+   extHomeView = false;
+   const s = document.createElement('script');
+   s.src = '/static/ext-home.js';
+   s.onload = () => {
+    extHomeView = window.LiteJelly.createExtHome({ cardTemplate, getJSON, withViewer, formatTime });
+    extHomeView.render(el.rails);
+   };
+   document.head.appendChild(s);
+  }
+
  function initModules() {
    libraryView = window.LiteJelly.createLibraryView({
    state: state,
@@ -4486,7 +4500,8 @@
     openVideo: openVideo,
    openTrackers: openTrackersModal,
    syncUrl: syncUrl,
-   glidePill: glidePill
+   glidePill: glidePill,
+   onHome: extHome
    });
    subtitles = window.LiteJelly.createSubtitles({
    state: state,

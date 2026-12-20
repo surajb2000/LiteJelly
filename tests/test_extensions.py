@@ -603,11 +603,19 @@ class ExtensionProxyAndHttpTests(unittest.TestCase):
                 ep1_vid = det_json["episodes"][0]["video_id"]
                 item_key = det_json["item_key"]
 
-                # Alice adds to extension library
+                # Alice adds to extension library with the proxied poster the hub shows;
+                # the server must keep the upstream URL, not the 1-hour token.
                 st, _d, _c = req("POST", "/api/extensions/library", {
                     "action": "add", "ext_id": "mock_sample", "item_id": "show_1", "title": "Public Test Series",
+                    "poster_url": det_json["anime"]["poster_url"],
                 }, cookie=alice_cookie)
                 self.assertEqual(st, 200)
+                self.assertTrue(det_json["anime"]["poster_url"].startswith("/media/ext/art?tok="))
+                saved_pid = next(u["profile_id"] for u in app.progress.list_users() if u["username"] == "alice")
+                self.assertEqual(
+                    app.progress.get_ext_library_item(saved_pid, "mock_sample", "show_1")["poster_url"],
+                    "https://cdn.example.test/poster.jpg",
+                )
 
                 # Play endpoint returns HLS proxy + proxied subtitle + sibling next_id
                 st, play_raw, _c = req("GET", f"/api/playback?id={ep1_vid}", cookie=alice_cookie)
@@ -645,6 +653,29 @@ class ExtensionProxyAndHttpTests(unittest.TestCase):
                     self.assertTrue(json.loads(prog_raw)["finished"])
                     self.assertTrue(mock_trigger.called)
                     self.assertGreaterEqual(app.progress.count_tracker_queue(alice_pid), 1)
+
+                # Home "My Library" data: source name, proxied poster, and one resume
+                # entry per show that skips finished episodes.
+                ep2_vid = det_json["episodes"][1]["video_id"]
+                st, _d, _c = req("POST", "/api/progress", {
+                    "id": ep2_vid, "position": 300, "duration": 1000,
+                }, cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                st, lib_raw, _c = req("GET", "/api/extensions/library", cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                lib = json.loads(lib_raw)
+                self.assertEqual(lib["items"][0]["ext_name"], "Mock Sample Source")
+                self.assertEqual(lib["items"][0]["item_key"], item_key)
+                self.assertEqual([r["video_id"] for r in lib["recent"]], [ep2_vid])
+                self.assertEqual(lib["recent"][0]["item_id"], "show_1")
+                self.assertTrue(lib["recent"][0]["poster_url"].startswith("/media/ext/art?tok="))
+
+                app.config.extensions_enabled = False
+                try:
+                    st, off_raw, _c = req("GET", "/api/extensions/library", cookie=alice_cookie)
+                    self.assertEqual(json.loads(off_raw), {"items": [], "recent": []})
+                finally:
+                    app.config.extensions_enabled = True
 
                 # Admin grants Bob access -> Bob can now browse!
                 alice_pid_val = alice_pid

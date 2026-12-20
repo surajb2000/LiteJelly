@@ -9,7 +9,7 @@
     if (hlsLibPromise) return hlsLibPromise;
     hlsLibPromise = new Promise(resolve => {
       const script = document.createElement('script');
-      script.src = '/static/vendor/hls.light.min.js';
+      script.src = '/static/vendor/hls.min.js';
       script.async = true;
       script.onload = () => resolve(window.Hls || null);
       script.onerror = () => resolve(null);

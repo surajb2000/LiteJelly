@@ -436,6 +436,7 @@
     if (section) fragment.appendChild(section);
    });
    el.rails.replaceChildren(fragment);
+   if (deps.onHome) deps.onHome(el.rails);
    ensureThumbnailsRequested();
   }
 

@@ -304,7 +304,7 @@ class ExtensionsBrowserTests(unittest.TestCase):
         alice_page.screenshot(path=str(UI_GUIDE_DIR / "30-extensions-detail.png"))
 
         alice_page.click("#ext-fav-btn")
-        expect(alice_page.locator("#ext-fav-btn")).to_contain_text("In favorites")
+        expect(alice_page.locator("#ext-fav-btn")).to_contain_text("In library")
 
         alice_page.click("#ext-tracker-btn")
         expect(alice_page.locator("#ext-tracker-modal")).to_be_visible()

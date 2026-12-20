@@ -42,7 +42,7 @@
     <div class="ext-toolbar" id="ext-toolbar">
       <div class="ext-view-tabs" role="tablist" aria-label="Extensions views">
         <button type="button" class="ext-tab active" role="tab" id="ext-tab-sources" aria-selected="true">Sources</button>
-        <button type="button" class="ext-tab" role="tab" id="ext-tab-library" aria-selected="false">Favorites &amp; Recent</button>
+        <button type="button" class="ext-tab" role="tab" id="ext-tab-library" aria-selected="false">My Library</button>
         <button type="button" class="ext-tab" role="tab" id="ext-tab-search" aria-selected="false" hidden>Global search</button>
       </div>
       <div id="ext-who" class="ext-who"></div>
@@ -80,14 +80,14 @@
       </div>
     </section>
 
-    <!-- Favorites & Continue Watching -->
+    <!-- My Library & Continue Watching -->
     <section id="ext-panel-library" hidden>
       <div id="ext-recent-wrap" hidden>
         <h2 class="ext-section-title">Continue watching</h2>
         <div id="ext-recent-list" class="ext-recent-list"></div>
       </div>
-      <h2 class="ext-section-title">Saved favorites</h2>
-      <p id="ext-fav-empty" class="ext-muted" hidden>Nothing saved yet. Open any series or movie from Sources and click Add to favorites.</p>
+      <h2 class="ext-section-title">My Library</h2>
+      <p id="ext-fav-empty" class="ext-muted" hidden>Nothing in your library yet. Open any series or movie from Sources and choose Add to library. Saved titles also appear on your Home screen.</p>
       <div id="ext-fav-grid" class="ext-grid" role="list"></div>
     </section>
 
@@ -110,7 +110,7 @@
             <p id="ext-detail-desc" class="ext-detail-desc"></p>
             <div class="ext-detail-actions">
               <button type="button" class="ext-btn primary" id="ext-play-btn">▶ Play</button>
-              <button type="button" class="ext-btn" id="ext-fav-btn">Add to favorites</button>
+              <button type="button" class="ext-btn" id="ext-fav-btn">+ Add to library</button>
               <button type="button" class="ext-btn" id="ext-tracker-btn">Trackers</button>
             </div>
           </div>

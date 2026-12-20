@@ -271,7 +271,7 @@ lucid-fermi/
 │   ├── user.css            # User settings styling
 │   ├── user.js             # User settings controller
 │   ├── fonts/              # Self-hosted Inter & Plus Jakarta Sans WOFF2 (SIL OFL 1.1)
-│   ├── vendor/             # Bundled lazy runtime libraries (hls.light.min.js, jassub/*)
+│   ├── vendor/             # Bundled lazy runtime libraries (hls.min.js, jassub/*)
 │   ├── favicon.svg         # Faceted prism SVG vector logo & favicon
 │   └── site.webmanifest    # Web app manifest for mobile home screen installs
 │

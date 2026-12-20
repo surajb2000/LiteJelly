@@ -744,8 +744,10 @@
 
       clearSubtitleTracks();
       state.subtitleSignature = subtitleSignature(plan);
+      // Every <track> downloads at once; dozens would starve the stream.
+      const lazy = state.subtitleTracks.length > 6;
       state.subtitleTracks.forEach(track => {
-        if (track.burn_in_only) return;
+        if (track.burn_in_only || (lazy && track.id !== state.activeSubtitle)) return;
         if (isAssTrack(track)) addAssTrack(plan, track, 0);
         else addSubtitleTrack(plan, track, 0);
       });
@@ -1158,7 +1160,8 @@
       if (!silent) {
         writeTrackPref({ subtitle: trackId === 'off' ? 'off' : ((track && track.language) || 'on') });
       }
-      applyActiveSubtitle();
+      if (state.subtitleTracks.length > 6) state.subtitleSignature = '';
+      attachSubtitleTracks();
       renderSubtitleMenu();
       deps.closeSubtitleMenu();
       if (!silent) {

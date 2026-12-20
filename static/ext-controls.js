@@ -2,10 +2,23 @@
 (function () {
   'use strict';
 
+  const LANG_KEY = 'litejelly_ext_audio_lang';
+
   function createExtControls(deps) {
     const state = deps.state;
     const el = deps.el;
     const menu = window.LiteJelly;
+    // Separate HLS audio renditions (EXT-X-MEDIA TYPE=AUDIO), e.g. several dubs.
+    let hlsInst = null;
+    let audioTracks = [];
+
+    function storedLang() {
+      try { return localStorage.getItem(LANG_KEY) || ''; } catch (err) { return ''; }
+    }
+
+    function trackLabel(track, index) {
+      return track.name || track.lang || ('Track ' + (index + 1));
+    }
 
     function prefs() {
       return state.extPreferences || { server_id: '', audio_type: '', quality: '' };
@@ -30,7 +43,7 @@
 
     function syncServerButton() {
       if (!el.btnServer) return;
-      const show = state.servers.length >= 1 || state.audioVersions.length >= 2;
+      const show = state.servers.length >= 1 || state.audioVersions.length >= 2 || audioTracks.length >= 2;
       el.btnServer.classList.toggle('hidden', !show);
       if (!show) return;
       const audioEntry = state.audioVersions.find(v => v.id === state.audioType);
@@ -67,6 +80,21 @@
             detail: saved.audio_type === ver.id ? 'Preferred' : ''
           });
           item.dataset.audioVersion = ver.id;
+          target.appendChild(item);
+        });
+      }
+
+      if (audioTracks.length >= 2 && hlsInst) {
+        target.appendChild(menu.popupHeading('Audio language'));
+        const saved = storedLang();
+        audioTracks.forEach((track, index) => {
+          const item = menu.popupItem({
+            role: 'menuitemradio',
+            checked: hlsInst.audioTrack === index,
+            label: trackLabel(track, index),
+            detail: track.lang && track.lang === saved ? 'Preferred' : (track.default ? 'Default' : '')
+          });
+          item.dataset.audioLang = String(index);
           target.appendChild(item);
         });
       }
@@ -121,7 +149,38 @@
       deps.showToast('Cleared saved extension preferences', 2500);
     }
 
-    function onHlsLevels(levels) {
+    function selectAudioLanguage(index) {
+      deps.closeServerMenu();
+      const track = audioTracks[index];
+      if (!hlsInst || !track) return;
+      // hls.js swaps renditions in place, so playback keeps its position.
+      hlsInst.audioTrack = index;
+      try { localStorage.setItem(LANG_KEY, track.lang || ''); } catch (err) { /* storage unavailable */ }
+      deps.showToast('Audio: ' + trackLabel(track, index), 2500);
+    }
+
+    function readAudioTracks(inst) {
+      if (inst !== hlsInst) return;
+      audioTracks = Array.isArray(inst.audioTracks) ? inst.audioTracks : [];
+      const wantLang = storedLang();
+      if (wantLang && audioTracks.length >= 2 && !inst.__ljLangApplied) {
+        inst.__ljLangApplied = true;
+        const idx = audioTracks.findIndex(t => t.lang === wantLang);
+        if (idx >= 0 && idx !== inst.audioTrack) inst.audioTrack = idx;
+      }
+      syncServerButton();
+    }
+
+    function onHlsLevels(levels, inst) {
+      hlsInst = inst || null;
+      audioTracks = [];
+      if (inst) {
+        // hls.js fills audioTracks just after MANIFEST_PARSED, so follow its update event.
+        if (window.Hls && window.Hls.Events) {
+          inst.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => readAudioTracks(inst));
+        }
+        readAudioTracks(inst);
+      }
       const list = Array.isArray(levels) ? levels : [];
       const byHeight = {};
       const unique = [];
@@ -231,6 +290,8 @@
       state.extQuality = plan.quality || 'Auto';
       state.extPreferences = plan.ext_preferences || { server_id: '', audio_type: '', quality: '' };
       state.extFallbackNote = plan.fallback_note || '';
+      hlsInst = null;
+      audioTracks = [];
       syncServerButton();
     }
 
@@ -238,6 +299,7 @@
       const item = event.target.closest('.popup-item, .popup-reset');
       if (!item) return;
       if (item.dataset.role === 'reset-ext-pref') resetPreferences();
+      else if (item.dataset.audioLang) selectAudioLanguage(Number(item.dataset.audioLang));
       else if (item.dataset.audioVersion) selectAudioVersion(item.dataset.audioVersion);
       else if (item.dataset.serverId) selectServer(item.dataset.serverId);
     }

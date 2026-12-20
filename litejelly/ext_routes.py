@@ -8,7 +8,7 @@ import urllib.parse
 
 from . import ext_proxy
 from .ext_crypto import ExtensionDependencyError
-from .extensions import ExtensionAccessError
+from .extensions import ExtensionAccessError, ext_item_key
 from .paths import resolve_within
 
 
@@ -23,6 +23,19 @@ def _tokenize_artwork(app, raw_url: str, *, allowed_hosts: tuple[str, ...] = (),
         kind="art",
     )
     return "/media/ext/art?" + urllib.parse.urlencode({"tok": tok})
+
+
+def _original_artwork_url(app, raw_url) -> str:
+    """Store the upstream image URL, never a short-lived ``/media/ext/art`` token."""
+    text = str(raw_url or "").strip()
+    if text.startswith(("http://", "https://")):
+        return text
+    if text.startswith("/media/ext/art?"):
+        tok = urllib.parse.parse_qs(urllib.parse.urlsplit(text).query).get("tok", [""])[0]
+        entry = app.extensions.get_media_token(tok) if tok else None
+        if entry is not None and entry.kind == "art":
+            return entry.url
+    return ""
 
 
 def _rewrite_anime_images(app, item: dict, *, allowed_hosts: tuple[str, ...] = (), headers: dict | None = None) -> dict:
@@ -187,25 +200,60 @@ class ExtRoutes:
             return
         ext_id = str(query.get("ext", [""])[0] or "").strip() or None
         app = h.app
+        if not getattr(app.config, "extensions_enabled", True):
+            h.send_json({"items": [], "recent": []})
+            return
         allowed = app.progress.list_profile_extension_ids(profile)
-        rows = [
-            row for row in app.progress.list_ext_library(profile, ext_id=ext_id)
-            if row["ext_id"] in allowed
-        ]
-        for row in rows:
-            rec = app.progress.get_installed_extension(row["ext_id"]) or {}
-            hosts, img_headers = app.extensions.artwork_policy(rec)
-            if row.get("poster_url", "").startswith(("http://", "https://")):
-                row["poster_url"] = _tokenize_artwork(
-                    app, row["poster_url"], allowed_hosts=hosts, headers=img_headers,
-                )
-            row["item_key"] = f"ext:{row['ext_id']}:" + __import__("hashlib").sha256(
-                f"{row['ext_id']}\0{row['item_id']}".encode("utf-8")
-            ).hexdigest()[:16]
-        recent = [
-            r for r in app.progress.list_recent_ext_progress(profile, limit=12)
-            if r["ext_item_key"].split(":", 2)[1] in allowed
-        ]
+        records: dict[str, dict] = {}
+        policies: dict[str, tuple] = {}
+
+        def record_for(eid: str) -> dict | None:
+            if eid not in records:
+                rec = app.progress.get_installed_extension(eid)
+                records[eid] = rec if rec and rec.get("enabled") and eid in allowed else None
+            return records[eid]
+
+        def art(eid: str, raw_url: str) -> str:
+            if not str(raw_url or "").startswith(("http://", "https://")):
+                return ""
+            if eid not in policies:
+                policies[eid] = app.extensions.artwork_policy(record_for(eid))
+            hosts, img_headers = policies[eid]
+            return _tokenize_artwork(app, raw_url, allowed_hosts=hosts, headers=img_headers)
+
+        rows = []
+        for row in app.progress.list_ext_library(profile, ext_id=ext_id):
+            rec = record_for(row["ext_id"])
+            if rec is None:
+                continue
+            poster = row.get("poster_url", "")
+            if not poster.startswith(("http://", "https://")):
+                # Older saves kept an expired proxy token; reuse the poster indexed with episodes.
+                indexed = app.progress.list_ext_episode_index_for_item(row["ext_id"], row["item_id"])
+                poster = next((ep["poster_url"] for ep in indexed if ep.get("poster_url")), "")
+            row["poster_url"] = art(row["ext_id"], poster)
+            row["ext_name"] = rec.get("name") or row["ext_id"]
+            row["item_key"] = ext_item_key(row["ext_id"], row["item_id"])
+            rows.append(row)
+
+        # One resume entry per show, newest first, skipping finished episodes.
+        recent = []
+        seen_items: set[str] = set()
+        for r in app.progress.list_recent_ext_progress(profile, limit=60):
+            key = r["ext_item_key"]
+            parts = key.split(":", 2)
+            if len(parts) < 3 or key in seen_items or record_for(parts[1]) is None:
+                continue
+            seen_items.add(key)
+            if r["finished"]:
+                continue
+            idx = app.progress.get_ext_episode_index(r["video_id"]) or {}
+            r["ext_id"] = parts[1]
+            r["item_id"] = idx.get("item_id", "")
+            r["poster_url"] = art(parts[1], idx.get("poster_url", ""))
+            recent.append(r)
+            if len(recent) >= 12:
+                break
         h.send_json({"items": rows, "recent": recent})
 
     @staticmethod
@@ -243,7 +291,7 @@ class ExtRoutes:
             ext_id,
             item_id,
             title=str(body.get("title") or item_id),
-            poster_url=str(body.get("poster_url") or ""),
+            poster_url=_original_artwork_url(h.app, body.get("poster_url")),
             media_type=str(body.get("media_type") or "anime"),
             status=str(body.get("status") or "watching"),
             category=str(body.get("category") or ""),

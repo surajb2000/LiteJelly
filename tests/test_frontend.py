@@ -192,7 +192,7 @@ class ScriptSanityTests(unittest.TestCase):
         earlier = scripts[:scripts.index("app.js")]
         # Lazy-loaded on demand by app.js when playing extension streams.
         exported = set()
-        for name in earlier + ["ext-controls.js"]:
+        for name in earlier + ["ext-controls.js", "ext-home.js"]:
             code = strip_js_keep_strings(read(name))
             exported.update(re.findall(r"window\.LiteJelly\.([A-Za-z_$][\w$]*)\s*=", code))
         app_code = strip_js_keep_strings(read("app.js"))
@@ -456,7 +456,7 @@ class BrowserFloorTests(unittest.TestCase):
         code = "".join(strip_js(read(name)) for name in (
             "app.js", "admin.js", "player-session.js", "transport.js",
             "hls-player.js", "player-menus.js", "subtitles.js", "library-view.js",
-            "player-stats.js"
+            "player-stats.js", "ext-controls.js", "ext-home.js"
         ))
         self.assertNotIn("?.", code, "optional chaining needs Chrome 80")
         self.assertNotIn("??", code, "nullish coalescing needs Chrome 80")
@@ -714,12 +714,14 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         self.assertIn("/api/admin/hls/clear", admin_js)
         self.assertIn("hls_max_cache_mb", admin_js)
         # Lazy-loaded outside index.html so `/` payload stays within budget.
-        self.assertNotIn("hls.light.min.js", index_html)
+        self.assertNotIn("hls.min.js", index_html)
         self.assertNotIn("hls-player.js", index_html)
         self.assertIn("/static/hls-player.js", transport)
-        self.assertIn("/static/vendor/hls.light.min.js", hls_player)
+        # The full build: the light one has no alternate-audio renditions, so
+        # streams that carry audio as separate EXT-X-MEDIA tracks play silent.
+        self.assertIn("/static/vendor/hls.min.js", hls_player)
         self.assertIn("HLS buffered", stats)
-        self.assertTrue((STATIC / "vendor" / "hls.light.min.js").is_file())
+        self.assertTrue((STATIC / "vendor" / "hls.min.js").is_file())
 
 
 if __name__ == "__main__":

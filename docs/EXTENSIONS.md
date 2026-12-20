@@ -8,7 +8,7 @@ baseline runtime dependencies to the server.
 
 ```text
 Browser / TV Player
-   ├── /extensions            → Browse, search, details, favorites, episodes
+   ├── /extensions            → Browse, search, details, library, episodes
    ├── /api/playback?id=ext:… → Server / audio version / quality selection + proxy tokens
    ├── /media/ext/art         → SSRF-safe artwork proxy (cached)
    ├── /media/ext/hls         → M3U8 playlist rewriter + proxy
@@ -236,6 +236,17 @@ LiteJelly separates three independent choices during extension playback:
 Preferences are stored per `(profile_id, ext_id)` in SQLite (`ext_stream_preferences`) via `GET`/`POST /api/extensions/preferences`. They are **separate** from local transcoder quality (`localStorage.litejelly_quality`) and from admin-level extension `settings` (such as site mirrors). If a saved preference isn't offered for an episode, LiteJelly falls back to the first available option and shows a fallback note.
 
 To keep the TV/library initial payload under LiteJelly's 480 KB budget, extension player controls live in the lazy-loaded `static/ext-controls.js` module and only load when playing an `ext:` video.
+
+**Servers are discovered per episode.** `video_links()` runs every time an episode is played (cached for 15 minutes), so the Server menu lists exactly the servers that resolved for that episode. A server the site offers but your extension cannot extract simply doesn't appear; log those partial failures (provider, stage, host only) so they show up in Admin → Logs instead of disappearing silently.
+
+### My Library on Home
+
+**+ Add to library** on an extension title saves it per viewer (`ext_library`). The Home screen then shows two lazy-loaded rails (`static/ext-home.js`, fetched from `GET /api/extensions/library`):
+
+- **Continue watching · Online**: the most recent unfinished episode per show, with its progress bar; selecting it resumes playback.
+- **My Library**: every saved title with its poster; selecting it opens the title in the Extensions hub.
+
+Titles from disabled extensions, or extensions the viewer no longer has access to, are hidden. Nothing loads when extensions are turned off.
 
 ## 5. Installing & Publishing Extensions
 

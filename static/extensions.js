@@ -330,7 +330,7 @@
         backdrop.removeAttribute('src');
       }
 
-      setText($('ext-fav-btn'), data.in_library ? '✓ In favorites' : 'Add to favorites');
+      setText($('ext-fav-btn'), data.in_library ? '✓ In library' : '+ Add to library');
       $('ext-fav-btn').classList.toggle('primary', !!data.in_library);
 
       var eps = data.episodes || [];
@@ -676,7 +676,7 @@
       }).then(function (res) {
         if (!res.ok) { return; }
         state.detail.in_library = !!res.data.in_library;
-        setText($('ext-fav-btn'), state.detail.in_library ? '✓ In favorites' : 'Add to favorites');
+        setText($('ext-fav-btn'), state.detail.in_library ? '✓ In library' : '+ Add to library');
         $('ext-fav-btn').classList.toggle('primary', !!state.detail.in_library);
       });
     });
