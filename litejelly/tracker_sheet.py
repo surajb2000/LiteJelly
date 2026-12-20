@@ -13,7 +13,12 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .tracker_sync import applicable_providers, classify_media_kind, resolve_tracker_app
+from .tracker_sync import (
+    applicable_providers,
+    classify_media_kind,
+    resolve_tracker_app,
+    season_link_key,
+)
 from .trackers import AniListClient, LIST_STATUSES, MalClient, TrackerError, TraktClient, clean_date
 
 log = logging.getLogger("litejelly.tracker_sheet")
@@ -29,18 +34,75 @@ def _order_key(video) -> tuple:
             str(getattr(video, "id", "")))
 
 
+def _sort_seasons(raw_seasons: set[int]) -> list[int]:
+    """Regular seasons (1, 2, ...) first, then Specials (0) last."""
+    return sorted(raw_seasons, key=lambda n: (n == 0, n))
+
+
 class SheetItem:
     """One title (a series, a film or an extension show) as seen by one viewer."""
 
-    def __init__(self, app, profile: int, item_key: str, videos: list):
+    def __init__(self, app, profile: int, item_key: str, videos: list, *, season: int | None = None):
         self.app = app
         self.profile = int(profile)
         self.item_key = item_key
-        self.videos = sorted(videos, key=_order_key)
-        self.kind = classify_media_kind(self.videos[0])
+        self.all_videos = sorted(videos, key=_order_key)
+        self.kind = classify_media_kind(self.all_videos[0])
         self.is_ext = item_key.startswith("ext:")
-        first = self.videos[0]
+        first = self.all_videos[0]
         self.title = str(getattr(first, "series_title", "") or getattr(first, "title", "") or "")
+
+        if self.is_ext or self.kind == "movie":
+            self.seasons: list[int] = []
+            self.season: int | None = None
+            self.season_videos: list = self.all_videos
+        else:
+            raw = {int(getattr(v, "season", None) or 0) for v in self.all_videos}
+            self.seasons = _sort_seasons(raw)
+            if season is not None and int(season) in raw:
+                self.season = int(season)
+            elif len(self.seasons) > 1:
+                self.season = self._default_season()
+            else:
+                self.season = self.seasons[0] if self.seasons else None
+            self.season_videos = (
+                [v for v in self.all_videos if int(getattr(v, "season", None) or 0) == self.season]
+                if len(self.seasons) > 1 and self.season is not None
+                else self.all_videos
+            )
+        self.videos = self.season_videos
+
+    def _default_season(self) -> int:
+        finished = self.finished_ids()
+        for num in self.seasons:
+            if num == 0:
+                continue
+            eps = [v for v in self.all_videos if int(getattr(v, "season", None) or 0) == num]
+            if any(v.id not in finished for v in eps):
+                return num
+        return self.seasons[0]
+
+    def link_key_for(self, provider: str) -> str:
+        return season_link_key(
+            self.item_key, provider, self.season,
+            media_kind=self.kind, is_ext=self.is_ext,
+        )
+
+    def links_for(self, providers: list[str]) -> dict[str, dict]:
+        out: dict[str, dict] = {}
+        for provider in providers:
+            link = self.app.progress.get_tracker_link(
+                self.profile, self.link_key_for(provider), provider,
+            )
+            if link:
+                out[provider] = link
+        return out
+
+    def search_query(self) -> str:
+        if (len(self.seasons) > 1 and self.season is not None and self.season >= 2
+                and f"season {self.season}" not in self.title.lower()):
+            return f"{self.title} Season {self.season}"
+        return self.title
 
     # -- local watched state -------------------------------------------
     def finished_ids(self) -> set[str]:
@@ -48,13 +110,14 @@ class SheetItem:
             rows = self.app.progress.list_ext_progress_for_item(self.profile, self.item_key)
             return {vid for vid, row in rows.items() if row.get("finished")}
         rows = self.app.progress.all(self.profile)
-        return {v.id for v in self.videos if (rows.get(v.id) or {}).get("finished")}
+        return {v.id for v in self.all_videos if (rows.get(v.id) or {}).get("finished")}
 
-    def local_progress(self, finished: set[str] | None = None) -> int:
+    def local_progress(self, finished: set[str] | None = None, videos: list | None = None) -> int:
         """Position (1-based) of the furthest watched episode, as trackers count it."""
         done = self.finished_ids() if finished is None else finished
+        scope = self.season_videos if videos is None else videos
         best = 0
-        for index, video in enumerate(self.videos, start=1):
+        for index, video in enumerate(scope, start=1):
             if video.id in done:
                 best = index
         return best
@@ -160,26 +223,26 @@ def reconcile(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, d
     applied = {"marked": 0, "marked_labels": [], "from": [], "pushed": []}
     entries = {p: r["entry"] for p, r in fetched.items() if "entry" in r}
     finished = item.finished_ids()
-    local_before = item.local_progress(finished)
+    local_before = item.local_progress(finished, item.season_videos)
 
     to_mark: list = []
     sources: set[str] = set()
     if item.kind == "movie":
         if not finished and any(int(e.get("progress") or 0) >= 1 for e in entries.values()):
-            to_mark = list(item.videos)
+            to_mark = list(item.all_videos)
             sources = {p for p, e in entries.items() if int(e.get("progress") or 0) >= 1}
     else:
         ordinal = {p: int(e.get("progress") or 0) for p, e in entries.items() if p in ORDINAL_PROVIDERS}
-        target = min(max([local_before] + list(ordinal.values())), len(item.videos))
+        target = min(max([local_before] + list(ordinal.values())), len(item.season_videos))
         if target > local_before:
             sources |= {p for p, n in ordinal.items() if n >= target}
-        for video in item.videos[:target]:
+        for video in item.season_videos[:target]:
             if video.id not in finished:
                 to_mark.append(video)
         trakt = entries.get("trakt")
         if trakt:
             seen = {(int(s), int(e)) for s, e in trakt.get("watched_episodes") or []}
-            for video in item.videos:
+            for video in item.all_videos:
                 key = (int(getattr(video, "season", None) or 1), int(getattr(video, "episode", None) or 0))
                 if key in seen and video.id not in finished and video not in to_mark:
                     to_mark.append(video)
@@ -194,13 +257,13 @@ def reconcile(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, d
         applied["from"] = sorted(PROVIDER_NAMES[p] for p in sources)
 
     # Push forward: every linked tracker behind the new local point catches up.
-    local_now = item.local_progress(finished) if item.kind != "movie" else (1 if finished else 0)
+    local_season_now = item.local_progress(finished, item.season_videos) if item.kind != "movie" else (1 if finished else 0)
     for provider, entry in entries.items():
         link = links[provider]
         try:
             if provider in ORDINAL_PROVIDERS:
-                cap = int(entry["total"]) if entry.get("total") else local_now
-                goal = min(local_now, cap)
+                cap = int(entry["total"]) if entry.get("total") else local_season_now
+                goal = min(local_season_now, cap)
                 if goal > int(entry.get("progress") or 0):
                     push_progress(app, item, provider, link, entry, goal)
                     entry["progress"] = goal
@@ -217,7 +280,7 @@ def reconcile(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, d
                 else:
                     seen = {(int(s), int(e)) for s, e in entry.get("watched_episodes") or []}
                     missing = []
-                    for video in item.videos:
+                    for video in item.all_videos:
                         key = (int(getattr(video, "season", None) or 1), int(getattr(video, "episode", None) or 0))
                         if video.id in finished and key not in seen and key[1] > 0:
                             missing.append(key)
@@ -229,16 +292,17 @@ def reconcile(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, d
                         applied["pushed"].append("Trakt")
         except TrackerError as exc:
             fetched[provider] = {"entry": entry, "error": f"Sync failed: {exc}"}
-    app.progress.mark_tracker_links_reconciled(item.profile, item.item_key)
+    for provider, link in links.items():
+        app.progress.mark_tracker_links_reconciled(item.profile, link["item_key"], provider=provider)
     return applied
 
 
 def set_progress_everywhere(app, item: SheetItem, links: dict[str, dict], progress: int) -> dict:
-    """A hand-edited progress value: applies to LiteJelly and every linked anime tracker."""
-    progress = max(0, min(int(progress), len(item.videos)))
+    """A hand-edited progress value: applies to this season locally and every linked anime tracker."""
+    progress = max(0, min(int(progress), len(item.season_videos)))
     finished = item.finished_ids()
-    mark = [v for v in item.videos[:progress] if v.id not in finished]
-    unmark = [v for v in item.videos[progress:] if v.id in finished]
+    mark = [v for v in item.season_videos[:progress] if v.id not in finished]
+    unmark = [v for v in item.season_videos[progress:] if v.id in finished]
     item.set_watched(mark, True)
     item.set_watched(unmark, False)
     fetched = fetch_entries(app, item.profile, {p: l for p, l in links.items() if p in ORDINAL_PROVIDERS}, item.kind)
@@ -305,12 +369,14 @@ def build_rows(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, 
     accounts = {
         acc["provider"]: acc for acc in app.progress.list_tracker_accounts(item.profile, include_secrets=False)
     }
+    multi_season = len(item.seasons) > 1
     for provider in connected_providers(app, item.profile, item.kind):
         result = fetched.get(provider) or {}
         rows.append({
             "provider": provider,
             "name": PROVIDER_NAMES[provider],
             "account": (accounts.get(provider) or {}).get("external_username") or "",
+            "scope": "season" if (multi_season and provider in ORDINAL_PROVIDERS) else "all",
             "link": links.get(provider),
             "entry": result.get("entry"),
             "error": result.get("error", ""),
@@ -319,8 +385,8 @@ def build_rows(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, 
 
 
 def sheet_payload(app, item: SheetItem, *, auto: bool = False) -> dict:
-    links = {p: l for p, l in app.progress.list_tracker_links(item.profile, item.item_key).items()
-             if p in connected_providers(app, item.profile, item.kind)}
+    connected = connected_providers(app, item.profile, item.kind)
+    links = item.links_for(connected)
     if auto:
         fresh = links and all(time.time() - float(l.get("reconciled_at") or 0) < AUTO_RECONCILE_SECONDS
                               for l in links.values())
@@ -331,14 +397,17 @@ def sheet_payload(app, item: SheetItem, *, auto: bool = False) -> dict:
     payload = {
         "item_key": item.item_key,
         "title": item.title,
+        "search_query": item.search_query(),
         "kind": item.kind,
-        "episodes": len(item.videos),
-        "local_progress": item.local_progress(),
+        "seasons": item.seasons if len(item.seasons) > 1 else [],
+        "season": item.season,
+        "episodes": len(item.season_videos),
+        "total_episodes": len(item.all_videos),
+        "local_progress": item.local_progress(videos=item.season_videos),
         "applied": applied,
     }
     if not auto:
         applicable = applicable_providers(item.kind)
-        connected = connected_providers(app, item.profile, item.kind)
         payload["rows"] = build_rows(app, item, links, fetched)
         payload["connectable"] = [
             {"provider": p, "name": PROVIDER_NAMES[p]} for p in applicable if p not in connected

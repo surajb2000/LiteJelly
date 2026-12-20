@@ -79,8 +79,16 @@
 .ts-row.is-busy, .ts-result.is-busy { opacity: 0.55; pointer-events: none; }
 
 .ts-row-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
-.ts-row-who { display: flex; flex-direction: column; }
+.ts-row-who { display: flex; flex-direction: column; min-width: 0; }
 .ts-row-who .ts-muted { font-size: var(--fs-card-sub, 0.8rem); }
+.ts-scope { margin-left: auto; padding: 3px 10px; border-radius: var(--radius-pill); background: var(--surface-lowest); border: 1px solid var(--card-border); color: var(--text-secondary); font: 600 0.72rem/1.2 var(--font-stack); white-space: nowrap; }
+
+.ts-seasons { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.ts-seasons::-webkit-scrollbar { display: none; }
+.ts-season-chip { flex: 0 0 auto; min-height: 34px; padding: 6px 14px; border-radius: var(--radius-pill); border: 1px solid var(--card-border); background: var(--card-bg); color: var(--text-secondary); font: 600 var(--fs-card-sub, 0.82rem)/1 var(--font-stack); cursor: pointer; white-space: nowrap; }
+.ts-season-chip:hover { color: var(--text-primary); }
+.ts-season-chip.is-active { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.ts-season-chip:focus { outline: none; box-shadow: var(--shadow-focus); }
 
 .ts-badge {
   display: inline-flex;

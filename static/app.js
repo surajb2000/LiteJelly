@@ -1117,7 +1117,7 @@
 
  // --- Watch-progress trackers: tracker-sheet.js loads on first use ---------
  let trackerSheetP = null;
- function openTrackersModal(itemId, mediaKind, itemTitle) {
+ function openTrackersModal(itemId, mediaKind, itemTitle, season) {
    const returnFocus = document.activeElement;
    trackerSheetP = trackerSheetP || new Promise(function (resolve, reject) {
     const s = document.createElement('script'); s.src = '/static/tracker-sheet.js';
@@ -1126,13 +1126,16 @@
     document.head.appendChild(s);
    });
    trackerSheetP.then(open => open({
-    itemId, title: itemTitle, kind: mediaKind, returnFocus, toast: m => showToast(m, 3200),
+    itemId, title: itemTitle, kind: mediaKind, season: season != null ? season : null,
+    returnFocus, toast: m => showToast(m, 3200),
     profile: state.viewer ? state.viewer.id : null, onLocalChange: () => loadLibrary({ silent: true })
    }), err => showToast(err.message, 3000));
   }
  // Opening a show quietly syncs linked trackers (the server rate-limits this).
- function autoTrackerSync(itemId) {
-   getJSON(withViewer('/api/trackers/sheet?auto=1&id=' + encodeURIComponent(itemId))).then(d => {
+ function autoTrackerSync(itemId, season) {
+   let url = '/api/trackers/sheet?auto=1&id=' + encodeURIComponent(itemId);
+   if (season != null) url += '&season=' + encodeURIComponent(String(season));
+   getJSON(withViewer(url)).then(d => {
     const a = d && d.applied;
     if (!a || !a.marked) return;
     showToast('Marked ' + a.marked + ' watched from ' + (a.from || []).join(' & '), 3200);

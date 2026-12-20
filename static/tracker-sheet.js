@@ -94,9 +94,14 @@
     return parts.join(' \u00b7 ');
   }
 
+  function seasonLabel(num) {
+    return num === 0 ? 'Specials' : ('Season ' + num);
+  }
+
   function Sheet(opts) {
     this.opts = opts;
     this.data = null;
+    this.season = opts.season != null ? opts.season : null;
     this.view = 'list';
     this.returnFocus = opts.returnFocus || document.activeElement;
     this.build();
@@ -192,14 +197,17 @@
     if (text && this.opts.toast) { this.opts.toast(text); }
   };
 
-  Sheet.prototype.load = function () {
+  Sheet.prototype.load = function (season) {
     var self = this;
+    if (season !== undefined) { this.season = season; }
     this.view = 'list';
     this.backBtn.hidden = true;
     this.titleEl.textContent = 'Tracking';
     this.body.replaceChildren();
     skeletonRows(this.body, 2);
-    return request(this.opts, 'GET', '/api/trackers/sheet?id=' + encodeURIComponent(this.opts.itemId))
+    var url = '/api/trackers/sheet?id=' + encodeURIComponent(this.opts.itemId);
+    if (this.season !== null) { url += '&season=' + encodeURIComponent(String(this.season)); }
+    return request(this.opts, 'GET', url)
       .then(function (data) { self.accept(data); })
       .catch(function (err) {
         self.body.replaceChildren(el('p', 'ts-error', err.message || 'Could not load trackers.'));
@@ -208,6 +216,7 @@
 
   Sheet.prototype.accept = function (data) {
     this.data = data;
+    if (data.season !== undefined && data.season !== null) { this.season = data.season; }
     if (data.title) { this.subEl.textContent = data.title; }
     var note = summarizeApplied(data.applied);
     if (note) {
@@ -217,11 +226,35 @@
     if (this.view === 'list') { this.renderList(); }
   };
 
+  Sheet.prototype.renderSeasons = function () {
+    var self = this;
+    var seasons = (this.data && this.data.seasons) || [];
+    if (seasons.length <= 1) { return null; }
+    var bar = el('div', 'ts-seasons');
+    bar.setAttribute('role', 'tablist');
+    bar.setAttribute('aria-label', 'Select season');
+    seasons.forEach(function (num) {
+      var active = num === self.season;
+      var chip = el('button', 'ts-season-chip' + (active ? ' is-active' : ''), seasonLabel(num));
+      chip.type = 'button';
+      chip.setAttribute('role', 'tab');
+      chip.setAttribute('aria-selected', active ? 'true' : 'false');
+      chip.addEventListener('click', function () {
+        if (num === self.season) { return; }
+        self.load(num);
+      });
+      bar.appendChild(chip);
+    });
+    return bar;
+  };
+
   Sheet.prototype.renderList = function () {
     var self = this;
     var data = this.data || {};
     var rows = data.rows || [];
     this.body.replaceChildren();
+    var seasonBar = this.renderSeasons();
+    if (seasonBar) { this.body.appendChild(seasonBar); }
     if (!rows.length) {
       var empty = el('div', 'ts-empty');
       empty.appendChild(el('p', 'ts-empty-title', 'No tracker accounts connected'));
@@ -256,6 +289,13 @@
     who.appendChild(el('strong', '', row.name));
     if (row.account) { who.appendChild(el('span', 'ts-muted', '@' + row.account)); }
     head.appendChild(who);
+    var multiSeason = this.data && this.data.seasons && this.data.seasons.length > 1;
+    if (multiSeason) {
+      var scopeText = row.scope === 'season' && this.season !== null
+        ? seasonLabel(this.season)
+        : 'All seasons';
+      head.appendChild(el('span', 'ts-scope', scopeText));
+    }
     card.appendChild(head);
 
     if (!row.link) {
@@ -417,9 +457,11 @@
     ok.type = 'button';
     ok.addEventListener('click', function () {
       card.classList.add('is-busy');
-      request(self.opts, 'POST', '/api/trackers/unbind', {
+      var body = {
         id: self.opts.itemId, provider: row.provider, delete_remote: !!(alsoRemote && alsoRemote.checked)
-      }).then(function (data) {
+      };
+      if (self.season !== null) { body.season = self.season; }
+      request(self.opts, 'POST', '/api/trackers/unbind', body).then(function (data) {
         self.announce('Stopped tracking with ' + row.name);
         self.accept(data);
       }).catch(function (err) {
@@ -438,6 +480,7 @@
     var self = this;
     body.id = this.opts.itemId;
     body.provider = row.provider;
+    if (this.season !== null) { body.season = this.season; }
     card.classList.add('is-busy');
     return request(this.opts, 'POST', '/api/trackers/entry', body).then(function (data) {
       if (body.progress != null && self.opts.onLocalChange) { self.opts.onLocalChange(); }
@@ -470,7 +513,7 @@
     input.type = 'search';
     input.placeholder = 'Search ' + row.name;
     input.setAttribute('aria-label', 'Search ' + row.name);
-    input.value = (row.link && row.link.title) || (this.data && this.data.title) || this.opts.title || '';
+    input.value = (row.link && row.link.title) || (this.data && this.data.search_query) || (this.data && this.data.title) || this.opts.title || '';
     var go = el('button', 'ts-btn ts-btn-primary', 'Search');
     go.type = 'submit';
     form.appendChild(input);
@@ -541,10 +584,12 @@
         pick.disabled = true;
         pick.textContent = 'Linking\u2026';
         card.classList.add('is-busy');
-        request(self.opts, 'POST', '/api/trackers/bind', {
+        var bindBody = {
           id: self.opts.itemId, provider: row.provider, external_id: r.external_id, title: r.title,
           year: r.year, poster_url: r.poster_url, episodes: r.episodes
-        }).then(function (data) {
+        };
+        if (self.season !== null) { bindBody.season = self.season; }
+        request(self.opts, 'POST', '/api/trackers/bind', bindBody).then(function (data) {
           self.view = 'list';
           self.announce('Tracking with ' + row.name);
           self.accept(data);

@@ -1187,11 +1187,16 @@
    const button = el.seriesTrackerBtn;
    if (!button) return;
    button.classList.remove('hidden');
-   button.onclick = () => deps.openTrackers && deps.openTrackers(itemId, kind, title);
+   const activeSeason = () => {
+    if (!state.seriesId || !state.season || state.season === 'all') return null;
+    const parsed = parseInt(state.season, 10);
+    return isNaN(parsed) ? null : parsed;
+   };
+   button.onclick = () => deps.openTrackers && deps.openTrackers(itemId, kind, title, activeSeason());
    // Once per opened title; the server also rate-limits the remote calls.
    if (deps.autoTrackerSync && trackerSyncedFor !== itemId) {
     trackerSyncedFor = itemId;
-    deps.autoTrackerSync(itemId);
+    deps.autoTrackerSync(itemId, activeSeason());
    }
   }
 

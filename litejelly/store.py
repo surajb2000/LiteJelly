@@ -1210,12 +1210,20 @@ class ProgressStore:
             ).rowcount
         return removed > 0
 
-    def mark_tracker_links_reconciled(self, profile_id: int, item_key: str) -> None:
+    def mark_tracker_links_reconciled(self, profile_id: int, item_key: str,
+                                      provider: str | None = None) -> None:
         with self._lock, self._conn:
-            self._conn.execute(
-                "UPDATE tracker_links SET reconciled_at = ? WHERE profile_id = ? AND item_key = ?",
-                (time.time(), int(profile_id), str(item_key or "")),
-            )
+            if provider is not None:
+                self._conn.execute(
+                    "UPDATE tracker_links SET reconciled_at = ? "
+                    "WHERE profile_id = ? AND item_key = ? AND provider = ?",
+                    (time.time(), int(profile_id), str(item_key or ""), str(provider).strip().lower()),
+                )
+            else:
+                self._conn.execute(
+                    "UPDATE tracker_links SET reconciled_at = ? WHERE profile_id = ? AND item_key = ?",
+                    (time.time(), int(profile_id), str(item_key or "")),
+                )
 
     @staticmethod
     def _tracker_app_dict(row: sqlite3.Row, include_secrets: bool = False) -> dict:

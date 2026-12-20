@@ -25,6 +25,22 @@ def item_key_for_video(video) -> str:
     return getattr(video, "series_id", None) or getattr(video, "id", "")
 
 
+def season_link_key(item_key: str, provider: str, season: int | None, *,
+                    media_kind: str = "", is_ext: bool = False) -> str:
+    """Link key for a title/provider pair.
+
+    AniList and MyAnimeList count episodes per season entry on their sites.
+    Season 1 keeps the bare ``item_key`` so existing links stay valid when a
+    second season is added later; other seasons get ``:s<N>``. Trakt, films,
+    and extension titles (already split per season) always use ``item_key``.
+    """
+    if is_ext or media_kind == "movie" or provider not in ("anilist", "mal"):
+        return str(item_key or "")
+    if season is None or int(season) == 1:
+        return str(item_key or "")
+    return f"{item_key}:s{int(season)}"
+
+
 def applicable_providers(media_kind: str) -> tuple[str, ...]:
     """Default tracker providers for each media category."""
     if media_kind == "anime":
@@ -211,7 +227,14 @@ class TrackerSyncWorker:
 
     def _resolve_external_id(self, profile_id: int, provider: str, token: str, payload: dict) -> str:
         item_key = str(payload.get("item_key") or "")
-        cached = self.store.get_tracker_link(profile_id, item_key, provider)
+        media_kind = str(payload.get("media_kind") or "movie")
+        season = payload.get("season")
+        season_int = int(season) if season is not None and str(season).lstrip("-").isdigit() else None
+        is_ext = item_key.startswith("ext:")
+        link_key = season_link_key(
+            item_key, provider, season_int, media_kind=media_kind, is_ext=is_ext,
+        )
+        cached = self.store.get_tracker_link(profile_id, link_key, provider)
         if cached and cached.get("external_id"):
             return str(cached["external_id"])
 
@@ -219,9 +242,24 @@ class TrackerSyncWorker:
         cid, _csec, _is_custom = resolve_tracker_app(self.store, cfg, profile_id, provider)
         title = str(payload.get("title") or "").strip()
         year = payload.get("year")
-        media_kind = str(payload.get("media_kind") or "movie")
         mal_id = payload.get("mal_id")
         imdb_id = str(payload.get("imdb_id") or "").strip()
+
+        # Do not auto-match Season 0 specials blindly on AniList/MAL.
+        if provider in ("anilist", "mal") and media_kind != "movie" and not is_ext and season_int == 0:
+            raise TrackerError(f"Link specials manually for {provider}", retryable=False)
+
+        # For sequel seasons on local anime, ignore the show-level mal_id (usually S1)
+        # and include the season number in the search query.
+        is_sequel = (
+            provider in ("anilist", "mal") and media_kind != "movie"
+            and not is_ext and season_int is not None and season_int >= 2
+        )
+        if is_sequel:
+            mal_id = None
+            year = None
+            if title and f"season {season_int}" not in title.lower():
+                title = f"{title} Season {season_int}"
 
         ext_id = ""
         matched_title = title
@@ -267,7 +305,7 @@ class TrackerSyncWorker:
             raise TrackerError(f"No {provider} match found for '{title}'", retryable=False)
 
         self.store.set_tracker_link(
-            profile_id, item_key, provider, ext_id, media_type=media_kind,
+            profile_id, link_key, provider, ext_id, media_type=media_kind,
             title=matched_title, year=matched_year,
         )
         return ext_id

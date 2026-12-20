@@ -629,12 +629,22 @@ class TrackerRoutes:
 
     # --- Tracker sheet (per viewer, Aniyomi-style) --------------------------
     @staticmethod
-    def _sheet_item(h, item_id: str, viewer, profile: int):
+    def _parse_season(raw) -> int | None:
+        if raw in (None, "", "all"):
+            return None
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            return None
+        return value if value >= 0 else None
+
+    @staticmethod
+    def _sheet_item(h, item_id: str, viewer, profile: int, season: int | None = None):
         item_key, vids = _resolve_item_videos(h.app, viewer, str(item_id or "").strip())
         if not vids:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Item not found")
             return None
-        return tracker_sheet.SheetItem(h.app, profile, item_key, vids)
+        return tracker_sheet.SheetItem(h.app, profile, item_key, vids, season=season)
 
     @staticmethod
     def _sheet_error(h, exc: TrackerError) -> None:
@@ -652,7 +662,8 @@ class TrackerRoutes:
         profile = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
         if profile is None:
             return
-        item = TrackerRoutes._sheet_item(h, query.get("id", [""])[0], viewer, profile)
+        season = TrackerRoutes._parse_season(query.get("season", [""])[0])
+        item = TrackerRoutes._sheet_item(h, query.get("id", [""])[0], viewer, profile, season=season)
         if item is None:
             return
         auto = query.get("auto", [""])[0] in ("1", "true")
@@ -672,7 +683,8 @@ class TrackerRoutes:
         profile = h.resolve_profile(body.get("profile"), viewer=viewer)
         if profile is None:
             return None, "", None
-        item = TrackerRoutes._sheet_item(h, body.get("id"), viewer, profile)
+        season = TrackerRoutes._parse_season(body.get("season"))
+        item = TrackerRoutes._sheet_item(h, body.get("id"), viewer, profile, season=season)
         if item is None:
             return None, "", None
         provider = str(body.get("provider") or "").strip().lower()
@@ -693,7 +705,8 @@ class TrackerRoutes:
         fields = tracker_sheet.proxy_link_fields(
             dict(body, poster_url=_original_artwork_url(h.app, body.get("poster_url"))))
         h.app.progress.set_tracker_link(
-            item.profile, item.item_key, provider, ext_id, media_type=item.kind, **fields,
+            item.profile, item.link_key_for(provider), provider, ext_id,
+            media_type=item.kind, **fields,
         )
         h.send_json(_proxy_sheet_images(h.app, tracker_sheet.sheet_payload(h.app, item)))
 
@@ -703,8 +716,8 @@ class TrackerRoutes:
         item, provider, body = TrackerRoutes._write_target(h)
         if item is None:
             return
-        links = {p: l for p, l in h.app.progress.list_tracker_links(item.profile, item.item_key).items()
-                 if p in tracker_sheet.connected_providers(h.app, item.profile, item.kind)}
+        connected = tracker_sheet.connected_providers(h.app, item.profile, item.kind)
+        links = item.links_for(connected)
         link = links.get(provider)
         if link is None:
             h.send_api_error(HTTPStatus.BAD_REQUEST, "Link this title first")
@@ -729,7 +742,8 @@ class TrackerRoutes:
         item, provider, body = TrackerRoutes._write_target(h)
         if item is None:
             return
-        link = h.app.progress.get_tracker_link(item.profile, item.item_key, provider)
+        link_key = item.link_key_for(provider)
+        link = h.app.progress.get_tracker_link(item.profile, link_key, provider)
         removed_remote = False
         if link and body.get("delete_remote"):
             try:
@@ -737,7 +751,7 @@ class TrackerRoutes:
             except TrackerError as exc:
                 TrackerRoutes._sheet_error(h, exc)
                 return
-        h.app.progress.delete_tracker_link(item.profile, item.item_key, provider)
+        h.app.progress.delete_tracker_link(item.profile, link_key, provider)
         payload = _proxy_sheet_images(h.app, tracker_sheet.sheet_payload(h.app, item))
         payload["removed_remote"] = removed_remote
         h.send_json(payload)

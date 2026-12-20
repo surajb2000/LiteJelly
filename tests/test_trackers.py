@@ -780,3 +780,105 @@ class TrackerSheetTests(unittest.TestCase):
                                      {"id": self.series_id, "provider": "anilist"}, cookie=alice)
             self.assertIsNone(sheet["rows"][0]["link"])
             self.assertIsNone(self.app.progress.get_tracker_link(alice_pid, self.series_id, "anilist"))
+
+    def test_multi_season_anime_links_and_syncs_each_season_separately(self):
+        from litejelly.tracker_sync import season_link_key
+
+        show_root = Path(self.app.config.media_dirs[0].path) / "Frieren"
+        s2_files = []
+        for ep in range(1, 3):
+            p = show_root / f"Frieren.S02E0{ep}.mkv"
+            p.write_bytes(b"0" * 1024)
+            s2_files.append(p)
+        sp_file = show_root / "Frieren.S00E01.mkv"
+        sp_file.write_bytes(b"0" * 1024)
+        self.app.library.scan(force=True)
+
+        s1_eps = sorted([v for v in self.app.library.videos if v.season == 1], key=lambda v: v.episode)
+        s2_eps = sorted([v for v in self.app.library.videos if v.season == 2], key=lambda v: v.episode)
+        s0_eps = [v for v in self.app.library.videos if v.season == 0]
+        self.assertEqual((len(s1_eps), len(s2_eps), len(s0_eps)), (4, 2, 1))
+        series_id = s1_eps[0].series_id
+        self.assertEqual(season_link_key(series_id, "anilist", 1, media_kind="anime"), series_id)
+        self.assertEqual(season_link_key(series_id, "anilist", 2, media_kind="anime"), f"{series_id}:s2")
+        self.assertEqual(season_link_key(series_id, "anilist", 0, media_kind="anime"), f"{series_id}:s0")
+        self.assertEqual(season_link_key(series_id, "trakt", 2, media_kind="show"), series_id)
+        self.assertEqual(season_link_key("ext:a:b", "anilist", 2, media_kind="anime", is_ext=True), "ext:a:b")
+
+        alice_pid = int(self.alice["profile_id"])
+        # Mark all of Season 1 watched so default season becomes Season 2.
+        for v in s1_eps:
+            self.app.progress.save(v.id, 0, 0, True, profile=alice_pid)
+
+        _, _, alice = self._req("POST", "/api/auth/login", {"username": "alice", "password": "PassAlice1!"})
+        remote_by_id = {
+            154587: {"progress": 4, "status": "COMPLETED", "total": 4},
+            170068: {"progress": 1, "status": "CURRENT", "total": 12},
+        }
+        saves = []
+
+        def fake_multi(req, timeout=15, allowed_hosts=()):
+            body = json.loads(req.data.decode("utf-8"))
+            v = body.get("variables") or {}
+            if "SaveMediaListEntry" in body["query"]:
+                saves.append(v)
+                entry = remote_by_id[v["mediaId"]]
+                if "progress" in v:
+                    entry["progress"] = v["progress"]
+                if "status" in v:
+                    entry["status"] = v["status"]
+                return _FakeHttpResp({"data": {"SaveMediaListEntry": {"id": v["mediaId"], "status": entry["status"], "progress": entry["progress"]}}})
+            if "mediaListEntry" in body["query"]:
+                entry = remote_by_id[v["id"]]
+                return _FakeHttpResp({"data": {
+                    "Media": {"id": v["id"], "title": {"english": f"Entry {v['id']}"}, "format": "TV", "status": "FINISHED",
+                              "episodes": entry["total"], "coverImage": {"large": "https://img/c.jpg"},
+                              "siteUrl": f"https://anilist.co/anime/{v['id']}",
+                              "mediaListEntry": {"id": v["id"], "status": entry["status"], "progress": entry["progress"],
+                                                 "score": 8, "startedAt": {}, "completedAt": {}}},
+                    "Viewer": {"mediaListOptions": {"scoreFormat": "POINT_10"}},
+                }})
+            raise AssertionError(req.full_url)
+
+        with mock.patch("litejelly.trackers.open_remote", side_effect=fake_multi):
+            # Default season picks Season 2 (first season with unwatched episodes).
+            st, sheet, _ = self._req("GET", f"/api/trackers/sheet?id={series_id}", cookie=alice)
+            self.assertEqual(st, 200)
+            self.assertEqual(sheet["seasons"], [1, 2, 0])
+            self.assertEqual(sheet["season"], 2)
+            self.assertEqual(sheet["search_query"], "Frieren Season 2")
+            self.assertEqual(sheet["rows"][0]["scope"], "season")
+
+            # Link Season 1 to 154587 and Season 2 to 170068.
+            self._req("POST", "/api/trackers/bind", {
+                "id": series_id, "provider": "anilist", "season": 1, "external_id": "154587", "title": "Frieren",
+            }, cookie=alice)
+            st, s2_sheet, _ = self._req("POST", "/api/trackers/bind", {
+                "id": series_id, "provider": "anilist", "season": 2, "external_id": "170068", "title": "Frieren Season 2",
+            }, cookie=alice)
+            self.assertEqual(st, 200)
+            self.assertEqual(s2_sheet["season"], 2)
+            self.assertEqual(s2_sheet["episodes"], 2)
+            # Only S02E01 was marked watched by linking Season 2 at progress 1.
+            done = self.app.progress.all(alice_pid)
+            self.assertTrue(done[s2_eps[0].id]["finished"])
+            self.assertFalse((done.get(s2_eps[1].id) or {}).get("finished"))
+            self.assertFalse((done.get(s0_eps[0].id) or {}).get("finished"))
+            self.assertEqual(self.app.progress.get_tracker_link(alice_pid, series_id, "anilist")["external_id"], "154587")
+            self.assertEqual(self.app.progress.get_tracker_link(alice_pid, f"{series_id}:s2", "anilist")["external_id"], "170068")
+
+            # Hand-editing Season 2 to 0 unmarks only Season 2; Season 1 stays watched.
+            st, _s2_edit, _ = self._req("POST", "/api/trackers/entry", {
+                "id": series_id, "provider": "anilist", "season": 2, "progress": 0,
+            }, cookie=alice)
+            self.assertEqual(st, 200)
+            done = self.app.progress.all(alice_pid)
+            self.assertTrue(all(done[v.id]["finished"] for v in s1_eps))
+            self.assertFalse(done[s2_eps[0].id]["finished"])
+            self.assertEqual(remote_by_id[154587]["progress"], 4)
+            self.assertEqual(remote_by_id[170068]["progress"], 0)
+
+            # Worker skips auto-matching Season 0 specials.
+            self.app.trackers.record_progress(alice_pid, s0_eps[0], 100, 100, finished=True)
+            self.app.trackers.process_due_once()
+            self.assertIsNone(self.app.progress.get_tracker_link(alice_pid, f"{series_id}:s0", "anilist"))
