@@ -20,10 +20,18 @@ log = logging.getLogger("litejelly.mdns")
 
 MDNS_ADDR = "224.0.0.251"
 MDNS_PORT = 5353
-MDNS_TTL = 120
+# Long enough that a client rarely has to ask; IP changes are pushed at once with
+# cache-flush and a goodbye is sent on stop, so a stale address does not linger.
+MDNS_TTL = 300
+# Re-announced before caches expire, because an Android host (Termux) can miss
+# incoming queries while Wi-Fi power saving filters multicast; sending still works.
+ANNOUNCE_INTERVAL = 60.0
+# RFC 6762 §6.7: replies to one-shot (legacy unicast) resolvers use a short TTL.
+LEGACY_UNICAST_TTL = 10
 
 _TYPE_A = 1
 _TYPE_AAAA = 28
+_TYPE_NSEC = 47
 _TYPE_ANY = 255
 _CLASS_IN = 1
 _CLASS_CACHE_FLUSH = 0x8001
@@ -85,12 +93,17 @@ def decode_dns_name(packet: bytes, offset: int) -> tuple[str, int]:
 
 def parse_mdns_queries(packet: bytes) -> list[tuple[str, int, int]]:
     """Extract ``(qname_lower, qtype, qclass)`` questions from a raw mDNS query."""
+    return parse_mdns_packet(packet)[1]
+
+
+def parse_mdns_packet(packet: bytes) -> tuple[int, list[tuple[str, int, int]]]:
+    """Return the query id and ``(qname_lower, qtype, qclass)`` questions of an mDNS query."""
     if len(packet) < 12:
-        return []
-    _qid, flags, qdcount, _ancount, _nscount, _arcount = struct.unpack("!HHHHHH", packet[:12])
+        return 0, []
+    qid, flags, qdcount, _ancount, _nscount, _arcount = struct.unpack("!HHHHHH", packet[:12])
     # Ignore responses (QR=1) and non-standard opcodes.
     if (flags & 0x8000) != 0 or ((flags >> 11) & 0xF) != 0:
-        return []
+        return qid, []
 
     offset = 12
     questions: list[tuple[str, int, int]] = []
@@ -104,20 +117,13 @@ def parse_mdns_queries(packet: bytes) -> list[tuple[str, int, int]]:
             questions.append((qname.rstrip("."), qtype, qclass))
         except ValueError:
             break
-    return questions
+    return qid, questions
 
 
-def build_mdns_response(
-    hostname: str,
-    ipv4_addresses: list[str],
-    *,
-    ttl: int = MDNS_TTL,
-    query_id: int = 0,
-) -> bytes:
-    """Build an authoritative RFC 6762 DNS response containing A records."""
-    valid_ips: list[bytes] = []
+def _valid_ipv4(addresses: list[str]) -> list[bytes]:
+    out: list[bytes] = []
     seen: set[str] = set()
-    for raw_ip in ipv4_addresses:
+    for raw_ip in addresses:
         text = str(raw_ip or "").strip()
         if not text or text in seen:
             continue
@@ -128,19 +134,72 @@ def build_mdns_response(
         if ip_obj.is_loopback or ip_obj.is_multicast:
             continue
         seen.add(text)
-        valid_ips.append(ip_obj.packed)
+        out.append(ip_obj.packed)
+    return out
 
+
+def _nsec_only_a(name_wire: bytes, rclass: int, ttl: int) -> bytes:
+    """NSEC saying this name has an A record and nothing else (RFC 6762 §6.1)."""
+    # Next-name is the name itself; type bitmap window 0, one byte, bit for type 1 (A).
+    rdata = name_wire + bytes([0, 1, 0x40])
+    return name_wire + struct.pack("!HHIH", _TYPE_NSEC, rclass, ttl, len(rdata)) + rdata
+
+
+def build_mdns_response(
+    hostname: str,
+    ipv4_addresses: list[str],
+    *,
+    ttl: int = MDNS_TTL,
+    query_id: int = 0,
+    question: tuple[int, int] | None = None,
+    legacy: bool = False,
+    negative_aaaa: bool = False,
+) -> bytes:
+    """Build an authoritative RFC 6762 response for ``hostname``.
+
+    ``question`` (qtype, qclass) is echoed for legacy unicast replies, which also
+    get the query id, a short TTL and no cache-flush bit (RFC 6762 §6.7) because
+    one-shot resolvers match replies on the id and question. ``negative_aaaa``
+    answers an IPv6 question with an NSEC record, so resolvers stop waiting for
+    an AAAA record that does not exist and use the A records sent alongside.
+    """
+    valid_ips = _valid_ipv4(ipv4_addresses)
     if not valid_ips:
         return b""
 
+    ttl = max(0, int(ttl))
+    rclass = _CLASS_CACHE_FLUSH
+    if legacy:
+        ttl = min(ttl, LEGACY_UNICAST_TTL)
+        rclass = _CLASS_IN
     name_wire = encode_dns_name(hostname)
-    header = struct.pack("!HHHHHH", query_id & 0xFFFF, 0x8400, 0, len(valid_ips), 0, 0)
-    answers = bytearray()
-    for packed_ip in valid_ips:
-        answers.extend(name_wire)
-        answers.extend(struct.pack("!HHIH", _TYPE_A, _CLASS_CACHE_FLUSH, max(0, int(ttl)), 4))
-        answers.extend(packed_ip)
-    return header + bytes(answers)
+    a_records = [
+        name_wire + struct.pack("!HHIH", _TYPE_A, rclass, ttl, 4) + packed_ip
+        for packed_ip in valid_ips
+    ]
+    nsec = _nsec_only_a(name_wire, rclass, ttl)
+
+    if negative_aaaa:
+        answers, additional = [nsec], a_records
+    else:
+        # The NSEC in Additional lets a resolver that also asked for AAAA stop at once.
+        answers, additional = a_records, [nsec]
+
+    questions = b""
+    if legacy and question is not None:
+        qtype, qclass = question
+        questions = name_wire + struct.pack("!HH", qtype & 0xFFFF, qclass & 0x7FFF)
+
+    header = struct.pack(
+        "!HHHHHH",
+        query_id & 0xFFFF if legacy else 0,
+        0x8400,
+        1 if questions else 0,
+        len(answers),
+        0,
+        len(additional),
+    )
+    return header + questions + b"".join(answers) + b"".join(additional)
 
 
 def _local_ip_for_peer(peer_ip: str) -> str:
@@ -202,6 +261,11 @@ class MdnsResponder:
         self._error = ""
         self._last_ips: list[str] = []
         self._joined_ips: set[str] = set()
+        # Diagnostics shown on the admin Status page.
+        self._queries = 0
+        self._last_query_at = 0.0
+        self._last_query_from = ""
+        self._last_announce_at = 0.0
 
     def _current_ips(self) -> list[str]:
         if self._ip_provider is None:
@@ -231,6 +295,10 @@ class MdnsResponder:
                 "url": f"http://{self._hostname}:{self._port}" if self._port else f"http://{self._hostname}",
                 "ips": list(self._last_ips),
                 "error": self._error,
+                "queries": self._queries,
+                "last_query_age": round(time.time() - self._last_query_at) if self._last_query_at else None,
+                "last_query_from": self._last_query_from,
+                "last_announce_age": round(time.time() - self._last_announce_at) if self._last_announce_at else None,
             }
 
     @staticmethod
@@ -353,25 +421,30 @@ class MdnsResponder:
                 pass
 
     def _announce(self, sock: socket.socket, ips: list[str], target: tuple[str, int] | None = None,
-                  query_id: int = 0) -> None:
+                  query_id: int = 0, *, question: tuple[int, int] | None = None,
+                  legacy: bool = False, negative_aaaa: bool = False) -> None:
         if not ips:
             return
         if target is not None:
             matched = _best_ips_for_peer(target[0], ips)
-            payload = build_mdns_response(self._hostname, matched, ttl=MDNS_TTL, query_id=query_id)
+            payload = build_mdns_response(
+                self._hostname, matched, ttl=MDNS_TTL, query_id=query_id,
+                question=question, legacy=legacy, negative_aaaa=negative_aaaa,
+            )
             if payload:
                 try:
                     sock.sendto(payload, target)
                 except OSError:
                     pass
             return
+        self._last_announce_at = time.time()
 
         # Multicast per-interface so hotspot clients only receive hotspot IP
         # and Wi-Fi clients receive the Wi-Fi IP cleanly.
         sent_per_if = False
         if hasattr(sock, "setsockopt"):
             for ip in ips:
-                payload = build_mdns_response(self._hostname, [ip], ttl=MDNS_TTL, query_id=query_id)
+                payload = build_mdns_response(self._hostname, [ip], ttl=MDNS_TTL, negative_aaaa=negative_aaaa)
                 if not payload:
                     continue
                 try:
@@ -381,7 +454,7 @@ class MdnsResponder:
                 except OSError:
                     pass
         if not sent_per_if:
-            payload = build_mdns_response(self._hostname, ips, ttl=MDNS_TTL, query_id=query_id)
+            payload = build_mdns_response(self._hostname, ips, ttl=MDNS_TTL, negative_aaaa=negative_aaaa)
             if payload:
                 try:
                     sock.sendto(payload, (MDNS_ADDR, MDNS_PORT))
@@ -400,6 +473,7 @@ class MdnsResponder:
             self._announce(sock, self._last_ips)
 
         last_ip_check = time.monotonic()
+        last_announce = last_ip_check
         while not self._stop.is_set():
             now = time.monotonic()
             if (now - last_ip_check) >= 3.0:
@@ -410,6 +484,10 @@ class MdnsResponder:
                     self._last_ips = fresh_ips
                     log.info("mDNS detected LAN IP change -> %s", ", ".join(fresh_ips) or "none")
                     self._announce(sock, fresh_ips)
+                    last_announce = now
+            if (now - last_announce) >= ANNOUNCE_INTERVAL:
+                last_announce = now
+                self._announce(sock, self._last_ips)
 
             try:
                 data, addr = sock.recvfrom(4096)
@@ -418,21 +496,32 @@ class MdnsResponder:
             except OSError:
                 break
 
-            questions = parse_mdns_queries(data)
-            if not questions:
+            query_id, questions = parse_mdns_packet(data)
+            ours = [(qtype, qclass) for qname, qtype, qclass in questions
+                    if qname == self._hostname and qtype in (_TYPE_A, _TYPE_AAAA, _TYPE_ANY)]
+            if not ours:
                 continue
 
-            for qname, qtype, qclass in questions:
-                if qname == self._hostname and qtype in (_TYPE_A, _TYPE_ANY):
-                    ips = self._current_ips()
-                    peer_local = _local_ip_for_peer(addr[0])
-                    if peer_local and peer_local not in ips:
-                        ips.insert(0, peer_local)
-                    self._last_ips = ips
-                    self._sync_memberships(sock, ips)
-                    wants_unicast = bool(qclass & 0x8000) or (addr[1] != MDNS_PORT)
-                    if wants_unicast:
-                        self._announce(sock, ips, target=addr)
-                    best = [peer_local] if peer_local else _best_ips_for_peer(addr[0], ips)
-                    self._announce(sock, best or ips)
-                    break
+            self._queries += 1
+            self._last_query_at = time.time()
+            self._last_query_from = str(addr[0])
+            ips = self._current_ips()
+            peer_local = _local_ip_for_peer(addr[0])
+            if peer_local and peer_local not in ips:
+                ips.insert(0, peer_local)
+            self._last_ips = ips
+            self._sync_memberships(sock, ips)
+
+            # Only IPv6 was asked for: answer "no AAAA" with the A records alongside.
+            only_aaaa = all(qtype == _TYPE_AAAA for qtype, _ in ours)
+            legacy = addr[1] != MDNS_PORT
+            if legacy:
+                # One-shot resolvers listen only on their own port and match the id and question.
+                self._announce(sock, ips, target=addr, query_id=query_id, question=ours[0],
+                               legacy=True, negative_aaaa=only_aaaa)
+                continue
+            if any(qclass & 0x8000 for _, qclass in ours):
+                self._announce(sock, ips, target=addr, negative_aaaa=only_aaaa)
+            best = [peer_local] if peer_local else _best_ips_for_peer(addr[0], ips)
+            self._announce(sock, best or ips, negative_aaaa=only_aaaa)
+            last_announce = time.monotonic()

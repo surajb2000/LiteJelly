@@ -440,8 +440,15 @@
   function fillStatus(data) {
     text($('stat-version'), data.version || '—');
     var mdns = data.mdns || {};
+    var mdnsSeen = '';
+    if (mdns.active) {
+      // Shows whether lookups reach this machine at all, the first thing to check when .local fails.
+      mdnsSeen = mdns.last_query_age == null
+        ? ' · no lookups received yet'
+        : ' · ' + mdns.queries + ' lookups, last ' + mdns.last_query_age + 's ago from ' + mdns.last_query_from;
+    }
     text($('stat-mdns'), mdns.active
-      ? (mdns.url + (mdns.ips && mdns.ips.length ? ' (' + mdns.ips.join(', ') + ')' : ''))
+      ? (mdns.url + (mdns.ips && mdns.ips.length ? ' (' + mdns.ips.join(', ') + ')' : '') + mdnsSeen)
       : (mdns.enabled ? ('Unavailable' + (mdns.error ? ' — ' + mdns.error : '')) : 'Disabled'));
     var library = data.library || {};
     text($('stat-videos'), library.count == null ? '—' :

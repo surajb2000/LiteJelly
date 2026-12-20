@@ -57,12 +57,38 @@ class MdnsPacketTests(unittest.TestCase):
         reply = build_mdns_response("litejelly.local", ["192.168.88.7", "127.0.0.1", "invalid"], ttl=120)
         self.assertGreater(len(reply), 20)
         qid, flags, qd, an, ns, ar = struct.unpack("!HHHHHH", reply[:12])
-        self.assertEqual((qid, flags, qd, an, ns, ar), (0, 0x8400, 0, 1, 0, 0))
+        # One A answer plus an NSEC in Additional saying there is no AAAA.
+        self.assertEqual((qid, flags, qd, an, ns, ar), (0, 0x8400, 0, 1, 0, 1))
         name, pos = decode_dns_name(reply, 12)
         self.assertEqual(name, "litejelly.local")
         rtype, rclass, rttl, rdlen = struct.unpack("!HHIH", reply[pos : pos + 10])
         self.assertEqual((rtype, rclass, rttl, rdlen), (1, 0x8001, 120, 4))
         self.assertEqual(socket.inet_ntoa(reply[pos + 10 : pos + 14]), "192.168.88.7")
+
+    def test_legacy_unicast_reply_echoes_id_and_question_with_short_ttl(self):
+        reply = build_mdns_response("litejelly.local", ["192.168.88.7"], ttl=300,
+                                    query_id=0x4242, question=(1, 1), legacy=True)
+        qid, _flags, qd, an, _ns, _ar = struct.unpack("!HHHHHH", reply[:12])
+        self.assertEqual((qid, qd, an), (0x4242, 1, 1))
+        name, pos = decode_dns_name(reply, 12)
+        self.assertEqual(name, "litejelly.local")
+        self.assertEqual(struct.unpack("!HH", reply[pos:pos + 4]), (1, 1))
+        _n, pos = decode_dns_name(reply, pos + 4)
+        rtype, rclass, rttl, _len = struct.unpack("!HHIH", reply[pos:pos + 10])
+        # No cache-flush bit and at most 10 s, as RFC 6762 §6.7 requires.
+        self.assertEqual((rtype, rclass, rttl), (1, 1, 10))
+
+    def test_ipv6_question_gets_nsec_answer_and_a_records_alongside(self):
+        reply = build_mdns_response("litejelly.local", ["192.168.88.7"], negative_aaaa=True)
+        _qid, _flags, qd, an, _ns, ar = struct.unpack("!HHHHHH", reply[:12])
+        self.assertEqual((qd, an, ar), (0, 1, 1))
+        _n, pos = decode_dns_name(reply, 12)
+        rtype, _rclass, _ttl, rdlen = struct.unpack("!HHIH", reply[pos:pos + 10])
+        self.assertEqual(rtype, 47)
+        rdata = reply[pos + 10:pos + 10 + rdlen]
+        self.assertEqual(rdata[-3:], bytes([0, 1, 0x40]))  # only type A exists
+        _n, pos = decode_dns_name(reply, pos + 10 + rdlen)
+        self.assertEqual(struct.unpack("!H", reply[pos:pos + 2])[0], 1)
 
     def test_empty_response_when_only_loopback(self):
         self.assertEqual(build_mdns_response("litejelly.local", ["127.0.0.1"]), b"")
@@ -126,6 +152,50 @@ class MdnsResponderLifecycleTests(unittest.TestCase):
         _t, _c, last_ttl, _l = struct.unpack("!HHIH", last_pkt[end : end + 10])
         self.assertEqual(last_ttl, 0)
         self.assertFalse(resp.status()["active"])
+
+    def test_answers_one_shot_resolvers_directly_reannounces_and_counts_queries(self):
+        sent: list[tuple[bytes, tuple[str, int]]] = []
+        incoming = [
+            (_make_query("my-home.local", qtype=28, qclass=1), ("192.168.88.60", 53001)),
+        ]
+
+        class _FakeSock:
+            def recvfrom(self, _n):
+                if incoming:
+                    return incoming.pop(0)
+                import time as _t
+                _t.sleep(0.01)
+                raise socket.timeout()
+
+            def sendto(self, data, addr):
+                sent.append((data, addr))
+                return len(data)
+
+            def close(self):
+                return None
+
+        resp = MdnsResponder(ip_provider=lambda: ["192.168.88.7"])
+        with patch.object(MdnsResponder, "_open_multicast_socket", return_value=_FakeSock()), \
+                patch("litejelly.mdns.ANNOUNCE_INTERVAL", 0.05):
+            resp.start(server_name="My Home", port=8000, host="0.0.0.0", enabled=True)
+            import time as _t
+            deadline = _t.monotonic() + 3.0
+            while _t.monotonic() < deadline:
+                direct = [d for d, a in sent if a == ("192.168.88.60", 53001)]
+                multicast = [d for d, a in sent if a == (MDNS_ADDR, MDNS_PORT)]
+                if direct and len(multicast) >= 4:
+                    break
+                _t.sleep(0.02)
+            status = resp.status()
+            resp.stop()
+
+        direct = [d for d, a in sent if a == ("192.168.88.60", 53001)]
+        self.assertEqual(len(direct), 1)
+        self.assertEqual(struct.unpack("!H", direct[0][:2])[0], 0x1234)  # query id echoed
+        # Startup burst (2) plus periodic re-announcements.
+        self.assertGreaterEqual(len([1 for _d, a in sent if a == (MDNS_ADDR, MDNS_PORT)]), 4)
+        self.assertEqual(status["queries"], 1)
+        self.assertEqual(status["last_query_from"], "192.168.88.60")
 
     def test_hotspot_and_multi_interface_subnet_matching(self):
         self.assertEqual(

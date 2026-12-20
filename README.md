@@ -452,6 +452,8 @@ Upon launch, LiteJelly prints the network URL:
 ```
 Type the **Network URL** (e.g., `http://192.168.1.50:8000`) into your TV, laptop, or mobile browser and bookmark it! On TVs, use **Quick Connect** (6-digit code + QR) from a signed-in browser/phone to authorize without typing passwords with a remote.
 
+**`.local` name (mDNS).** LiteJelly also answers to `http://<server-name>.local:8000` (e.g. `litejelly.local`), which keeps working when DHCP gives the server a new IP. It answers both multicast and one-shot lookups, says "no IPv6" straight away so resolvers do not wait, and re-announces itself every minute. **Admin → General → Status** shows how many lookups reached the server and from where: if `.local` fails while that count stays still, the lookup never reached the server. Android drops incoming multicast while Wi-Fi power saving is on, so on Termux run `termux-wake-lock`, turn off battery optimisation for Termux, and keep a DHCP reservation in your router so the IP URL is a dependable fallback.
+
 ---
 
 ## ⚙️ Configuration
