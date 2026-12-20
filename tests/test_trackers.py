@@ -882,3 +882,71 @@ class TrackerSheetTests(unittest.TestCase):
             self.app.trackers.record_progress(alice_pid, s0_eps[0], 100, 100, finished=True)
             self.app.trackers.process_due_once()
             self.assertIsNone(self.app.progress.get_tracker_link(alice_pid, f"{series_id}:s0", "anilist"))
+
+    def test_partial_local_episode_range_matches_by_episode_number(self):
+        # Reproduce having only episodes 7..16 locally while tracker reports 13/16.
+        partial_dir = Path(self.app.config.media_dirs[0].path) / "Partial"
+        partial_dir.mkdir(parents=True)
+        for ep in range(7, 17):
+            (partial_dir / f"Partial.S02E{ep:02d}.mkv").write_bytes(b"0" * 1024)
+        self.app.library.scan(force=True)
+
+        eps = sorted([v for v in self.app.library.videos if v.title == "Partial"], key=lambda v: v.episode)
+        self.assertEqual([v.episode for v in eps], list(range(7, 17)))
+        series_id = eps[0].series_id
+        alice_pid = int(self.alice["profile_id"])
+        _, _, alice = self._req("POST", "/api/auth/login", {"username": "alice", "password": "PassAlice1!"})
+
+        remote = {"progress": 13, "status": "CURRENT"}
+
+        def fake_partial(req, timeout=15, allowed_hosts=()):
+            body = json.loads(req.data.decode("utf-8"))
+            v = body.get("variables") or {}
+            if "SaveMediaListEntry" in body["query"]:
+                if "progress" in v:
+                    remote["progress"] = v["progress"]
+                if "status" in v:
+                    remote["status"] = v["status"]
+                return _FakeHttpResp({"data": {"SaveMediaListEntry": {"id": 9, "status": remote["status"], "progress": remote["progress"]}}})
+            if "mediaListEntry" in body["query"]:
+                return _FakeHttpResp({"data": {
+                    "Media": {"id": 2001, "title": {"english": "Partial S2"}, "format": "TV", "status": "FINISHED",
+                              "episodes": 16, "coverImage": {"large": "https://img/p.jpg"},
+                              "siteUrl": "https://anilist.co/anime/2001",
+                              "mediaListEntry": {"id": 9, "status": remote["status"], "progress": remote["progress"],
+                                                 "score": 8, "startedAt": {}, "completedAt": {}}},
+                    "Viewer": {"mediaListOptions": {"scoreFormat": "POINT_10"}},
+                }})
+            raise AssertionError(req.full_url)
+
+        with mock.patch("litejelly.trackers.open_remote", side_effect=fake_partial):
+            st, sheet, _ = self._req("POST", "/api/trackers/bind", {
+                "id": series_id, "provider": "anilist", "season": 2, "external_id": "2001", "title": "Partial S2",
+            }, cookie=alice)
+            self.assertEqual(st, 200)
+            self.assertEqual(sheet["search_query"], "Partial Season 2")
+            self.assertEqual(sheet["max_episode"], 16)
+            self.assertEqual(sheet["local_progress"], 13)
+            done = self.app.progress.all(alice_pid)
+            watched_eps = [v.episode for v in eps if (done.get(v.id) or {}).get("finished")]
+            self.assertEqual(watched_eps, [7, 8, 9, 10, 11, 12, 13])
+
+            # Finishing episode 14 locally pushes 14 (not list index 8) and leaves 15-16 unwatched.
+            ep14 = next(v for v in eps if v.episode == 14)
+            self.app.progress.save(ep14.id, 0, 0, True, profile=alice_pid)
+            st, sheet, _ = self._req("GET", f"/api/trackers/sheet?id={series_id}&season=2", cookie=alice)
+            self.assertEqual(st, 200)
+            self.assertEqual(remote["progress"], 14)
+            done = self.app.progress.all(alice_pid)
+            self.assertEqual([v.episode for v in eps if (done.get(v.id) or {}).get("finished")],
+                             [7, 8, 9, 10, 11, 12, 13, 14])
+
+            # Hand-editing progress to 12 does not clamp to len(eps)=10; it unmarks 13-14.
+            st, _sheet, _ = self._req("POST", "/api/trackers/entry", {
+                "id": series_id, "provider": "anilist", "season": 2, "progress": 12,
+            }, cookie=alice)
+            self.assertEqual(st, 200)
+            self.assertEqual(remote["progress"], 12)
+            done = self.app.progress.all(alice_pid)
+            self.assertEqual([v.episode for v in eps if (done.get(v.id) or {}).get("finished")],
+                             [7, 8, 9, 10, 11, 12])

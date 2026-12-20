@@ -357,7 +357,7 @@
       plus.setAttribute('aria-label', 'One episode more');
       var value = entry.progress || 0;
       var timer = null;
-      var limit = entry.total || (this.data && this.data.episodes) || 9999;
+      var limit = entry.total || (this.data && this.data.max_episode) || (this.data && this.data.episodes) || 9999;
       var bump = function (delta) {
         value = Math.max(0, Math.min(limit, value + delta));
         count.textContent = value + ' / ' + total;

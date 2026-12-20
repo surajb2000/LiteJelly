@@ -10,6 +10,7 @@ and then it applies to this title everywhere so it does not bounce back.
 from __future__ import annotations
 
 import logging
+import math
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -32,6 +33,19 @@ AUTO_RECONCILE_SECONDS = 600.0
 def _order_key(video) -> tuple:
     return (int(getattr(video, "season", None) or 0), float(getattr(video, "episode", None) or 0),
             str(getattr(video, "id", "")))
+
+
+def _episode_num(video, fallback_index: int) -> float:
+    """Actual episode number when known, falling back to 1-based position."""
+    raw = getattr(video, "episode", None)
+    if raw is not None:
+        try:
+            val = float(raw)
+            if math.isfinite(val) and val >= 0:
+                return val
+        except (TypeError, ValueError):
+            pass
+    return float(fallback_index)
 
 
 def _sort_seasons(raw_seasons: set[int]) -> list[int]:
@@ -99,7 +113,7 @@ class SheetItem:
         return out
 
     def search_query(self) -> str:
-        if (len(self.seasons) > 1 and self.season is not None and self.season >= 2
+        if (self.season is not None and self.season >= 2
                 and f"season {self.season}" not in self.title.lower()):
             return f"{self.title} Season {self.season}"
         return self.title
@@ -113,14 +127,18 @@ class SheetItem:
         return {v.id for v in self.all_videos if (rows.get(v.id) or {}).get("finished")}
 
     def local_progress(self, finished: set[str] | None = None, videos: list | None = None) -> int:
-        """Position (1-based) of the furthest watched episode, as trackers count it."""
+        """Highest watched episode number in the active scope, matching how trackers count."""
         done = self.finished_ids() if finished is None else finished
         scope = self.season_videos if videos is None else videos
         best = 0
         for index, video in enumerate(scope, start=1):
             if video.id in done:
-                best = index
+                best = max(best, int(_episode_num(video, index)))
         return best
+
+    def max_episode(self, videos: list | None = None) -> int:
+        scope = self.season_videos if videos is None else videos
+        return max((int(_episode_num(v, i)) for i, v in enumerate(scope, start=1)), default=0)
 
     def set_watched(self, videos: list, watched: bool) -> int:
         changed = 0
@@ -233,12 +251,13 @@ def reconcile(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, d
             sources = {p for p, e in entries.items() if int(e.get("progress") or 0) >= 1}
     else:
         ordinal = {p: int(e.get("progress") or 0) for p, e in entries.items() if p in ORDINAL_PROVIDERS}
-        target = min(max([local_before] + list(ordinal.values())), len(item.season_videos))
+        target = max([local_before] + list(ordinal.values()))
         if target > local_before:
             sources |= {p for p, n in ordinal.items() if n >= target}
-        for video in item.season_videos[:target]:
-            if video.id not in finished:
-                to_mark.append(video)
+        if target > 0:
+            for index, video in enumerate(item.season_videos, start=1):
+                if _episode_num(video, index) <= target and video.id not in finished:
+                    to_mark.append(video)
         trakt = entries.get("trakt")
         if trakt:
             seen = {(int(s), int(e)) for s, e in trakt.get("watched_episodes") or []}
@@ -299,13 +318,21 @@ def reconcile(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, d
 
 def set_progress_everywhere(app, item: SheetItem, links: dict[str, dict], progress: int) -> dict:
     """A hand-edited progress value: applies to this season locally and every linked anime tracker."""
-    progress = max(0, min(int(progress), len(item.season_videos)))
+    fetched = fetch_entries(app, item.profile, {p: l for p, l in links.items() if p in ORDINAL_PROVIDERS}, item.kind)
+    totals = [int(r["entry"]["total"]) for r in fetched.values() if r.get("entry") and r["entry"].get("total")]
+    upper = max([item.max_episode(item.season_videos)] + totals)
+    progress = max(0, min(int(progress), upper)) if upper > 0 else max(0, int(progress))
     finished = item.finished_ids()
-    mark = [v for v in item.season_videos[:progress] if v.id not in finished]
-    unmark = [v for v in item.season_videos[progress:] if v.id in finished]
+    mark = [
+        v for i, v in enumerate(item.season_videos, start=1)
+        if progress > 0 and _episode_num(v, i) <= progress and v.id not in finished
+    ]
+    unmark = [
+        v for i, v in enumerate(item.season_videos, start=1)
+        if (progress == 0 or _episode_num(v, i) > progress) and v.id in finished
+    ]
     item.set_watched(mark, True)
     item.set_watched(unmark, False)
-    fetched = fetch_entries(app, item.profile, {p: l for p, l in links.items() if p in ORDINAL_PROVIDERS}, item.kind)
     for provider, result in fetched.items():
         entry = result.get("entry")
         if entry is None:
@@ -402,6 +429,7 @@ def sheet_payload(app, item: SheetItem, *, auto: bool = False) -> dict:
         "seasons": item.seasons if len(item.seasons) > 1 else [],
         "season": item.season,
         "episodes": len(item.season_videos),
+        "max_episode": item.max_episode(item.season_videos),
         "total_episodes": len(item.all_videos),
         "local_progress": item.local_progress(videos=item.season_videos),
         "applied": applied,
