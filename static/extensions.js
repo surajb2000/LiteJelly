@@ -36,7 +36,7 @@
       host.insertBefore(g, host.firstChild);
     }
     var active = host.querySelector('.active');
-    if (!active || active.hidden || !active.offsetWidth || host.offsetParent === null) {
+    if (!active || active.hidden || !active.offsetWidth || !host.getClientRects().length) {
       g.style.opacity = '0';
       return;
     }

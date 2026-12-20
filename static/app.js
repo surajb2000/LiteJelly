@@ -3569,7 +3569,8 @@
    glider.setAttribute('aria-hidden', 'true');
    container.insertBefore(glider, container.firstChild);
   }
-   const hidden = container.classList.contains('hidden') || container.offsetParent === null
+   // offsetParent is null for position:fixed hosts (the phone tab bar), so ask for boxes instead.
+   const hidden = container.classList.contains('hidden') || !container.getClientRects().length
    || !activeEl || activeEl.classList.contains('hidden')
    || activeEl.offsetWidth === 0 || activeEl.offsetHeight === 0;
    if (hidden) {
