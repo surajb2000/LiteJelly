@@ -57,6 +57,11 @@ MAX_EXT_MANIFEST_BYTES = 2 * 1024 * 1024
 CATALOG_TTL_SECONDS = 300.0
 VIDEO_CACHE_TTL_SECONDS = 900.0
 MEDIA_TOKEN_TTL_SECONDS = 3600.0
+# Admin-console details that viewers never need (secrets, server paths, other profiles).
+_ADMIN_ONLY_EXT_FIELDS = (
+    "settings", "settings_schema", "secret_set", "source_dir", "entry",
+    "class_name", "user_access", "allowed_hosts", "strict_hosts", "repo_id",
+)
 
 
 class ExtensionInstallError(RuntimeError):
@@ -790,6 +795,10 @@ class ExtensionManager:
         schema = self._extension_settings_schema(record) if not missing else []
         saved = dict(record.get("settings") or {})
         secret_set: dict[str, bool] = {}
+        if not schema:
+            # Without a schema nothing says which values are secret, so hide them all.
+            secret_set = {key: bool(value) for key, value in saved.items()}
+            saved = {key: "" for key in saved}
         for field in schema:
             if field.secret:
                 secret_set[field.key] = bool(saved.get(field.key))
@@ -843,6 +852,8 @@ class ExtensionManager:
             if rec["id"] not in allowed_ids:
                 continue
             enriched = self.enrich_extension_status(rec)
+            for admin_only in _ADMIN_ONLY_EXT_FIELDS:
+                enriched.pop(admin_only, None)
             try:
                 src = self._get_source(rec["id"])
                 enriched["supports_latest"] = bool(getattr(src, "supports_latest", True))

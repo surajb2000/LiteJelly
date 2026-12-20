@@ -847,6 +847,17 @@ class MirrorSource(AnimeSource):
         self.assertEqual(status["settings_schema"][0]["kind"], "select")
         self.assertEqual(len(status["settings_schema"][0]["options"]), 2)
 
+        # Viewers never receive settings, server paths or other profiles' access.
+        viewer_view = mgr.list_sources_for_profile(self.store.default_profile())[0]
+        for admin_only in ("settings", "secret_set", "source_dir", "user_access"):
+            self.assertNotIn(admin_only, viewer_view)
+
+        # Without a loadable schema nothing is known to be safe, so every value is masked.
+        with patch.object(mgr, "_extension_settings_schema", return_value=[]):
+            blind = mgr.enrich_extension_status(self.store.get_installed_extension("mirror_ext"))
+        self.assertEqual(blind["settings"]["api_key"], "")
+        self.assertTrue(blind["secret_set"]["api_key"])
+
 
 class ExtensionNetworkPolicyTests(unittest.TestCase):
     """Aniyomi-style networking: advisory host lists, cookies, gzip, parallel resolution."""
