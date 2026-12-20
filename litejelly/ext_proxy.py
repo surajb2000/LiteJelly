@@ -13,7 +13,7 @@ import logging
 from pathlib import Path
 import re
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 import urllib.error
 import urllib.request
 
@@ -105,7 +105,8 @@ def proxy_stream(
         )
         return
     except Exception as exc:
-        sink.send_api_error(HTTPStatus.BAD_GATEWAY, f"Upstream stream failed: {exc}")
+        host = urlparse(str(url or "")).hostname or "unknown-host"
+        sink.send_api_error(HTTPStatus.BAD_GATEWAY, f"Upstream stream failed ({host}): {exc}")
         return
 
     with resp:
@@ -214,7 +215,8 @@ def proxy_hls_playlist(
         with resp:
             raw = _read_bounded(resp, MAX_PLAYLIST_BYTES)
     except Exception as exc:
-        sink.send_api_error(HTTPStatus.BAD_GATEWAY, f"Failed to fetch HLS playlist: {exc}")
+        host = urlparse(str(url or "")).hostname or "unknown-host"
+        sink.send_api_error(HTTPStatus.BAD_GATEWAY, f"Failed to fetch HLS playlist ({host}): {exc}")
         return
 
     text = raw.decode("utf-8", errors="replace")
@@ -245,7 +247,8 @@ def proxy_hls_asset(
     try:
         resp = _open(url, req_headers, allowed_hosts, timeout=20.0, opener=opener)
     except Exception as exc:
-        sink.send_api_error(HTTPStatus.BAD_GATEWAY, f"Failed to fetch HLS segment: {exc}")
+        host = urlparse(str(url or "")).hostname or "unknown-host"
+        sink.send_api_error(HTTPStatus.BAD_GATEWAY, f"Failed to fetch HLS segment ({host}): {exc}")
         return
 
     with resp:

@@ -751,6 +751,11 @@
       teardownHls();
       if (window.console && console.warn) console.warn('HLS fallback: ' + reason);
       if (!plan) return;
+      if (plan.ext_hls_vod) {
+        if (deps.showBuffering) deps.showBuffering(false);
+        deps.showToast('HLS failed: ' + (reason || 'error'), 6000);
+        return;
+      }
       session.target = resumeAt;
       const operation = session.next('source');
       if (supported(plan)) {

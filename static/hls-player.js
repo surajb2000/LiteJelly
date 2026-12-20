@@ -213,6 +213,17 @@
       inst.on(Hls.Events.ERROR, (ev, data) => {
         if (serial !== hls.serial || !data || !data.fatal) return;
         const status = data.response && data.response.code;
+        if (plan.ext_hls_vod && status >= 400) {
+          let detail = 'HTTP ' + status;
+          try {
+            const raw = data.response && data.response.data;
+            const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (parsed && parsed.error) detail = parsed.error;
+          } catch (err) { /* keep HTTP status */ }
+          if (ctx.showBuffering) ctx.showBuffering(false);
+          if (ctx.showToast) ctx.showToast('Stream failed: ' + detail, 6000);
+          return;
+        }
         if (status === 410) {
           recoverHls(ctx.displayTime(), 'HLS session ended early');
           return;
