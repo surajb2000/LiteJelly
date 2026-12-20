@@ -109,22 +109,33 @@ def _resolve_item_videos(app, viewer, item_id: str) -> tuple[str, list]:
             ext_id = rows[0]["ext_id"]
             if not app.progress.user_can_access_extension(profile_id, ext_id):
                 return "", []
+            ext_key = rows[0].get("item_key") or item_id
+            raw_type = str(rows[0].get("media_type") or "").strip().lower()
+            if not raw_type:
+                lib_item = app.progress.get_ext_library_item(profile_id, ext_id, rows[0]["item_id"])
+                raw_type = str((lib_item or {}).get("media_type") or "anime").strip().lower()
+            if raw_type in ("movie", "movies", "film"):
+                category, is_movie = "movies", True
+            elif raw_type in ("show", "shows", "tv", "series"):
+                category, is_movie = "shows", False
+            else:
+                category, is_movie = "anime", False
             proxy_list = [
                 SimpleNamespace(
                     id=row["video_id"],
-                    series_id=row.get("item_key") or item_id,
+                    series_id="" if is_movie else (row.get("item_key") or ext_key),
                     series_title=row.get("series_title") or "",
                     title=row.get("title") or row.get("series_title") or "Episode",
-                    category="anime",
-                    season=row.get("season") or 1,
-                    episode=row.get("episode") or 1,
+                    category=category,
+                    season=None if is_movie else (row.get("season") if row.get("season") is not None else 1),
+                    episode=None if is_movie else (row.get("episode") if row.get("episode") is not None else 1),
                     mal_id=None,
                     year=None,
                     meta={},
                 )
                 for row in rows
             ]
-            return proxy_list[0].series_id, proxy_list
+            return ext_key, proxy_list
     return "", []
 
 

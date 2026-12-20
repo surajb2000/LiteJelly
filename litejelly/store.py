@@ -328,6 +328,8 @@ class ProgressStore:
         ext_ep_cols = {row[1] for row in self._conn.execute("PRAGMA table_info(ext_episode_index)")}
         if "item_key" not in ext_ep_cols:
             self._conn.execute("ALTER TABLE ext_episode_index ADD COLUMN item_key TEXT NOT NULL DEFAULT ''")
+        if "media_type" not in ext_ep_cols:
+            self._conn.execute("ALTER TABLE ext_episode_index ADD COLUMN media_type TEXT NOT NULL DEFAULT ''")
         self._conn.execute("""
             CREATE TABLE IF NOT EXISTS ext_progress (
                 profile_id   INTEGER NOT NULL,
@@ -1900,15 +1902,17 @@ class ProgressStore:
         season: int = 1,
         episode: float = 0.0,
         duration: float = 0.0,
+        media_type: str = "",
     ) -> None:
         now = time.time()
+        clean_type = str(media_type or "").strip().lower()
         with self._lock, self._conn:
             self._conn.execute(
                 """
                 INSERT INTO ext_episode_index (
                     video_id, ext_id, item_id, item_key, episode_id, title, series_title,
-                    poster_url, season, episode, duration, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    poster_url, season, episode, duration, media_type, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(video_id) DO UPDATE SET
                     ext_id=excluded.ext_id,
                     item_id=excluded.item_id,
@@ -1920,12 +1924,13 @@ class ProgressStore:
                     season=excluded.season,
                     episode=excluded.episode,
                     duration=CASE WHEN excluded.duration > 0 THEN excluded.duration ELSE ext_episode_index.duration END,
+                    media_type=CASE WHEN excluded.media_type != '' THEN excluded.media_type ELSE ext_episode_index.media_type END,
                     updated_at=excluded.updated_at
                 """,
                 (
                     video_id, ext_id.strip(), item_id, item_key, episode_id,
                     title, series_title, poster_url, int(season or 1),
-                    float(episode or 0.0), float(duration or 0.0), now,
+                    float(episode or 0.0), float(duration or 0.0), clean_type, now,
                 ),
             )
 

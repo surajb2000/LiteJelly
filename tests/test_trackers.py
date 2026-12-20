@@ -1050,3 +1050,34 @@ class TrackerSheetTests(unittest.TestCase):
             self.assertEqual((key, vids), ("", []))
         finally:
             self.app.config.extensions_enabled = True
+
+    def test_resolve_item_videos_maps_extension_media_type_for_trakt(self):
+        from litejelly import tracker_routes
+        from litejelly.tracker_sync import applicable_providers, classify_media_kind
+
+        alice_pid = int(self.alice["profile_id"])
+        self.app.progress.upsert_installed_extension(
+            ext_id="media_ext", name="Media Ext", source_dir="__test__:media_ext",
+            allowed_profile_ids=[alice_pid],
+        )
+        for idx, (mtype, expected_kind, expected_providers) in enumerate([
+            ("movie", "movie", ("trakt",)),
+            ("shows", "show", ("trakt",)),
+            ("anime", "anime", ("anilist", "mal")),
+        ]):
+            key = f"ext:media_ext:item{idx}"
+            self.app.progress.upsert_ext_episode_index(
+                video_id=f"ext:media_ext:ep{idx}",
+                ext_id="media_ext",
+                item_id=f"item{idx}",
+                item_key=key,
+                episode_id=f"ep{idx}",
+                title=f"Title {idx}",
+                series_title=f"Series {idx}",
+                media_type=mtype,
+            )
+            resolved_key, vids = tracker_routes._resolve_item_videos(self.app, self.alice, key)
+            self.assertEqual(resolved_key, key)
+            kind = classify_media_kind(vids[0])
+            self.assertEqual(kind, expected_kind)
+            self.assertEqual(applicable_providers(kind), expected_providers)

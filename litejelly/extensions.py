@@ -1054,6 +1054,7 @@ class ExtensionManager:
                 season=ep.season_number,
                 episode=ep.episode_number,
                 duration=ep.duration,
+                media_type=anime.media_type,
             )
             ep_dict = ep.to_dict()
             ep_dict["video_id"] = vid
