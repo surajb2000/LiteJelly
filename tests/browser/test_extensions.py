@@ -18,7 +18,7 @@ from litejelly.config import Config
 from litejelly.web import Application, create_server
 
 ROOT = Path(__file__).resolve().parents[2]
-UI_GUIDE_DIR = ROOT / "docs" / "ui-guide"
+ARTIFACTS_DIR = ROOT / "test-results" / "browser"
 
 # Valid 1x1 transparent PNG
 _PNG_1X1 = base64.b64decode(
@@ -251,8 +251,8 @@ class ExtensionsBrowserTests(unittest.TestCase):
         expect(admin_page.locator("#ext-installed-list")).to_contain_text("Demo Community Source")
 
         # Capture Admin Extensions screenshot for UI guide
-        UI_GUIDE_DIR.mkdir(parents=True, exist_ok=True)
-        admin_page.screenshot(path=str(UI_GUIDE_DIR / "26b-admin-extensions.png"))
+        ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
+        admin_page.screenshot(path=str(ARTIFACTS_DIR / "26b-admin-extensions.png"))
 
         # Create Charlie AFTER installation via Users tab -> verify Charlie starts denied!
         admin_page.click('button[data-panel="panel-users"]')
@@ -290,7 +290,7 @@ class ExtensionsBrowserTests(unittest.TestCase):
         # Verify 0 horizontal overflow on desktop
         overflow_desktop = alice_page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         self.assertLessEqual(overflow_desktop, 0)
-        alice_page.screenshot(path=str(UI_GUIDE_DIR / "29-extensions-sources.png"))
+        alice_page.screenshot(path=str(ARTIFACTS_DIR / "29-extensions-sources.png"))
 
         # Check phone width 375x812 responsiveness
         alice_page.set_viewport_size({"width": 375, "height": 812})
@@ -301,7 +301,7 @@ class ExtensionsBrowserTests(unittest.TestCase):
         # Open Starlight Voyager details, favorite it, check focus trap on Tracker modal
         alice_page.locator("#ext-browse-grid .ext-card").first.click()
         expect(alice_page.locator("#ext-detail-title")).to_have_text("Starlight Voyager")
-        alice_page.screenshot(path=str(UI_GUIDE_DIR / "30-extensions-detail.png"))
+        alice_page.screenshot(path=str(ARTIFACTS_DIR / "30-extensions-detail.png"))
 
         alice_page.click("#ext-fav-btn")
         expect(alice_page.locator("#ext-fav-btn")).to_contain_text("In library")
