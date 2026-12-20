@@ -80,6 +80,7 @@ class LiveServerTests(unittest.TestCase):
 
     def setUp(self):
         self.app.throttle.record_success("127.0.0.1")
+        self.app._last_rescan = None
 
     def connect(self):
         return http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -105,6 +106,26 @@ class LiveServerTests(unittest.TestCase):
     def video_id(self, conn):
         conn.request("GET", "/api/library")
         return json.loads(conn.getresponse().read())["videos"][0]["id"]
+
+    def test_restricted_viewer_cannot_identify_outside_their_access(self):
+        show = self.app.library.videos[0]
+        films_only = {"allowed_categories": ["movies"], "allow_all_dirs": True}
+        attempts = [
+            {"scope": "file", "video_id": show.id},
+            {"scope": "folder", "dir_index": 0, "folder": "guessed-folder"},
+        ]
+        with mock.patch("litejelly.web.RequestHandler.require_viewer",
+                        return_value=(True, films_only)), \
+                mock.patch("litejelly.web.apply_library_identify") as writer:
+            for attempt in attempts:
+                conn = self.connect()
+                self.addCleanup(conn.close)
+                conn.request("POST", "/api/library/identify", headers=WRITE_HEADERS,
+                             body=json.dumps(dict(attempt, kind="anime", title="X")))
+                response = conn.getresponse()
+                response.read()
+                self.assertEqual(response.status, 404, attempt)
+        writer.assert_not_called()
 
     def test_library_is_served(self):
         conn = self.connect()

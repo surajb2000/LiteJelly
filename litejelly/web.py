@@ -203,6 +203,30 @@ def _viewer_is_unrestricted(viewer: dict | None) -> bool:
     )
 
 
+def _identify_targets(app, body: dict) -> list:
+    """Library videos an identify request would rewrite, resolved like the writer does."""
+    scope = str(body.get("scope") or "").strip().lower()
+    video_id = str(body.get("video_id") or body.get("id") or "")
+    if scope == "file" or (scope == "folder" and body.get("dir_index") in (None, "")):
+        anchor = app.library.get(video_id) if video_id else None
+        if anchor is None:
+            return []
+        if scope == "file":
+            return [anchor]
+        dir_index, folder = anchor.dir_index, anchor.folder
+    elif scope == "folder":
+        try:
+            dir_index = int(body.get("dir_index"))
+        except (TypeError, ValueError):
+            return []
+        folder = str(body.get("folder") or "").strip().strip("/\\")
+    else:
+        return []
+    if not folder:
+        return []
+    return [v for v in app.library.videos if v.dir_index == dir_index and v.folder == folder]
+
+
 def _user_allows_video(app, viewer: dict | None, video) -> bool:
     if viewer is None or video is None:
         return True
@@ -1431,17 +1455,24 @@ class Routes:
         body = h.read_json_body()
         if body is None:
             return
-        video_id = str(body.get("id") or "")
-        if video_id:
-            video = app.library.get(video_id)
-            if video is not None and not _user_allows_video(app, viewer, video):
+        if not is_admin:
+            targets = _identify_targets(app, body)
+            # One uniform answer so restricted viewers cannot probe hidden folders.
+            if not targets or not all(_user_allows_video(app, viewer, v) for v in targets):
                 h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
+                return
+            wait = app.rescan_cooldown_remaining()
+            if wait > 0:
+                h.send_api_error(HTTPStatus.TOO_MANY_REQUESTS,
+                                 f"Please wait {int(wait) + 1}s before identifying again")
                 return
         status, err, result = apply_library_identify(
             app, body, require_unrecognized=not is_admin)
         if result is None:
             h.send_api_error(status, err)
             return
+        if not is_admin:
+            app.note_rescan()
         h.send_json(result)
 
     @staticmethod
