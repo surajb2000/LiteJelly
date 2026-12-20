@@ -943,6 +943,110 @@ class ExtensionNetworkPolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             http.get("https://site.example.test/huge")
 
+    def test_rewrite_m3u8_strips_credentials_cross_origin(self):
+        issued = []
+
+        def issue_token(*, url, headers, allowed_hosts, kind):
+            issued.append((url, dict(headers), kind))
+            return f"t{len(issued)}"
+
+        playlist = (
+            "#EXTM3U\n"
+            "#EXTINF:6,\n"
+            "same.ts\n"
+            "#EXTINF:6,\n"
+            "https://other-cdn.example.net/seg.ts\n"
+        )
+        ext_proxy.rewrite_m3u8_playlist(
+            playlist,
+            "https://origin.example.test/live/index.m3u8",
+            cdn_headers={
+                "Authorization": "Bearer secret",
+                "Cookie": "sid=xyz",
+                "Referer": "https://origin.example.test/",
+                "User-Agent": "CustomUA/1.0",
+            },
+            allowed_hosts=(),
+            issue_token=issue_token,
+        )
+        self.assertEqual(len(issued), 2)
+        same_hdrs = {k.lower(): v for k, v in issued[0][1].items()}
+        cross_hdrs = {k.lower(): v for k, v in issued[1][1].items()}
+        self.assertEqual(same_hdrs.get("authorization"), "Bearer secret")
+        self.assertEqual(same_hdrs.get("cookie"), "sid=xyz")
+        self.assertNotIn("authorization", cross_hdrs)
+        self.assertNotIn("cookie", cross_hdrs)
+        self.assertEqual(cross_hdrs.get("referer"), "https://origin.example.test/")
+        self.assertEqual(cross_hdrs.get("user-agent"), "CustomUA/1.0")
+
+    def test_resolve_parallel_handles_cancelled_queued_futures_as_timeout(self):
+        import threading
+
+        gate = threading.Event()
+
+        def slow(_n):
+            gate.wait(2.0)
+            return 1
+
+        try:
+            results, failures = ext_sdk.AnimeSource.resolve_parallel(slow, [1, 2], max_workers=1, timeout=0.05)
+        finally:
+            gate.set()
+        self.assertEqual(results, [None, None])
+        self.assertEqual(len(failures), 2)
+        self.assertTrue(all(isinstance(exc, TimeoutError) for _item, exc in failures))
+
+    def test_global_search_does_not_block_past_timeout_and_settings_preserve_secrets(self):
+        import threading
+        import time as _time
+
+        gate = threading.Event()
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(app_dir=Path(tmp))
+            (Path(tmp) / "data").mkdir(parents=True, exist_ok=True)
+            store = ProgressStore(cfg.db_path)
+            try:
+                mgr = ExtensionManager(store, cfg)
+                manifest = dict(SAMPLE_EXT_MANIFEST, id="slow_ext", name="Slow Ext")
+                mgr.install_zip_bytes(_make_zip_bytes({
+                    "manifest.json": json.dumps(manifest).encode("utf-8"),
+                    "source.py": SAMPLE_EXT_PY.encode("utf-8"),
+                }))
+                store.update_extension_flags("slow_ext", settings={"api_key": "keep-me"})
+
+                # When load_error is present and schema cannot load, saving settings refuses to wipe secrets.
+                with mgr._lock:
+                    mgr._load_errors["slow_ext"] = "syntax error"
+                with patch.object(mgr, "_extension_settings_schema", return_value=[]):
+                    clean, err = mgr.validate_extension_settings("slow_ext", {"other": "1"})
+                self.assertEqual(clean, {})
+                self.assertIn("failed to load", err)
+                with mgr._lock:
+                    mgr._load_errors.pop("slow_ext", None)
+
+                # When no load error or missing dep, empty schema merges over existing settings.
+                with patch.object(mgr, "_extension_settings_schema", return_value=[]):
+                    clean, err = mgr.validate_extension_settings("slow_ext", {"other": "1"})
+                self.assertEqual(err, "")
+                self.assertEqual(clean, {"api_key": "keep-me", "other": "1"})
+
+                # global_search returns promptly even if a source stalls.
+                def slow_browse(*_a, **_kw):
+                    gate.wait(5.0)
+                    return {"items": []}
+
+                t0 = _time.monotonic()
+                try:
+                    with patch.object(mgr, "browse", side_effect=slow_browse):
+                        groups = mgr.global_search(store.default_profile(), "test", timeout=0.08)
+                finally:
+                    gate.set()
+                elapsed = _time.monotonic() - t0
+                self.assertLess(elapsed, 1.5)
+                self.assertEqual(groups[0]["error"], "Timed out")
+            finally:
+                store.close()
+
 
 if __name__ == "__main__":
     unittest.main()

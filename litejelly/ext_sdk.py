@@ -574,7 +574,7 @@ class AnimeSource:
         results: list[Any] = []
         failures: list[tuple[Any, BaseException]] = []
         for item, fut in zip(work, futures):
-            if not fut.done():
+            if not fut.done() or fut.cancelled():
                 fut.cancel()
                 results.append(None)
                 failures.append((item, TimeoutError("Timed out")))

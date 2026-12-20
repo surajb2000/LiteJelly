@@ -9,7 +9,7 @@ crashing the server.
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 import hashlib
 import importlib.util
@@ -747,7 +747,12 @@ class ExtensionManager:
         existing = dict(rec.get("settings") or {})
         schema = self._extension_settings_schema(rec)
         if not schema:
-            clean: dict[str, Any] = {}
+            missing = missing_dependencies_for(rec.get("required_packages") or [])
+            with self._lock:
+                has_load_error = bool(self._load_errors.get(rec["id"]))
+            if missing or has_load_error:
+                return {}, "Cannot update settings while extension failed to load or is missing dependencies."
+            clean = dict(existing)
             for key, val in incoming.items():
                 k = str(key or "").strip()
                 if not k:
@@ -1129,18 +1134,31 @@ class ExtensionManager:
                 }
 
         workers = min(4, len(permitted))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = [(pool.submit(_query_one, info), info) for info in permitted]
-            for fut, info in futures:
-                try:
-                    results.append(fut.result(timeout=timeout))
-                except FuturesTimeout:
-                    results.append({
-                        "ext_id": info["id"],
-                        "ext_name": info["name"],
-                        "items": [],
-                        "error": "Timed out",
-                    })
+        pool = ThreadPoolExecutor(max_workers=workers)
+        futures = [(pool.submit(_query_one, info), info) for info in permitted]
+        try:
+            wait([fut for fut, _info in futures], timeout=timeout)
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        for fut, info in futures:
+            if not fut.done() or fut.cancelled():
+                results.append({
+                    "ext_id": info["id"],
+                    "ext_name": info["name"],
+                    "items": [],
+                    "error": "Timed out",
+                })
+                continue
+            exc = fut.exception()
+            if exc is not None:
+                results.append({
+                    "ext_id": info["id"],
+                    "ext_name": info["name"],
+                    "items": [],
+                    "error": str(exc),
+                })
+            else:
+                results.append(fut.result())
         return results
 
     # --- Short-lived Opaque Proxy Tokens -----------------------------

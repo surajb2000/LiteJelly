@@ -42,6 +42,15 @@ _SAFE_CDN_HEADER_NAMES = {
     "referer", "origin", "user-agent", "cookie", "authorization",
     "accept", "accept-language",
 }
+_CREDENTIAL_HEADER_NAMES = {"cookie", "authorization"}
+
+
+def _origin_tuple(url: str) -> tuple[str, str, int]:
+    parsed = urlparse(str(url or ""))
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
+    port = parsed.port or (443 if scheme == "https" else (80 if scheme == "http" else 0))
+    return (scheme, host, port)
 
 
 def sanitize_cdn_headers(headers: dict[str, str] | None) -> dict[str, str]:
@@ -152,15 +161,20 @@ def rewrite_m3u8_playlist(
 ) -> str:
     """Rewrite HLS playlist segment, key, map, and variant URLs onto LiteJelly tokens."""
     headers = sanitize_cdn_headers(cdn_headers)
+    cross_origin_headers = {
+        k: v for k, v in headers.items() if k.lower() not in _CREDENTIAL_HEADER_NAMES
+    }
+    base_origin = _origin_tuple(base_url)
     out_lines: list[str] = []
     expect_variant = False
 
     def _tokenize(raw_uri: str, *, is_playlist: bool = False) -> str:
         abs_url = urljoin(base_url, raw_uri.strip())
         kind = "hls" if is_playlist else "hls-asset"
+        eff_headers = headers if _origin_tuple(abs_url) == base_origin else cross_origin_headers
         tok = issue_token(
             url=abs_url,
-            headers=headers,
+            headers=eff_headers,
             allowed_hosts=allowed_hosts,
             kind=kind,
         )

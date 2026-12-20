@@ -969,3 +969,76 @@ class TrackerSheetTests(unittest.TestCase):
         self.assertIn("&lt;alice&gt;", sent["body"])
         popup_js = (Path(__file__).resolve().parent.parent / "static" / "tracker-popup.js")
         self.assertTrue(popup_js.is_file())
+
+    def test_sheet_preserves_trakt_season_zero_removes_on_lower_and_skips_reconcile_on_error(self):
+        from types import SimpleNamespace
+        from litejelly import tracker_sheet
+
+        alice_pid = int(self.alice["profile_id"])
+        self.app.progress.upsert_tracker_account(
+            alice_pid, "trakt", external_username="alice-trakt", access_token="trakt-tok",
+        )
+        special = SimpleNamespace(
+            id="sp1", series_id="sh1", series_title="Show", title="OVA",
+            category="show", season=0, episode=1,
+        )
+        ep1 = SimpleNamespace(
+            id="ep1", series_id="sh1", series_title="Show", title="Ep 1",
+            category="show", season=1, episode=1,
+        )
+        item = tracker_sheet.SheetItem(self.app, alice_pid, "sh1", [special, ep1])
+        self.app.progress.set_tracker_link(alice_pid, "sh1", "trakt", "77", media_type="show")
+        self.app.progress.save("sp1", 0, 0, True, profile=alice_pid)
+        links = item.links_for(["trakt"])
+
+        added = []
+        removed = []
+
+        def fake_add(_cid, _tok, *, media_kind, external_id, episodes=None):
+            added.append((media_kind, external_id, episodes))
+
+        def fake_remove(_cid, _tok, *, media_kind, external_id, episodes=None):
+            removed.append((media_kind, external_id, episodes))
+
+        # Season 0 special must push (0, 1), never (1, 1).
+        with mock.patch("litejelly.tracker_sheet.TraktClient.add_watched", side_effect=fake_add):
+            fetched = {"trakt": {"entry": {"progress": 0, "watched_episodes": []}}}
+            tracker_sheet.reconcile(self.app, item, links, fetched)
+        self.assertEqual(added, [("show", "77", [(0, 1)])])
+        reconciled_at = self.app.progress.get_tracker_link(alice_pid, "sh1", "trakt")["reconciled_at"]
+        self.assertGreater(reconciled_at, 0)
+
+        # Errors must NOT refresh reconciled_at.
+        with mock.patch.object(self.app.progress, "mark_tracker_links_reconciled") as mark_spy:
+            tracker_sheet.reconcile(self.app, item, links, {"trakt": {"error": "boom"}})
+            mark_spy.assert_not_called()
+
+        # Lowering progress on season 1 removes S01E01 from Trakt; season 0 removes S00E01.
+        self.app.progress.save("ep1", 0, 0, True, profile=alice_pid)
+        with mock.patch("litejelly.tracker_sheet.TraktClient.remove_watched", side_effect=fake_remove):
+            res = tracker_sheet.set_progress_everywhere(self.app, item, links, 0)
+        self.assertEqual(res["unmarked"], 1)
+        special_item = tracker_sheet.SheetItem(self.app, alice_pid, "sh1", [special, ep1], season=0)
+        with mock.patch("litejelly.tracker_sheet.TraktClient.remove_watched", side_effect=fake_remove):
+            res_sp = tracker_sheet.set_progress_everywhere(self.app, special_item, links, 0)
+        self.assertEqual(res_sp["unmarked"], 1)
+        self.assertEqual(removed, [("show", "77", [(1, 1)]), ("show", "77", [(0, 1)])])
+
+    def test_fetch_entries_times_out_stalled_provider(self):
+        import threading
+        from litejelly import tracker_sheet
+
+        gate = threading.Event()
+        alice_pid = int(self.alice["profile_id"])
+        links = {"anilist": {"external_id": "1"}}
+
+        def stall(*_a, **_kw):
+            gate.wait(5.0)
+            return {}
+
+        try:
+            with mock.patch("litejelly.tracker_sheet.fetch_entry", side_effect=stall):
+                out = tracker_sheet.fetch_entries(self.app, alice_pid, links, "anime", timeout=0.05)
+        finally:
+            gate.set()
+        self.assertEqual(out["anilist"], {"error": "AniList timed out"})

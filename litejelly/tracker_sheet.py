@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import math
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from .tracker_sync import (
     applicable_providers,
@@ -30,8 +30,14 @@ ORDINAL_PROVIDERS = ("anilist", "mal")
 AUTO_RECONCILE_SECONDS = 600.0
 
 
+def _season_num(video, default: int = 1) -> int:
+    """Return actual season number (preserving 0 for Specials), defaulting only None."""
+    raw = getattr(video, "season", None)
+    return default if raw is None else int(raw)
+
+
 def _order_key(video) -> tuple:
-    return (int(getattr(video, "season", None) or 0), float(getattr(video, "episode", None) or 0),
+    return (_season_num(video, 0), float(getattr(video, "episode", None) or 0),
             str(getattr(video, "id", "")))
 
 
@@ -154,7 +160,7 @@ class SheetItem:
                     finished=watched,
                     title=idx.get("title") or getattr(video, "title", "") or "",
                     series_title=idx.get("series_title") or self.title,
-                    season=int(getattr(video, "season", None) or 1),
+                    season=_season_num(video, 1),
                     episode=float(getattr(video, "episode", None) or 0),
                 )
             else:
@@ -195,8 +201,9 @@ def fetch_entry(app, profile: int, provider: str, link: dict, kind: str) -> dict
     return TraktClient.get_entry_full(cid, token, media_kind=kind, external_id=ext_id)
 
 
-def fetch_entries(app, profile: int, links: dict[str, dict], kind: str) -> dict[str, dict]:
-    """Fetch linked entries in parallel; each value is {'entry': ...} or {'error': ...}."""
+def fetch_entries(app, profile: int, links: dict[str, dict], kind: str,
+                  *, timeout: float = 15.0) -> dict[str, dict]:
+    """Fetch linked entries in parallel with a bounded timeout."""
     out: dict[str, dict] = {}
     if not links:
         return out
@@ -212,8 +219,23 @@ def fetch_entries(app, profile: int, links: dict[str, dict], kind: str) -> dict[
             log.warning("Tracker %s entry failed: %s", provider, exc)
             return provider, {"error": "Could not load this entry"}
 
-    with ThreadPoolExecutor(max_workers=max(1, len(links))) as pool:
-        for provider, result in pool.map(one, list(links)):
+    providers = list(links)
+    pool = ThreadPoolExecutor(max_workers=max(1, len(providers)))
+    futures = [(provider, pool.submit(one, provider)) for provider in providers]
+    try:
+        wait([fut for _p, fut in futures], timeout=timeout)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    for provider, fut in futures:
+        if not fut.done() or fut.cancelled():
+            out[provider] = {"error": f"{PROVIDER_NAMES[provider]} timed out"}
+            continue
+        exc = fut.exception()
+        if exc is not None:
+            log.warning("Tracker %s entry failed: %s", provider, exc)
+            out[provider] = {"error": "Could not load this entry"}
+        else:
+            _p, result = fut.result()
             out[provider] = result
     return out
 
@@ -262,7 +284,7 @@ def reconcile(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, d
         if trakt:
             seen = {(int(s), int(e)) for s, e in trakt.get("watched_episodes") or []}
             for video in item.all_videos:
-                key = (int(getattr(video, "season", None) or 1), int(getattr(video, "episode", None) or 0))
+                key = (_season_num(video, 1), int(getattr(video, "episode", None) or 0))
                 if key in seen and video.id not in finished and video not in to_mark:
                     to_mark.append(video)
                     sources.add("trakt")
@@ -291,6 +313,8 @@ def reconcile(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, d
                     applied["pushed"].append(PROVIDER_NAMES[provider])
             elif provider == "trakt":
                 _acc, token, cid = _account(app, item.profile, provider)
+                if not token:
+                    raise TrackerError("Trakt is not connected", auth_failed=True)
                 if item.kind == "movie":
                     if finished and int(entry.get("progress") or 0) < 1:
                         TraktClient.add_watched(cid, token, media_kind="movie", external_id=link["external_id"])
@@ -300,7 +324,7 @@ def reconcile(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, d
                     seen = {(int(s), int(e)) for s, e in entry.get("watched_episodes") or []}
                     missing = []
                     for video in item.all_videos:
-                        key = (int(getattr(video, "season", None) or 1), int(getattr(video, "episode", None) or 0))
+                        key = (_season_num(video, 1), int(getattr(video, "episode", None) or 0))
                         if video.id in finished and key not in seen and key[1] > 0:
                             missing.append(key)
                     if missing:
@@ -312,7 +336,8 @@ def reconcile(app, item: SheetItem, links: dict[str, dict], fetched: dict[str, d
         except TrackerError as exc:
             fetched[provider] = {"entry": entry, "error": f"Sync failed: {exc}"}
     for provider, link in links.items():
-        app.progress.mark_tracker_links_reconciled(item.profile, link["item_key"], provider=provider)
+        if "error" not in (fetched.get(provider) or {}):
+            app.progress.mark_tracker_links_reconciled(item.profile, link["item_key"], provider=provider)
     return applied
 
 
@@ -346,11 +371,18 @@ def set_progress_everywhere(app, item: SheetItem, links: dict[str, dict], progre
                 "watching" if goal and entry.get("status") in ("", "planning", "completed") else None)
             client.save_entry(token, int(links[provider]["external_id"]), progress=goal, status=status)
     trakt_link = links.get("trakt")
-    if trakt_link and mark:
+    if trakt_link and (mark or unmark):
         _acc, token, cid = _account(app, item.profile, "trakt")
-        pairs = [(int(getattr(v, "season", None) or 1), int(getattr(v, "episode", None) or 0)) for v in mark]
-        TraktClient.add_watched(cid, token, media_kind=item.kind, external_id=trakt_link["external_id"],
-                                episodes=[p for p in pairs if p[1] > 0])
+        if not token:
+            raise TrackerError("Trakt is not connected", auth_failed=True)
+        if mark:
+            add_pairs = [(_season_num(v, 1), int(getattr(v, "episode", None) or 0)) for v in mark]
+            TraktClient.add_watched(cid, token, media_kind=item.kind, external_id=trakt_link["external_id"],
+                                    episodes=[p for p in add_pairs if p[1] > 0])
+        if unmark:
+            rem_pairs = [(_season_num(v, 1), int(getattr(v, "episode", None) or 0)) for v in unmark]
+            TraktClient.remove_watched(cid, token, media_kind=item.kind, external_id=trakt_link["external_id"],
+                                       episodes=[p for p in rem_pairs if p[1] > 0])
     return {"marked": len(mark), "unmarked": len(unmark)}
 
 

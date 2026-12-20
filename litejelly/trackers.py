@@ -1038,21 +1038,38 @@ class TraktClient:
                       json_body={kind: [item]}, allowed_hosts=TRAKT_HOSTS)
 
     @classmethod
-    def add_watched(cls, client_id: str, access_token: str, *, media_kind: str,
-                    external_id: str, episodes: list[tuple[int, int]] | None = None) -> None:
-        """Add watched history: specific (season, episode) pairs for shows, or the film."""
+    def _history_body(cls, *, media_kind: str, external_id: str,
+                      episodes: list[tuple[int, int]] | None = None) -> dict | None:
         ids = cls._ids(external_id)
         if media_kind in ("show", "series", "anime"):
             seasons: dict[int, list[dict]] = {}
             for season, episode in episodes or []:
                 seasons.setdefault(int(season), []).append({"number": int(episode)})
             if not seasons:
-                return
-            body: dict = {"shows": [{"ids": ids, "seasons": [
+                return None
+            return {"shows": [{"ids": ids, "seasons": [
                 {"number": number, "episodes": eps} for number, eps in sorted(seasons.items())
             ]}]}
-        else:
-            body = {"movies": [{"ids": ids}]}
+        return {"movies": [{"ids": ids}]}
+
+    @classmethod
+    def add_watched(cls, client_id: str, access_token: str, *, media_kind: str,
+                    external_id: str, episodes: list[tuple[int, int]] | None = None) -> None:
+        """Add watched history: specific (season, episode) pairs for shows, or the film."""
+        body = cls._history_body(media_kind=media_kind, external_id=external_id, episodes=episodes)
+        if body is None:
+            return
         _request_json(f"{TRAKT_API_ROOT}/sync/history", method="POST",
+                      headers=cls._headers(client_id, access_token),
+                      json_body=body, allowed_hosts=TRAKT_HOSTS)
+
+    @classmethod
+    def remove_watched(cls, client_id: str, access_token: str, *, media_kind: str,
+                       external_id: str, episodes: list[tuple[int, int]] | None = None) -> None:
+        """Remove watched history: specific (season, episode) pairs for shows, or the film."""
+        body = cls._history_body(media_kind=media_kind, external_id=external_id, episodes=episodes)
+        if body is None:
+            return
+        _request_json(f"{TRAKT_API_ROOT}/sync/history/remove", method="POST",
                       headers=cls._headers(client_id, access_token),
                       json_body=body, allowed_hosts=TRAKT_HOSTS)
