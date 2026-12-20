@@ -729,6 +729,14 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         self.assertIn("HLS buffered", stats)
         self.assertTrue((STATIC / "vendor" / "hls.min.js").is_file())
 
+    def test_fullscreen_button_swaps_enter_and_exit_icons(self):
+        index_html = read("index.html")
+        app_js = read("app.js")
+        self.assertIn('id="player-fs-btn"', index_html)
+        self.assertIn('class="fs-icon-enter"', index_html)
+        self.assertIn('class="fs-icon-exit hidden"', index_html)
+        self.assertIn("btn.setAttribute('aria-pressed', String(isFull))", app_js)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -526,10 +526,16 @@
 
  function syncFullscreenIcons() {
    const isFull = !!fullscreenElement();
+   const btn = $('#player-fs-btn');
    const enter = $('.fs-icon-enter');
    const exit = $('.fs-icon-exit');
    if (enter) enter.classList.toggle('hidden', isFull);
    if (exit) exit.classList.toggle('hidden', !isFull);
+   if (btn) {
+    btn.title = isFull ? 'Exit fullscreen' : 'Fullscreen';
+    btn.setAttribute('aria-label', isFull ? 'Exit fullscreen' : 'Fullscreen');
+    btn.setAttribute('aria-pressed', String(isFull));
+   }
   }
 
  // --- Screen wake lock ------------------------------------------------
