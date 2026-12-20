@@ -619,9 +619,14 @@
           </p>
         </div>
         <div class="field">
-          <label for="anilist_client_id">AniList Client ID (optional)</label>
+          <label for="anilist_client_id">AniList Client ID</label>
           <input type="text" id="anilist_client_id" name="anilist_client_id" spellcheck="false"
-                 autocomplete="off" placeholder="Optional for one-click OAuth">
+                 autocomplete="off" placeholder="Required for users to connect AniList">
+          <p class="hint">
+            Create a client at <code>anilist.co/settings/developer</code>
+            with redirect URL <code>https://anilist.co/api/v2/oauth/pin</code>. Users then get a link
+            to fetch their access token. The secret isn't needed.
+          </p>
         </div>
         <div class="field">
           <label for="anilist_client_secret">AniList Client Secret (optional)</label>

@@ -400,6 +400,27 @@ class AdminKeyTests(unittest.TestCase):
         self.page.locator("#tracker-app-save").click()
         expect(self.page.locator("#tracker-app-form")).to_be_hidden()
 
+    def test_anilist_connect_requires_admin_client_id_then_links_to_token_page(self):
+        self.page.goto(ORIGIN + "/user")
+        ani_row = self.page.locator("#tracker-accounts-list .tracker-row").nth(0)
+        ani_row.get_by_role("button", name="Connect").click()
+        expect(self.page.locator("#anilist-no-client-hint")).to_be_visible()
+        expect(self.page.locator("#anilist-pin-link")).to_be_hidden()
+        expect(self.page.locator("#anilist-token-input")).to_be_hidden()
+
+        pin_url = "https://anilist.co/api/v2/oauth/authorize?client_id=123&response_type=token"
+        self.tracker_caps = {
+            "anilist": {"oauth": False, "pin": True, "pin_url": pin_url, "manual": True,
+                        "has_custom_app": False, "has_server_default": True},
+            "mal": {"oauth": False, "has_custom_app": False, "has_server_default": False},
+            "trakt": {"device": False, "has_custom_app": False, "has_server_default": False},
+        }
+        self.page.reload()
+        self.page.locator("#tracker-accounts-list .tracker-row").nth(0).get_by_role("button", name="Connect").click()
+        expect(self.page.locator("#anilist-no-client-hint")).to_be_hidden()
+        expect(self.page.locator("#anilist-pin-link")).to_have_attribute("href", pin_url)
+        expect(self.page.locator("#anilist-token-input")).to_be_visible()
+
     def test_mobile_and_landscape_zero_horizontal_overflow(self):
         for route, ready_sel in (("/admin", "#main"), ("/user", "#main")):
             for width, height in ((320, 844), (390, 844), (844, 390)):

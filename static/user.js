@@ -55,9 +55,10 @@
     trackerAccountsList: $('#tracker-accounts-list'),
     anilistTokenForm: $('#anilist-token-form'),
     anilistTokenHint: $('#anilist-token-hint'),
-    anilistPinBtn: $('#anilist-pin-btn'),
-    anilistOauthBtn: $('#anilist-oauth-btn'),
-    anilistAppBtn: $('#anilist-app-btn'),
+    anilistPinLink: $('#anilist-pin-link'),
+    anilistNoClientHint: $('#anilist-no-client-hint'),
+    anilistTokenField: $('#anilist-token-field'),
+    anilistTokenSave: $('#anilist-token-save'),
     anilistTokenInput: $('#anilist-token-input'),
     anilistTokenCancel: $('#anilist-token-cancel'),
     trackerAppForm: $('#tracker-app-form'),
@@ -387,23 +388,15 @@
       } else if (def.id === 'anilist') {
         addBtn('Connect', true, () => {
           if (el.trackerAppForm) el.trackerAppForm.hidden = true;
-          if (el.anilistPinBtn) {
-            el.anilistPinBtn.hidden = !cap.pin_url;
-            el.anilistPinBtn.onclick = () => {
-              if (cap.pin_url) window.open(cap.pin_url, '_blank', 'noopener');
-            };
-          }
-          if (el.anilistOauthBtn) {
-            el.anilistOauthBtn.hidden = !cap.oauth;
-            el.anilistOauthBtn.onclick = () => startTrackerOAuth('anilist');
-          }
-          if (el.anilistAppBtn) {
-            el.anilistAppBtn.textContent = cap.has_custom_app ? 'Edit Client ID' : 'Set Client ID (optional)';
-            el.anilistAppBtn.onclick = () => openTrackerAppForm('anilist');
-          }
+          const ready = Boolean(cap.pin_url);
+          if (el.anilistPinLink) el.anilistPinLink.href = cap.pin_url || '#';
+          if (el.anilistTokenHint) el.anilistTokenHint.hidden = !ready;
+          if (el.anilistNoClientHint) el.anilistNoClientHint.hidden = ready;
+          if (el.anilistTokenField) el.anilistTokenField.hidden = !ready;
+          if (el.anilistTokenSave) el.anilistTokenSave.hidden = !ready;
           if (el.anilistTokenForm) {
             el.anilistTokenForm.hidden = false;
-            if (el.anilistTokenInput) el.anilistTokenInput.focus();
+            if (ready && el.anilistTokenInput) el.anilistTokenInput.focus();
           }
         });
       } else if (def.id === 'mal') {
