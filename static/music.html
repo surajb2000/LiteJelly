@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>LiteJelly · Music</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/music.css">
+</head>
+<body>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <header id="topbar">
+    <div class="topbar-left">
+      <a class="brand" href="/" aria-label="LiteJelly Home"><img class="brand-logo" src="/static/favicon.svg" alt="" width="36" height="36"><span class="logo-text">LiteJelly</span></a>
+      <nav id="main-nav" class="main-nav" aria-label="Library sections">
+        <a class="nav-link" href="/">Home</a>
+        <a class="nav-link" href="/?category=shows">Shows</a>
+        <a class="nav-link" href="/?category=anime">Anime</a>
+        <a class="nav-link" href="/?category=movies">Films</a>
+        <a class="nav-link active" href="/music" aria-current="page">Music</a>
+        <a class="nav-link" href="/extensions">Extensions</a>
+      </nav>
+    </div>
+    <div class="topbar-right">
+      <form id="music-search-form" class="search-box" role="search">
+        <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="search" id="music-search-input" placeholder="Search music" autocomplete="off" spellcheck="false" aria-label="Search tracks, albums, and artists">
+      </form>
+      <a class="icon-btn" id="music-admin-link" href="/admin" title="Admin panel" aria-label="Admin panel" hidden>
+        <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+      </a>
+      <a class="account-chip" id="music-who" href="/user" title="User settings" hidden>
+        <span class="account-avatar" id="music-who-avatar" aria-hidden="true"></span>
+        <span id="music-who-name" class="account-name"></span>
+      </a>
+    </div>
+  </header>
+
+  <div id="music-gate" class="music-wrap music-gate" hidden>
+    <section class="music-panel">
+      <h1>Sign in required</h1>
+      <p class="music-muted">Sign in with your LiteJelly viewer account to listen to your music library.</p>
+      <a class="music-btn primary" href="/">Go to sign in</a>
+    </section>
+  </div>
+
+  <main id="music-main" class="music-wrap" hidden>
+    <div class="music-head">
+      <div>
+        <h1 class="music-title">Music</h1>
+        <p class="music-sub" id="music-counts">Loading library…</p>
+      </div>
+      <div class="music-seg" role="tablist" aria-label="Music views">
+        <button type="button" class="music-tab active" role="tab" id="tab-albums" aria-selected="true">Albums</button>
+        <button type="button" class="music-tab" role="tab" id="tab-artists" aria-selected="false">Artists</button>
+        <button type="button" class="music-tab" role="tab" id="tab-tracks" aria-selected="false">Tracks</button>
+      </div>
+    </div>
+
+    <div id="music-empty" class="music-panel music-empty" hidden>
+      <h2>No music found yet</h2>
+      <p class="music-muted" id="music-empty-msg">Add a folder with type <strong>Music</strong> in Admin panel → Library, then rescan.</p>
+      <a class="music-btn" href="/admin">Open Admin settings</a>
+    </div>
+
+    <section id="panel-album-detail" hidden>
+      <button type="button" class="music-back" id="album-back"><span aria-hidden="true">&#8249;</span> Back</button>
+      <div class="album-hero">
+        <div class="album-art" id="detail-cover"></div>
+        <div class="album-meta">
+          <h2 id="detail-title"></h2>
+          <p class="music-muted" id="detail-sub"></p>
+          <div class="album-actions">
+            <button type="button" class="music-btn primary" id="album-play-all">Play all</button>
+            <button type="button" class="music-btn" id="album-shuffle">Shuffle</button>
+          </div>
+        </div>
+      </div>
+      <div id="detail-tracks" class="track-list" role="list"></div>
+    </section>
+
+    <section id="panel-albums">
+      <div id="albums-grid" class="music-grid" role="list"></div>
+    </section>
+
+    <section id="panel-artists" hidden>
+      <div id="artists-grid" class="music-grid" role="list"></div>
+    </section>
+
+    <section id="panel-tracks" hidden>
+      <div id="tracks-list" class="track-list" role="list"></div>
+    </section>
+  </main>
+
+  <aside id="queue-drawer" class="queue-drawer" aria-label="Up next queue" hidden>
+    <div class="queue-head">
+      <h2>Up next</h2>
+      <button type="button" class="icon-btn" id="queue-close" aria-label="Close queue">&#10005;</button>
+    </div>
+    <div id="queue-list" class="queue-list" role="list"></div>
+  </aside>
+
+  <footer id="mini-player" class="mini-player" aria-label="Audio player" hidden>
+    <div class="mp-track">
+      <div class="mp-cover" id="mp-cover"></div>
+      <div class="mp-info">
+        <strong id="mp-title">—</strong>
+        <span id="mp-artist">—</span>
+      </div>
+    </div>
+
+    <div class="mp-center">
+      <div class="mp-controls">
+        <button type="button" class="icon-btn mp-btn" id="mp-shuffle" aria-label="Toggle shuffle" aria-pressed="false" title="Shuffle">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+        </button>
+        <button type="button" class="icon-btn mp-btn" id="mp-prev" aria-label="Previous track" title="Previous">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+        </button>
+        <button type="button" class="icon-btn mp-play" id="mp-play" aria-label="Play" title="Play / Pause">
+          <svg id="mp-icon-play" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="mp-icon-pause" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" hidden><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        </button>
+        <button type="button" class="icon-btn mp-btn" id="mp-next" aria-label="Next track" title="Next">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+        </button>
+        <button type="button" class="icon-btn mp-btn" id="mp-repeat" aria-label="Repeat off" title="Repeat">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          <span class="mp-repeat-one" id="mp-repeat-one" hidden>1</span>
+        </button>
+      </div>
+      <div class="mp-seek-row">
+        <span id="mp-elapsed" class="mp-time">0:00</span>
+        <input type="range" id="mp-seek" class="mp-range" min="0" max="100" value="0" step="0.1" aria-label="Seek position">
+        <span id="mp-duration" class="mp-time">0:00</span>
+      </div>
+    </div>
+
+    <div class="mp-right">
+      <button type="button" class="icon-btn mp-btn" id="mp-queue-btn" aria-label="Toggle queue" aria-expanded="false" title="Queue">
+        <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+      </button>
+      <button type="button" class="icon-btn mp-btn" id="mp-mute" aria-label="Mute" aria-pressed="false" title="Mute">
+        <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+      </button>
+      <input type="range" id="mp-volume" class="mp-range mp-vol" min="0" max="1" value="1" step="0.02" aria-label="Volume">
+    </div>
+    <audio id="music-audio" preload="metadata"></audio>
+  </footer>
+
+  <script src="/static/music.js"></script>
+</body>
+</html>

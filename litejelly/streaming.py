@@ -149,17 +149,18 @@ class ReadAhead:
             self._not_empty.notify_all()
 
 
-def serve_file_range(handler: ResponseSink, path: Path) -> None:
+def serve_file_range(handler: ResponseSink, path: Path, content_type: str | None = None) -> None:
     """Serve an already-resolved media path using this request's private file handle."""
     try:
         stat = path.stat()
     except OSError:
-        handler.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
+        handler.send_api_error(HTTPStatus.NOT_FOUND, "Media not found")
         return
     file_size = stat.st_size
-    content_type, _ = mimetypes.guess_type(str(path))
-    if not content_type or not content_type.startswith("video/"):
-        content_type = "video/mp4"
+    if not content_type:
+        content_type, _ = mimetypes.guess_type(str(path))
+        if not content_type or not content_type.startswith("video/"):
+            content_type = "video/mp4"
     parsed = parse_range(handler.headers.get("Range"), file_size)
     if parsed == "invalid":
         handler.begin_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE, {

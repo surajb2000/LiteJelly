@@ -74,6 +74,7 @@ MODULE_TIERS: dict[str, int] = {
     "extensions": 1,
     "library": 1,
     "mdns": 1,
+    "music": 1,
     # Tier 2: domain orchestration & stream transport (never imports HTTP layer)
     "ext_proxy": 2,
     "hls": 2,
@@ -84,6 +85,7 @@ MODULE_TIERS: dict[str, int] = {
     "admin_routes": 3,
     "auth_routes": 3,
     "ext_routes": 3,
+    "music_routes": 3,
     "tracker_routes": 3,
     "web": 3,
 }

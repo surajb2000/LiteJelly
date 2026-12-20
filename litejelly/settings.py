@@ -21,7 +21,7 @@ log = logging.getLogger("litejelly.settings")
 
 SETTINGS_FILE = "settings.json"
 
-CONTENT_TYPES = ("mixed", "movies", "shows", "anime")
+CONTENT_TYPES = ("mixed", "movies", "shows", "anime", "music")
 
 # Changing these needs a restart, so they are saved but not applied live.
 RESTART_REQUIRED = ("port", "host", "log_to_file", "log_max_mb", "log_backups")

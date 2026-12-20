@@ -1328,6 +1328,8 @@
    const prevAllow = state.allowViewerIdentify;
    const prevAdmin = state.isAdmin;
    state.allowViewerIdentify = data.allow_viewer_identify !== false;
+   const musicLink = $('#nav-music');
+   if (musicLink) musicLink.hidden = !data.has_music;
    state.isAdmin = !!data.is_admin;
    if ((prevAllow !== state.allowViewerIdentify || prevAdmin !== state.isAdmin) &&
      state.videos && state.videos.length) {

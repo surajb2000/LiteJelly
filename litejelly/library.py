@@ -958,6 +958,8 @@ class Library:
         artwork = ArtworkIndex()
         folder_nfo_cache: dict[tuple[str, Path], object] = {}
         for index, entry in enumerate(dirs):
+            if entry.content_type == "music":
+                continue
             root_dir = entry.path
             base = Path(root_dir)
             root_key = os.path.normcase(str(base.resolve()))

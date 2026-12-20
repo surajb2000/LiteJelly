@@ -1,0 +1,400 @@
+"""Audio library scanner, cached FFprobe tag reader, and album/artist index."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import hashlib
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import subprocess
+import threading
+from typing import Any
+
+log = logging.getLogger("litejelly.music")
+
+AUDIO_EXTENSIONS = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav"}
+
+AUDIO_MIMES = {
+    ".mp3": "audio/mpeg",
+    ".flac": "audio/flac",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg; codecs=opus",
+    ".wav": "audio/wav",
+}
+
+COVER_NAMES = (
+    "cover.jpg", "cover.jpeg", "cover.png", "cover.webp",
+    "folder.jpg", "folder.jpeg", "folder.png", "folder.webp",
+    "front.jpg", "front.jpeg", "front.png", "album.jpg", "album.png",
+)
+
+SKIP_DIRS = {".cache", ".thumbnails", "@eaDir", "$RECYCLE.BIN", "System Volume Information"}
+
+_TRACK_PREFIX_RE = re.compile(r"^\s*(\d{1,3})\s*[-._)\]]+\s*(.+)$")
+_TAG_CACHE_FILE = "music_tags.json"
+
+
+def _make_id(root_key: str, rel_path: str) -> str:
+    return hashlib.sha256(f"music\0{root_key}\0{rel_path}".encode("utf-8")).hexdigest()[:16]
+
+
+def _make_album_id(album_artist: str, album: str) -> str:
+    norm = f"{album_artist.strip().lower()}\0{album.strip().lower()}"
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
+
+
+def _parse_int_pair(raw: Any) -> int:
+    text = str(raw or "").strip()
+    if not text:
+        return 0
+    head = text.split("/", 1)[0].strip()
+    return int(head) if head.isdigit() else 0
+
+
+def _parse_year(raw: Any) -> int | None:
+    text = str(raw or "").strip()
+    match = re.search(r"\b(19\d{2}|20\d{2})\b", text)
+    return int(match.group(1)) if match else None
+
+
+def _parse_filename_meta(rel_path: str) -> dict[str, Any]:
+    """Derive sensible artist/album/track/title fallbacks from folder layout."""
+    p = Path(rel_path)
+    stem = p.stem.replace("_", " ").strip()
+    track_no = 0
+    title = stem
+    m = _TRACK_PREFIX_RE.match(stem)
+    if m:
+        track_no = int(m.group(1))
+        title = m.group(2).strip() or stem
+    artist = ""
+    album = ""
+    if " - " in title and len(p.parts) <= 2:
+        left, right = title.split(" - ", 1)
+        if left.strip() and right.strip():
+            artist, title = left.strip(), right.strip()
+    parts = p.parts[:-1]
+    if len(parts) >= 2:
+        artist = artist or parts[-2].strip()
+        album = parts[-1].strip()
+    elif len(parts) == 1:
+        album = parts[0].strip()
+    return {
+        "title": title or p.stem,
+        "artist": artist or "Unknown Artist",
+        "album": album or "Singles",
+        "album_artist": artist or "Unknown Artist",
+        "track_no": track_no,
+        "disc_no": 0,
+        "year": None,
+        "genre": "",
+        "duration": 0.0,
+    }
+
+
+def _find_folder_cover(folder: Path, stop_root: Path) -> str:
+    """Locate cover artwork in the track folder (or its parent album folder)."""
+    current = folder
+    root_resolved = stop_root.resolve()
+    for _ in range(2):
+        try:
+            entries = {entry.name.lower(): entry.path for entry in os.scandir(current) if entry.is_file()}
+        except OSError:
+            break
+        for name in COVER_NAMES:
+            hit = entries.get(name)
+            if hit:
+                return hit
+        if current.resolve() == root_resolved:
+            break
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+    return ""
+
+
+@dataclass
+class MusicTrack:
+    id: str
+    title: str
+    artist: str
+    album: str
+    album_artist: str
+    album_id: str
+    track_no: int
+    disc_no: int
+    year: int | None
+    genre: str
+    duration: float
+    mime: str
+    size: int
+    mtime: float
+    extension: str
+    folder: str
+    dir_index: int
+    path: str
+    root_path: str
+    cover_path: str = ""
+    has_cover: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        for internal in ("path", "root_path", "cover_path"):
+            data.pop(internal, None)
+        return data
+
+
+class MusicLibrary:
+    """Thread-safe in-memory audio catalog backed by a cached FFprobe tag file."""
+
+    def __init__(self, media_dirs: list, *, cache_dir: Path | None = None, ffprobe_bin: str = "") -> None:
+        self._lock = threading.RLock()
+        self.media_dirs = list(media_dirs or [])
+        self.cache_dir = Path(cache_dir) if cache_dir else None
+        self.ffprobe_bin = str(ffprobe_bin or "")
+        self._tracks: list[MusicTrack] = []
+        self._by_id: dict[str, MusicTrack] = {}
+        self._tag_cache: dict[str, dict[str, Any]] = {}
+        self._load_tag_cache()
+
+    @property
+    def has_dirs(self) -> bool:
+        return any(getattr(d, "content_type", "") == "music" for d in self.media_dirs)
+
+    @property
+    def tracks(self) -> list[MusicTrack]:
+        with self._lock:
+            return list(self._tracks)
+
+    def get(self, track_id: str) -> MusicTrack | None:
+        with self._lock:
+            return self._by_id.get(str(track_id or ""))
+
+    def reconfigure(self, media_dirs: list, *, cache_dir: Path | None = None, ffprobe_bin: str = "") -> None:
+        with self._lock:
+            self.media_dirs = list(media_dirs or [])
+            self.cache_dir = Path(cache_dir) if cache_dir else None
+            self.ffprobe_bin = str(ffprobe_bin or "")
+            self._load_tag_cache()
+
+    def _cache_path(self) -> Path | None:
+        return (self.cache_dir / _TAG_CACHE_FILE) if self.cache_dir else None
+
+    def _load_tag_cache(self) -> None:
+        path = self._cache_path()
+        if path is None or not path.is_file():
+            return
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                self._tag_cache = raw
+        except (OSError, json.JSONDecodeError):
+            self._tag_cache = {}
+
+    def _save_tag_cache(self) -> None:
+        path = self._cache_path()
+        if path is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._tag_cache), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as exc:
+            log.debug("Could not persist music tag cache: %s", exc)
+
+    def _probe_tags(self, full_path: Path, size: int, mtime: float) -> dict[str, Any]:
+        key = f"{full_path}"
+        cached = self._tag_cache.get(key)
+        if cached and cached.get("size") == size and cached.get("mtime") == mtime:
+            return cached.get("tags") or {}
+        if not self.ffprobe_bin:
+            return {}
+        try:
+            proc = subprocess.run(
+                [
+                    self.ffprobe_bin, "-v", "quiet", "-print_format", "json",
+                    "-show_format", str(full_path),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=8.0,
+                check=False,
+            )
+            if proc.returncode != 0 or not proc.stdout:
+                return {}
+            data = json.loads(proc.stdout)
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+            return {}
+        fmt = data.get("format") or {}
+        raw_tags = {str(k).lower(): str(v).strip() for k, v in (fmt.get("tags") or {}).items() if v is not None}
+        try:
+            duration = max(0.0, float(fmt.get("duration") or 0.0))
+        except (TypeError, ValueError):
+            duration = 0.0
+        tags = {
+            "title": raw_tags.get("title", ""),
+            "artist": raw_tags.get("artist", ""),
+            "album": raw_tags.get("album", ""),
+            "album_artist": raw_tags.get("album_artist") or raw_tags.get("albumartist") or "",
+            "track_no": _parse_int_pair(raw_tags.get("track") or raw_tags.get("tracknumber")),
+            "disc_no": _parse_int_pair(raw_tags.get("disc") or raw_tags.get("discnumber")),
+            "year": _parse_year(raw_tags.get("date") or raw_tags.get("year") or raw_tags.get("originaldate")),
+            "genre": raw_tags.get("genre", ""),
+            "duration": round(duration, 2),
+        }
+        self._tag_cache[key] = {"size": size, "mtime": mtime, "tags": tags}
+        return tags
+
+    def scan(self, force: bool = False) -> list[MusicTrack]:
+        del force
+        with self._lock:
+            dirs = list(self.media_dirs)
+        tracks: list[MusicTrack] = []
+        cover_cache: dict[Path, str] = {}
+        dirty = False
+        for index, entry in enumerate(dirs):
+            if getattr(entry, "content_type", "") != "music":
+                continue
+            base = Path(entry.path)
+            if not base.is_dir():
+                continue
+            root_key = os.path.normcase(str(base.resolve()))
+            try:
+                for root, subdirs, files in os.walk(base):
+                    subdirs[:] = sorted(d for d in subdirs if d not in SKIP_DIRS and not d.startswith("."))
+                    folder_path = Path(root)
+                    for filename in sorted(files):
+                        ext = os.path.splitext(filename)[1].lower()
+                        if ext not in AUDIO_EXTENSIONS:
+                            continue
+                        full = folder_path / filename
+                        try:
+                            stat = full.stat()
+                        except OSError:
+                            continue
+                        if stat.st_size <= 0:
+                            continue
+                        rel = full.relative_to(base).as_posix()
+                        fallback = _parse_filename_meta(rel)
+                        before_len = len(self._tag_cache)
+                        probed = self._probe_tags(full, stat.st_size, stat.st_mtime)
+                        if len(self._tag_cache) != before_len:
+                            dirty = True
+
+                        title = probed.get("title") or fallback["title"]
+                        artist = probed.get("artist") or fallback["artist"]
+                        album = probed.get("album") or fallback["album"]
+                        album_artist = probed.get("album_artist") or artist
+                        track_no = int(probed.get("track_no") or fallback["track_no"] or 0)
+                        disc_no = int(probed.get("disc_no") or fallback["disc_no"] or 0)
+                        year = probed.get("year") or fallback["year"]
+                        genre = str(probed.get("genre") or "")
+                        duration = float(probed.get("duration") or 0.0)
+
+                        if folder_path not in cover_cache:
+                            cover_cache[folder_path] = _find_folder_cover(folder_path, base)
+                        cover_path = cover_cache[folder_path]
+
+                        tracks.append(MusicTrack(
+                            id=_make_id(root_key, rel),
+                            title=title,
+                            artist=artist,
+                            album=album,
+                            album_artist=album_artist,
+                            album_id=_make_album_id(album_artist, album),
+                            track_no=track_no,
+                            disc_no=disc_no,
+                            year=year,
+                            genre=genre,
+                            duration=duration,
+                            mime=AUDIO_MIMES.get(ext, "application/octet-stream"),
+                            size=stat.st_size,
+                            mtime=stat.st_mtime,
+                            extension=ext.lstrip("."),
+                            folder=str(Path(rel).parent.as_posix()) if "/" in rel else "",
+                            dir_index=index,
+                            path=str(full),
+                            root_path=root_key,
+                            cover_path=cover_path,
+                            has_cover=bool(cover_path),
+                        ))
+            except OSError as exc:
+                log.warning("Could not scan music directory %s: %s", entry.path, exc)
+
+        tracks.sort(key=lambda t: (t.album_artist.lower(), t.album.lower(), t.disc_no, t.track_no, t.title.lower()))
+        with self._lock:
+            self._tracks = tracks
+            self._by_id = {t.id: t for t in tracks}
+        if dirty:
+            self._save_tag_cache()
+        if tracks:
+            log.info("Indexed %d audio tracks", len(tracks))
+        return tracks
+
+
+def build_music_payload(tracks: list[MusicTrack]) -> dict[str, Any]:
+    """Build grouped albums, artists, and tracks JSON for /api/music/library."""
+    albums_map: dict[str, dict[str, Any]] = {}
+    artists_map: dict[str, dict[str, Any]] = {}
+    for t in tracks:
+        alb = albums_map.get(t.album_id)
+        if alb is None:
+            alb = {
+                "id": t.album_id,
+                "title": t.album,
+                "artist": t.album_artist,
+                "year": t.year,
+                "cover_track_id": t.id if t.has_cover else "",
+                "has_cover": t.has_cover,
+                "track_count": 0,
+                "duration": 0.0,
+            }
+            albums_map[t.album_id] = alb
+        elif not alb["has_cover"] and t.has_cover:
+            alb["has_cover"] = True
+            alb["cover_track_id"] = t.id
+        if alb["year"] is None and t.year is not None:
+            alb["year"] = t.year
+        alb["track_count"] += 1
+        alb["duration"] = round(alb["duration"] + t.duration, 2)
+
+        art_key = t.album_artist.strip().lower()
+        art = artists_map.get(art_key)
+        if art is None:
+            art = {
+                "name": t.album_artist,
+                "album_ids": set(),
+                "track_count": 0,
+                "cover_track_id": t.id if t.has_cover else "",
+            }
+            artists_map[art_key] = art
+        elif not art["cover_track_id"] and t.has_cover:
+            art["cover_track_id"] = t.id
+        art["album_ids"].add(t.album_id)
+        art["track_count"] += 1
+
+    albums = sorted(albums_map.values(), key=lambda a: (a["title"].lower(), a["artist"].lower()))
+    artists = sorted(
+        (
+            {
+                "name": a["name"],
+                "album_count": len(a["album_ids"]),
+                "track_count": a["track_count"],
+                "cover_track_id": a["cover_track_id"],
+            }
+            for a in artists_map.values()
+        ),
+        key=lambda a: a["name"].lower(),
+    )
+    return {
+        "tracks": [t.to_dict() for t in tracks],
+        "albums": albums,
+        "artists": artists,
+    }
