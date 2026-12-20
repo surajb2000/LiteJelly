@@ -676,3 +676,20 @@ select:focus,
   #topbar .main-nav > .nav-link { flex: 1 1 0; justify-content: center; min-width: 0; padding: 10px 2px; font-size: 0.78rem; }
   .ext-wrap { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
+
+/* Title page shell while the details load: dim the heading, shimmer placeholder rows. */
+.is-loading .ext-detail-title { opacity: 0.7; }
+
+.ext-skel {
+  min-height: 56px;
+  border-color: transparent;
+  background: linear-gradient(90deg, var(--surface-low) 0%, var(--surface-lowest) 50%, var(--surface-low) 100%);
+  background-size: 200% 100%;
+  animation: ext-shimmer 1.2s linear infinite;
+}
+
+@keyframes ext-shimmer { to { background-position: -200% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ext-skel { animation: none; }
+}

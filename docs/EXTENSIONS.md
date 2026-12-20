@@ -188,6 +188,12 @@ class MySource(AnimeSource):
         ]
 ```
 
+### Opening a title: what runs and how to keep it fast
+
+Opening a title calls `details(item_id)` and then `episodes(item_id)` back to back, each with the id from the browse listing (not the `id` that `details()` returns). Results are cached for 5 minutes. If both need the same page, remember what the first call learned on the source instance (for example a numeric id found in `details()`) so `episodes()` does not download it again. LiteJelly warms the call when a viewer hovers or focuses a card, so the title page opens instantly; keep both calls free of side effects.
+
+Artwork (`poster_url`, `thumbnail_url`) is fetched through the image proxy and cached on disk. The viewer's browser loads only a few images at a time, so a slow image host delays posters but never blocks opening a title.
+
 ### Data Models
 
 - **`RemoteAnime`**: `id`, `title`, `url`, `poster_url`, `banner_url`, `description`, `genres`, `status`, `year`, `media_type`, `external_ids`.

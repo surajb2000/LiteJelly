@@ -14,6 +14,7 @@
     browseLoaded: false,
     detail: null,
     detailItemId: '',
+    detailToken: 0,
     trackerItemKey: '',
     trackerTitle: ''
   };
@@ -170,12 +171,103 @@
     $('ext-tab-search').classList.toggle('active', viewName === 'search');
     $('ext-tab-search').setAttribute('aria-selected', viewName === 'search' ? 'true' : 'false');
     syncGliders();
+    resumeArt();
     if (viewName === 'sources' && !state.browseLoaded && state.activeExt) {
       loadBrowse();
     }
   }
 
-  function makeCard(item, onSelect) {
+  // --- Artwork queue -----------------------------------------------------
+  // Artwork comes through the server's image proxy and browsers allow only about
+  // 6 connections per host. A screenful of slow posters used to hold all of them,
+  // so the next API call (opening a title) waited behind the images. Only a few
+  // load at a time, and only once they are near the viewport.
+  var ART_SLOTS = 3;
+  var art = { queue: [], deferred: [], active: 0, observer: null };
+
+  function startArt(job) {
+    var img = job.img;
+    var finished = false;
+    var timer = null;
+    function finish() {
+      if (finished) { return; }
+      finished = true;
+      clearTimeout(timer);
+      art.active--;
+      pumpArt();
+    }
+    art.active++;
+    img.addEventListener('load', finish);
+    img.addEventListener('error', finish);
+    timer = setTimeout(finish, 12000);
+    img.src = job.url;
+  }
+
+  function pumpArt() {
+    while (art.active < ART_SLOTS && art.queue.length) {
+      var job = art.queue.shift();
+      if (!job.img.parentNode || job.img.getAttribute('src')) { continue; }
+      // Its view was hidden meanwhile; try again when a view is shown.
+      if (!job.img.getClientRects().length) { art.deferred.push(job); continue; }
+      startArt(job);
+    }
+  }
+
+  function resumeArt() {
+    var again = art.deferred;
+    art.deferred = [];
+    for (var i = 0; i < again.length; i++) { art.queue.push(again[i]); }
+    pumpArt();
+  }
+
+  function queueArt(img, url) {
+    var job = { img: img, url: url };
+    if (!('IntersectionObserver' in window)) {
+      art.queue.push(job);
+      pumpArt();
+      return;
+    }
+    if (!art.observer) {
+      art.observer = new IntersectionObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i].isIntersecting) {
+            art.observer.unobserve(entries[i].target);
+            art.queue.push(entries[i].target.__artJob);
+          }
+        }
+        pumpArt();
+      }, { rootMargin: '400px 0px' });
+    }
+    img.__artJob = job;
+    art.observer.observe(img);
+  }
+
+  // --- Title details: one fetch per click, warmed when a card is hovered ---
+  var detailCache = {};
+
+  function detailUrl(extId, itemId) {
+    return '/api/extensions/details?ext=' + encodeURIComponent(extId) + '&item=' + encodeURIComponent(itemId);
+  }
+
+  function prefetchDetail(extId, itemId) {
+    var key = extId + '\n' + itemId;
+    var hit = detailCache[key];
+    if (hit && Date.now() - hit.t < 20000) { return; }
+    var p = apiGet(detailUrl(extId, itemId));
+    detailCache[key] = { t: Date.now(), p: p };
+    p.then(function (res) { if (!res.ok) { delete detailCache[key]; } }, function () { delete detailCache[key]; });
+  }
+
+  // One-shot: reopening a title later asks the server again, so progress is fresh.
+  function takeDetail(extId, itemId) {
+    var key = extId + '\n' + itemId;
+    var hit = detailCache[key];
+    delete detailCache[key];
+    if (hit && Date.now() - hit.t < 20000) { return hit.p; }
+    return apiGet(detailUrl(extId, itemId));
+  }
+
+  function makeCard(item, onSelect, onHint) {
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'ext-card';
@@ -193,8 +285,8 @@
       img.loading = 'lazy';
       img.alt = '';
       img.onerror = function () { if (img.parentNode) { img.parentNode.removeChild(img); } };
-      img.src = item.poster_url;
       posterBox.appendChild(img);
+      queueArt(img, item.poster_url);
     }
 
     var body = document.createElement('div');
@@ -217,6 +309,19 @@
     btn.appendChild(posterBox);
     btn.appendChild(body);
     btn.addEventListener('click', onSelect);
+    if (onHint) {
+      var hintTimer = null;
+      var arm = function (delay) {
+        clearTimeout(hintTimer);
+        hintTimer = setTimeout(onHint, delay);
+      };
+      var disarm = function () { clearTimeout(hintTimer); };
+      btn.addEventListener('pointerenter', function () { arm(150); });
+      btn.addEventListener('focus', function () { arm(150); });
+      btn.addEventListener('touchstart', function () { arm(0); }, { passive: true });
+      btn.addEventListener('pointerleave', disarm);
+      btn.addEventListener('blur', disarm);
+    }
     return btn;
   }
 
@@ -337,8 +442,8 @@
       for (var i = 0; i < items.length; i++) {
         (function (item) {
           grid.appendChild(makeCard(item, function () {
-            openDetail(src.id, item.id, 'sources');
-          }));
+            openDetail(src.id, item.id, 'sources', { preview: item });
+          }, function () { prefetchDetail(src.id, item.id); }));
         })(items[i]);
       }
       if (!items.length) {
@@ -373,107 +478,171 @@
     showView(target);
   }
 
+  // The title page appears at once from what the card already knows; episodes and
+  // the rest fill in when the details arrive.
+  function showDetailShell(preview, itemId) {
+    var p = preview || {};
+    var panel = $('ext-panel-detail');
+    panel.classList.add('is-loading');
+    setText($('ext-detail-title'), p.title || 'Loading\u2026');
+    var bits = [];
+    if (p.year) { bits.push(String(p.year)); }
+    if (p.media_type) { bits.push(String(p.media_type)); }
+    setText($('ext-detail-meta'), bits.join(' \u00b7 '));
+    setText($('ext-detail-desc'), '');
+    var poster = $('ext-detail-poster');
+    var backdrop = $('ext-detail-backdrop');
+    poster.onerror = backdrop.onerror = function () { this.hidden = true; };
+    poster.hidden = !p.poster_url;
+    if (p.poster_url) { poster.src = p.poster_url; } else { poster.removeAttribute('src'); }
+    backdrop.hidden = true;
+    backdrop.removeAttribute('src');
+    $('ext-play-btn').disabled = true;
+    $('ext-fav-btn').disabled = true;
+    $('ext-tracker-btn').disabled = true;
+    var list = $('ext-episodes-list');
+    clear(list);
+    for (var k = 0; k < 4; k++) {
+      var skel = document.createElement('div');
+      skel.className = 'ext-ep-row ext-skel';
+      skel.setAttribute('aria-hidden', 'true');
+      list.appendChild(skel);
+    }
+    showView('detail');
+    window.scrollTo(0, 0);
+  }
+
+  function renderDetail(data, extId, itemId) {
+    state.detail = data;
+    var anime = data.anime || {};
+    state.trackerItemKey = data.item_key || '';
+    state.trackerTitle = anime.title || '';
+    $('ext-panel-detail').classList.remove('is-loading');
+    $('ext-fav-btn').disabled = false;
+    $('ext-tracker-btn').disabled = false;
+
+    setText($('ext-detail-title'), anime.title || itemId);
+    var metaParts = [];
+    if (anime.year) { metaParts.push(String(anime.year)); }
+    if (anime.status) { metaParts.push(anime.status); }
+    if (anime.genres && anime.genres.length) { metaParts.push(anime.genres.join(', ')); }
+    setText($('ext-detail-meta'), metaParts.join(' \u00b7 '));
+    setText($('ext-detail-desc'), anime.description || '');
+
+    var poster = $('ext-detail-poster');
+    var backdrop = $('ext-detail-backdrop');
+    // Hide rather than show a broken-image icon when artwork fails to load.
+    poster.onerror = backdrop.onerror = function () { this.hidden = true; };
+    if (anime.poster_url && !poster.getAttribute('src')) { poster.src = anime.poster_url; poster.hidden = false; }
+    var backdropUrl = anime.banner_url || anime.poster_url || '';
+    backdrop.hidden = !backdropUrl;
+    if (backdropUrl) { backdrop.src = backdropUrl; } else { backdrop.removeAttribute('src'); }
+
+    setText($('ext-fav-btn'), data.in_library ? '\u2713 In library' : '+ Add to library');
+    $('ext-fav-btn').classList.toggle('primary', !!data.in_library);
+
+    var eps = data.episodes || [];
+    var epList = $('ext-episodes-list');
+    clear(epList);
+    var nextToPlay = eps.length ? eps[0].video_id : '';
+    // Batched, so a 1,000-episode show does not stall the page while it builds.
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < eps.length; i++) {
+      (function (ep) {
+        var prog = ep.progress || null;
+        if (!nextToPlay || (prog && !prog.finished && prog.position > 0)) {
+          nextToPlay = ep.video_id;
+        }
+        var row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'ext-ep-row';
+        if (ep.thumbnail_url) {
+          var thumb = document.createElement('img');
+          thumb.className = 'ext-ep-thumb';
+          thumb.alt = '';
+          thumb.decoding = 'async';
+          thumb.addEventListener('error', function () {
+            if (this.parentNode) { this.parentNode.removeChild(this); }
+          });
+          row.appendChild(thumb);
+          queueArt(thumb, ep.thumbnail_url);
+        }
+        var main = document.createElement('div');
+        main.className = 'ext-ep-main';
+        var et = document.createElement('div');
+        et.className = 'ext-ep-title';
+        setText(et, (ep.episode_number ? 'Ep ' + ep.episode_number + ' \u00b7 ' : '') + (ep.title || 'Episode'));
+        main.appendChild(et);
+        if (prog && prog.position > 0 && !prog.finished) {
+          var sub = document.createElement('div');
+          sub.className = 'ext-ep-sub';
+          var pct = prog.duration > 0 ? Math.min(99, Math.round((prog.position / prog.duration) * 100)) + '% watched' : 'In progress';
+          setText(sub, pct);
+          main.appendChild(sub);
+        }
+        var tick = document.createElement('span');
+        tick.className = 'ext-ep-tick' + (prog && prog.finished ? ' watched' : (prog && prog.position > 0 ? ' partial' : ''));
+        setText(tick, prog && prog.finished ? '\u2713' : '');
+        row.appendChild(main);
+        row.appendChild(tick);
+        row.addEventListener('click', function () {
+          playEpisode(ep.video_id);
+        });
+        frag.appendChild(row);
+      })(eps[i]);
+    }
+    epList.appendChild(frag);
+    if (!eps.length) {
+      var none = document.createElement('p');
+      none.className = 'ext-muted';
+      setText(none, 'No episodes were found for this title.');
+      epList.appendChild(none);
+    }
+
+    $('ext-play-btn').disabled = !nextToPlay;
+    $('ext-play-btn').onclick = function () {
+      if (nextToPlay) { playEpisode(nextToPlay); }
+    };
+  }
+
   function openDetail(extId, itemId, returnView, opts) {
+    opts = opts || {};
     state.previousView = returnView || (state.view === 'detail' ? state.previousView : state.view);
     state.detailItemId = itemId;
-    if (!opts || !opts.keepAlert) { showAlert(''); }
-    apiGet('/api/extensions/details?ext=' + encodeURIComponent(extId) + '&item=' + encodeURIComponent(itemId)).then(function (res) {
+    if (!opts.keepAlert) { showAlert(''); }
+    var token = ++state.detailToken;
+
+    var pushed = false;
+    if (window.history && !opts.skipHistory) {
+      var detailPath = '/extensions?ext=' + encodeURIComponent(extId) + '&item=' + encodeURIComponent(itemId);
+      var hState = { extView: 'detail', extId: extId, itemId: itemId, previousView: state.previousView };
+      if (window.history.state && window.history.state.extView === 'detail' && window.history.replaceState) {
+        window.history.replaceState(hState, '', detailPath);
+      } else if (window.history.pushState) {
+        window.history.pushState(hState, '', detailPath);
+        pushed = true;
+      }
+    }
+    showDetailShell(opts.preview, itemId);
+
+    function fail(message) {
+      if (token !== state.detailToken) { return; }
+      showAlert(message);
+      var back = state.previousView || 'sources';
+      if (pushed && window.history.replaceState) { window.history.replaceState({ extView: back }, '', '/extensions'); }
+      showView(back);
+    }
+
+    takeDetail(extId, itemId).then(function (res) {
+      // A newer click, or Back, happened while this was loading.
+      if (token !== state.detailToken || state.view !== 'detail') { return; }
       if (!res.ok) {
-        showAlert((res.data && res.data.error) || 'Failed to load item details.');
+        fail((res.data && res.data.error) || 'Failed to load item details.');
         return;
       }
-      var data = res.data || {};
-      state.detail = data;
-      var anime = data.anime || {};
-      state.trackerItemKey = data.item_key || '';
-      state.trackerTitle = anime.title || '';
-
-      setText($('ext-detail-title'), anime.title || itemId);
-      var metaParts = [];
-      if (anime.year) { metaParts.push(String(anime.year)); }
-      if (anime.status) { metaParts.push(anime.status); }
-      if (anime.genres && anime.genres.length) { metaParts.push(anime.genres.join(', ')); }
-      setText($('ext-detail-meta'), metaParts.join(' · '));
-      setText($('ext-detail-desc'), anime.description || '');
-
-      var poster = $('ext-detail-poster');
-      var backdrop = $('ext-detail-backdrop');
-      // Hide rather than show a broken-image icon when artwork fails to load.
-      poster.onerror = backdrop.onerror = function () { this.hidden = true; };
-      poster.hidden = !anime.poster_url;
-      if (anime.poster_url) { poster.src = anime.poster_url; } else { poster.removeAttribute('src'); }
-      backdrop.hidden = !(anime.banner_url || anime.poster_url);
-      if (!backdrop.hidden) { backdrop.src = anime.banner_url || anime.poster_url; } else { backdrop.removeAttribute('src'); }
-
-      setText($('ext-fav-btn'), data.in_library ? '✓ In library' : '+ Add to library');
-      $('ext-fav-btn').classList.toggle('primary', !!data.in_library);
-
-      var eps = data.episodes || [];
-      var epList = $('ext-episodes-list');
-      clear(epList);
-      var nextToPlay = eps.length ? eps[0].video_id : '';
-      for (var i = 0; i < eps.length; i++) {
-        (function (ep) {
-          var prog = ep.progress || null;
-          if (!nextToPlay || (prog && !prog.finished && prog.position > 0)) {
-            nextToPlay = ep.video_id;
-          }
-          var row = document.createElement('button');
-          row.type = 'button';
-          row.className = 'ext-ep-row';
-          if (ep.thumbnail_url) {
-            var thumb = document.createElement('img');
-            thumb.className = 'ext-ep-thumb';
-            thumb.src = ep.thumbnail_url;
-            thumb.alt = '';
-            thumb.loading = 'lazy';
-            thumb.decoding = 'async';
-            thumb.addEventListener('error', function () {
-              if (this.parentNode) { this.parentNode.removeChild(this); }
-            });
-            row.appendChild(thumb);
-          }
-          var main = document.createElement('div');
-          main.className = 'ext-ep-main';
-          var et = document.createElement('div');
-          et.className = 'ext-ep-title';
-          setText(et, (ep.episode_number ? 'Ep ' + ep.episode_number + ' · ' : '') + (ep.title || 'Episode'));
-          main.appendChild(et);
-          if (prog && prog.position > 0 && !prog.finished) {
-            var sub = document.createElement('div');
-            sub.className = 'ext-ep-sub';
-            var pct = prog.duration > 0 ? Math.min(99, Math.round((prog.position / prog.duration) * 100)) + '% watched' : 'In progress';
-            setText(sub, pct);
-            main.appendChild(sub);
-          }
-          var tick = document.createElement('span');
-          tick.className = 'ext-ep-tick' + (prog && prog.finished ? ' watched' : (prog && prog.position > 0 ? ' partial' : ''));
-          setText(tick, prog && prog.finished ? '✓' : '');
-          row.appendChild(main);
-          row.appendChild(tick);
-          row.addEventListener('click', function () {
-            playEpisode(ep.video_id);
-          });
-          epList.appendChild(row);
-        })(eps[i]);
-      }
-
-      $('ext-play-btn').disabled = !nextToPlay;
-      $('ext-play-btn').onclick = function () {
-        if (nextToPlay) { playEpisode(nextToPlay); }
-      };
-
-      if (window.history && (!opts || !opts.skipHistory)) {
-        var detailUrl = '/extensions?ext=' + encodeURIComponent(extId) + '&item=' + encodeURIComponent(itemId);
-        var hState = { extView: 'detail', extId: extId, itemId: itemId, previousView: state.previousView };
-        if (window.history.state && window.history.state.extView === 'detail' && window.history.replaceState) {
-          window.history.replaceState(hState, '', detailUrl);
-        } else if (window.history.pushState) {
-          window.history.pushState(hState, '', detailUrl);
-        }
-      }
-      showView('detail');
-      window.scrollTo(0, 0);
+      renderDetail(res.data || {}, extId, itemId);
+    }, function () {
+      fail('Could not reach the server.');
     });
   }
 
@@ -515,7 +684,7 @@
       for (var j = 0; j < items.length; j++) {
         (function (fav) {
           favGrid.appendChild(makeCard(fav, function () {
-            openDetail(fav.ext_id, fav.item_id, 'library');
+            openDetail(fav.ext_id, fav.item_id, 'library', { preview: fav });
           }));
         })(items[j]);
       }
@@ -556,7 +725,7 @@
           for (var j = 0; j < grp.items.length; j++) {
             (function (item) {
               grid.appendChild(makeCard(item, function () {
-                openDetail(grp.ext_id, item.id, 'search');
+                openDetail(grp.ext_id, item.id, 'search', { preview: item });
               }));
             })(grp.items[j]);
           }
