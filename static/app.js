@@ -133,14 +133,6 @@
    quickConnect: '/api/auth/quick-connect',
    quickConnectApprove: '/api/auth/quick-connect/approve',
    authPreferences: '/api/auth/preferences',
-   trackers: '/api/trackers',
-   trackersConnect: '/api/trackers/connect',
-   trackersPoll: '/api/trackers/poll',
-   trackersDisconnect: '/api/trackers/disconnect',
-   trackersSearch: '/api/trackers/search',
-   trackersItem: '/api/trackers/item',
-   trackersMatch: '/api/trackers/match',
-   trackersSync: '/api/trackers/sync',
    extPreferences: '/api/extensions/preferences'
  };
 
@@ -1123,107 +1115,29 @@
    if (restoreFocus && el.accountBtn) el.accountBtn.focus();
   }
 
- // --- Watch-progress trackers (AniList / MAL / Trakt) ----------------
- function trackersModalOpen() {
-   return !!el.trackersModal && !el.trackersModal.classList.contains('hidden');
-  }
-
- function closeTrackersModal() {
-   if (!trackersModalOpen()) return;
-   el.trackersModal.classList.add('hidden');
-   const target = state.trackerReturnFocus;
-   state.trackerReturnFocus = null;
-   restoreElementFocus(target, el.seriesTrackerBtn || el.accountBtn);
-  }
-
- function setTrackerSearchProvider(provider) {
-   state.trackerProvider = provider || 'anilist';
-   let activeBtn = null;
-   if (el.trackerProviderGroup) {
-   $$('button[data-tracker-provider]', el.trackerProviderGroup).forEach(btn => {
-    const on = btn.dataset.trackerProvider === state.trackerProvider;
-    btn.classList.toggle('active', on);
-    btn.setAttribute('aria-checked', on ? 'true' : 'false');
-    if (on) activeBtn = btn;
+ // --- Watch-progress trackers: tracker-sheet.js loads on first use ---------
+ let trackerSheetP = null;
+ function openTrackersModal(itemId, mediaKind, itemTitle) {
+   const returnFocus = document.activeElement;
+   trackerSheetP = trackerSheetP || new Promise(function (resolve, reject) {
+    const s = document.createElement('script'); s.src = '/static/tracker-sheet.js';
+    s.onload = () => resolve(window.LiteJelly.openTrackerSheet);
+    s.onerror = () => { trackerSheetP = null; reject(new Error('Could not load trackers')); };
+    document.head.appendChild(s);
    });
-   glidePill(el.trackerProviderGroup, activeBtn);
+   trackerSheetP.then(open => open({
+    itemId, title: itemTitle, kind: mediaKind, returnFocus, toast: m => showToast(m, 3200),
+    profile: state.viewer ? state.viewer.id : null, onLocalChange: () => loadLibrary({ silent: true })
+   }), err => showToast(err.message, 3000));
   }
-  }
-
- async function postTrackerAction(endpoint, payload) {
-   try {
-   const { ok, data } = await postJSONData(endpoint, viewerPayload(payload));
-   if (!ok) throw new Error(data.error || 'Tracker action failed');
-   await refreshTrackersState();
-   return data;
-   } catch (err) {
-   showToast((err && err.message) || 'Tracker request failed', 3000);
-   return null;
-  }
-  }
-
- async function refreshTrackersState() {
-   if (!state.trackerItem || !state.trackerItem.id) return;
-   try {
-   const item = await getJSON(withViewer(API.trackersItem + '?id=' + encodeURIComponent(state.trackerItem.id)));
-   const parts = [];
-   const maps = item.mappings || {};
-   Object.keys(maps).forEach(k => parts.push(k.toUpperCase() + ' #' + maps[k].external_id));
-   const synced = item.synced || {};
-   Object.keys(synced).forEach(k => parts.push(k.toUpperCase() + ' synced ' + synced[k].synced_progress));
-   if (el.trackerItemSummary) {
-    el.trackerItemSummary.textContent = parts.length ? parts.join(' \u2022 ') : 'Using automatic matching \u2014 search below to pin a specific title.';
-   }
-   if (item.providers && item.providers.length && item.providers.indexOf(state.trackerProvider) === -1) {
-    setTrackerSearchProvider(item.providers[0]);
-   }
-   } catch (err) {
-   if (el.trackerItemSummary) el.trackerItemSummary.textContent = 'Could not load tracker match.';
-  }
-  }
-
- async function searchTrackerMatches(event) {
-   if (event) event.preventDefault();
-   const q = el.trackerSearchInput ? el.trackerSearchInput.value.trim() : '';
-   if (!q || !el.trackerResults) return;
-   const kind = (state.trackerItem && state.trackerItem.kind) || 'movie';
-   el.trackerResults.replaceChildren();
-   try {
-   const url = withViewer(API.trackersSearch + '?provider=' + encodeURIComponent(state.trackerProvider || 'anilist') +
-    '&kind=' + encodeURIComponent(kind) + '&q=' + encodeURIComponent(q));
-   const data = await getJSON(url);
-   const frag = document.createDocumentFragment();
-   ((data && data.results) || []).forEach(r => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'identify-result';
-    b.textContent = r.title + (r.year ? ' (' + r.year + ')' : '') + ' [#' + r.external_id + ']';
-    b.addEventListener('click', async () => {
-     await postTrackerAction(API.trackersMatch, {
-      id: state.trackerItem.id, provider: r.provider,
-      external_id: r.external_id, title: r.title, year: r.year
-     });
-     showToast('Linked ' + r.provider + ' #' + r.external_id, 2200);
-    });
-    frag.appendChild(b);
-   });
-   el.trackerResults.replaceChildren(frag);
-   } catch (err) {
-   showToast('Tracker search failed', 2500);
-  }
-  }
-
- async function openTrackersModal(itemId, mediaKind, itemTitle) {
-   if (!el.trackersModal) return;
-   state.trackerReturnFocus = document.activeElement !== document.body ? document.activeElement : el.accountBtn;
-   state.trackerItem = itemId ? { id: itemId, kind: mediaKind || 'movie', title: itemTitle || '' } : null;
-   if (el.trackerResults) el.trackerResults.replaceChildren();
-   if (el.trackerSearchInput) el.trackerSearchInput.value = itemTitle || '';
-   setTrackerSearchProvider(mediaKind === 'anime' ? 'anilist' : 'trakt');
-   el.trackersModal.classList.remove('hidden');
-   glidePill(el.trackerProviderGroup, $('.chip.active', el.trackerProviderGroup), true);
-   if (el.trackersClose) el.trackersClose.focus();
-   await refreshTrackersState();
+ // Opening a show quietly syncs linked trackers (the server rate-limits this).
+ function autoTrackerSync(itemId) {
+   getJSON(withViewer('/api/trackers/sheet?auto=1&id=' + encodeURIComponent(itemId))).then(d => {
+    const a = d && d.applied;
+    if (!a || !a.marked) return;
+    showToast('Marked ' + a.marked + ' watched from ' + (a.from || []).join(' & '), 3200);
+    loadLibrary({ silent: true });
+   }, () => {});
   }
 
  function clearActiveViewerState() {
@@ -3134,11 +3048,6 @@
    if (event.key === 'Home') { event.preventDefault(); if (items.length) items[0].focus(); return; }
    if (event.key === 'End') { event.preventDefault(); if (items.length) items[items.length - 1].focus(); return; }
   }
-   if (trackersModalOpen()) {
-   if (trapFocus(el.trackersModal, event)) return;
-   if (back) { event.preventDefault(); closeTrackersModal(); }
-   return;
-  }
    if (themeModalOpen()) {
    if (trapFocus(el.themeModal, event)) return;
    if (back) { event.preventDefault(); closeThemeModal(); }
@@ -3407,16 +3316,6 @@
    el.authQcCode = $('#auth-qc-code');
    el.authQcStatus = $('#auth-qc-status');
    el.authQcRefresh = $('#auth-qc-refresh');
-   el.trackersModal = $('#trackers-modal');
-   el.trackersClose = $('#trackers-close');
-   el.trackerItemSection = $('#tracker-item-section');
-   el.trackerItemSummary = $('#tracker-item-summary');
-   el.trackerProviderGroup = $('#tracker-provider-group');
-   el.trackerSearchForm = $('#tracker-search-form');
-   el.trackerSearchInput = $('#tracker-search-input');
-   el.trackerResults = $('#tracker-results');
-   el.trackerMatchClear = $('#tracker-match-clear');
-   el.trackerSyncNow = $('#tracker-sync-now');
    el.viewerPicker = $('#viewer-picker');
    el.viewerList = $('#viewer-list');
    el.identifyModal = $('#identify-modal');
@@ -3457,6 +3356,7 @@
    el.seriesSummary = $('#series-summary');
    el.seriesPlay = $('#series-play');
    el.seriesTrackerBtn = $('#series-tracker-btn');
+   el.seriesMoreBtn = $('#series-more-btn');
    el.episodeSection = $('#episode-list-section');
    el.seasonEpisodeCount = $('#season-episode-count');
    el.episodeList = $('#episode-list');
@@ -3602,7 +3502,6 @@
    if (el.seasonChips) glidePill(el.seasonChips, $('.chip.active', el.seasonChips), snap);
    if (el.identifyKindGroup) glidePill(el.identifyKindGroup, $('.chip.active', el.identifyKindGroup), snap);
    if (el.identifyScopeGroup) glidePill(el.identifyScopeGroup, $('.chip.active', el.identifyScopeGroup), snap);
-   if (el.trackerProviderGroup) glidePill(el.trackerProviderGroup, $('.chip.active', el.trackerProviderGroup), snap);
   }
 
  function syncChipGroup(group, key) {
@@ -3820,32 +3719,6 @@
    el.menuLogout.addEventListener('click', () => {
     closeUserMenu(false);
     signOutViewer();
-   });
-  }
-   if (el.trackersClose) el.trackersClose.addEventListener('click', closeTrackersModal);
-   if (el.trackersModal) {
-   el.trackersModal.addEventListener('click', event => {
-    if (event.target === el.trackersModal) closeTrackersModal();
-   });
-  }
-   if (el.trackerProviderGroup) {
-   el.trackerProviderGroup.addEventListener('click', event => {
-    const b = event.target.closest('button[data-tracker-provider]');
-    if (b) setTrackerSearchProvider(b.dataset.trackerProvider);
-   });
-  }
-   if (el.trackerSearchForm) el.trackerSearchForm.addEventListener('submit', searchTrackerMatches);
-   if (el.trackerMatchClear) {
-   el.trackerMatchClear.addEventListener('click', async () => {
-    if (!state.trackerItem) return;
-    await postTrackerAction(API.trackersMatch, { id: state.trackerItem.id, provider: state.trackerProvider, external_id: '' });
-   });
-  }
-   if (el.trackerSyncNow) {
-   el.trackerSyncNow.addEventListener('click', async () => {
-    if (!state.trackerItem) return;
-    const r = await postTrackerAction(API.trackersSync, { id: state.trackerItem.id });
-    if (r) showToast((r.queued && r.queued.length) ? 'Sync queued (' + r.queued.join(', ') + ')' : 'No connected tracker for this title', 2500);
    });
   }
    if (el.authLogoutAll) el.authLogoutAll.addEventListener('click', signOutAllAccounts);
@@ -4258,6 +4131,7 @@
    announce: announce,
     openVideo: openVideo,
    openTrackers: openTrackersModal,
+   autoTrackerSync: autoTrackerSync,
    syncUrl: syncUrl,
    glidePill: glidePill,
    onHome: extHome

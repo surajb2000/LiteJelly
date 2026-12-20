@@ -459,7 +459,7 @@ class BrowserFloorTests(unittest.TestCase):
         code = "".join(strip_js(read(name)) for name in (
             "app.js", "admin.js", "player-session.js", "transport.js",
             "hls-player.js", "player-menus.js", "subtitles.js", "library-view.js",
-            "player-stats.js", "ext-controls.js", "ext-home.js", "identify.js"
+            "player-stats.js", "ext-controls.js", "ext-home.js", "identify.js", "tracker-sheet.js"
         ))
         self.assertNotIn("?.", code, "optional chaining needs Chrome 80")
         self.assertNotIn("??", code, "nullish coalescing needs Chrome 80")
@@ -589,7 +589,6 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
             "userMenuOpen()",
             "openUserMenu(",
             "closeUserMenu(",
-            "trapFocus(el.trackersModal, event)",
             "trapFocus(el.themeModal, event)",
             "trapFocus(el.viewerPicker, event)",
             "trapFocus(el.identifyModal, event)",
@@ -652,11 +651,15 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         user_js = read("user.js")
         app = read("app.js")
         lib_view = read("library-view.js")
-        for el_id in ("trackers-modal", "series-tracker-btn", "tracker-manage-link"):
+        sheet = read("tracker-sheet.js")
+        for el_id in ("series-tracker-btn", "series-more-btn"):
             self.assertIn(f'id="{el_id}"', html)
-        self.assertIn('href="/user#trackers"', html)
-        self.assertIn("openTrackersModal", app)
-        self.assertIn("API.trackers", app)
+        # The tracker sheet is lazy: no modal markup in the TV bundle, loaded on first use.
+        self.assertNotIn('id="trackers-modal"', html)
+        self.assertIn("/static/tracker-sheet.js", app)
+        self.assertIn("/static/tracker-sheet.js", read("extensions.js"))
+        self.assertIn('/user#trackers', sheet)
+        self.assertIn("/api/trackers/sheet", sheet)
         self.assertIn("el.seriesTrackerBtn", lib_view)
         self.assertNotIn("auth-trackers-btn", html)
         for el_id in ("trakt-device-box", "anilist-token-form", "tracker-accounts-list"):

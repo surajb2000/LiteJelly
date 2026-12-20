@@ -921,14 +921,11 @@ class PlayerTests(unittest.TestCase):
         self.page.locator("#theme-done").click()
         expect(self.page.locator("#theme-modal")).to_be_hidden()
 
-        # Trackers modal uses Tap Pill Glide on provider chips.
+        # The Trackers button opens the lazily loaded tracker sheet.
         self.page.locator("#series-tracker-btn").click()
-        expect(self.page.locator("#trackers-modal")).to_be_visible()
-        trakt_btn = self.page.locator("#tracker-provider-group button[data-tracker-provider='trakt']")
-        trakt_btn.click()
-        expect(trakt_btn).to_have_class(re.compile(r"\bactive\b"))
-        expect(self.page.locator("#tracker-provider-group .pill-glider")).to_have_count(1)
-        self.page.locator("#trackers-close").click()
+        expect(self.page.locator(".ts-overlay")).to_be_visible()
+        self.page.locator(".ts-close").click()
+        expect(self.page.locator(".ts-overlay")).to_have_count(0)
 
     def test_player_paused_idle_overlay_and_subtitle_popover(self):
         artifacts = ROOT / "test-results" / "browser"

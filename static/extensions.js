@@ -112,7 +112,19 @@
       return;
     }
     setText(box, msg);
+    box.classList.remove('is-info');
     box.hidden = false;
+  }
+
+  // A neutral, self-dismissing message (the alert box is styled for problems).
+  function showNotice(msg) {
+    showAlert(msg);
+    var box = $('ext-alert');
+    box.classList.add('is-info');
+    clearTimeout(showNotice.timer);
+    showNotice.timer = setTimeout(function () {
+      if (box.classList.contains('is-info')) { box.hidden = true; }
+    }, 5000);
   }
 
   function applyThemePrefs(prefs) {
@@ -641,6 +653,7 @@
         return;
       }
       renderDetail(res.data || {}, extId, itemId);
+      autoTrackerSync((res.data || {}).item_key);
     }, function () {
       fail('Could not reach the server.');
     });
@@ -737,81 +750,52 @@
 
   var trackerReturnFocus = null;
 
-  function closeTrackerModal() {
-    $('ext-tracker-modal').hidden = true;
-    if (trackerReturnFocus && typeof trackerReturnFocus.focus === 'function') {
-      trackerReturnFocus.focus();
-    }
-    trackerReturnFocus = null;
+  // --- Trackers: the shared tracker sheet (tracker-sheet.js), loaded on first use ---
+  var trackerSheetP = null;
+  function loadTrackerSheet() {
+    trackerSheetP = trackerSheetP || new Promise(function (resolve, reject) {
+      var script = document.createElement('script');
+      script.src = '/static/tracker-sheet.js';
+      script.onload = function () { resolve(window.LiteJelly.openTrackerSheet); };
+      script.onerror = function () { trackerSheetP = null; reject(new Error('Could not load trackers')); };
+      document.head.appendChild(script);
+    });
+    return trackerSheetP;
+  }
+
+  // Re-reads the open title so watched ticks follow tracker syncs.
+  function refreshDetail() {
+    var d = state.detail;
+    if (!d || state.view !== 'detail') { return; }
+    var extId = d.ext_id;
+    var itemId = state.detailItemId;
+    apiGet(detailUrl(extId, itemId)).then(function (res) {
+      if (res.ok && state.view === 'detail' && state.detailItemId === itemId) { renderDetail(res.data || {}, extId, itemId); }
+    });
   }
 
   function openTrackerModal() {
     if (!state.trackerItemKey) { return; }
-    trackerReturnFocus = document.activeElement;
-    $('ext-tracker-modal').hidden = false;
-    $('ext-tracker-query').value = state.trackerTitle || '';
-    $('ext-tracker-query').focus();
-    clear($('ext-tracker-results'));
-    setText($('ext-tracker-current'), 'Loading mappings…');
-    apiGet('/api/trackers/item?id=' + encodeURIComponent(state.trackerItemKey)).then(function (res) {
-      if (!res.ok) {
-        setText($('ext-tracker-current'), 'Play at least 1 episode or open episode list to match.');
-        return;
-      }
-      var maps = (res.data && res.data.mappings) || {};
-      var keys = Object.keys(maps);
-      if (!keys.length) {
-        setText($('ext-tracker-current'), 'Not matched to any tracker yet.');
-      } else {
-        setText($('ext-tracker-current'), 'Linked: ' + keys.map(function (k) {
-          return k.toUpperCase() + ' (' + (maps[k].title || maps[k].external_id) + ')';
-        }).join(' · '));
-      }
-    });
+    var returnFocus = $('ext-tracker-btn');
+    loadTrackerSheet().then(function (open) {
+      open({
+        itemId: state.trackerItemKey,
+        title: state.trackerTitle,
+        kind: 'anime',
+        returnFocus: returnFocus,
+        onLocalChange: refreshDetail
+      });
+    }, function (err) { showAlert(err.message); });
   }
 
-  function searchTrackers() {
-    var provider = $('ext-tracker-provider').value;
-    var q = ($('ext-tracker-query').value || '').trim();
-    if (!q) { return; }
-    var kind = provider === 'trakt' ? 'show' : 'anime';
-    apiGet('/api/trackers/search?provider=' + encodeURIComponent(provider) + '&kind=' + kind + '&q=' + encodeURIComponent(q)).then(function (res) {
-      var box = $('ext-tracker-results');
-      clear(box);
-      if (!res.ok) {
-        var msg = document.createElement('p');
-        msg.className = 'ext-muted';
-        setText(msg, (res.data && res.data.error) || 'Search failed.');
-        box.appendChild(msg);
-        return;
-      }
-      var list = (res.data && res.data.results) || [];
-      for (var i = 0; i < list.length; i++) {
-        (function (hit) {
-          var row = document.createElement('div');
-          row.className = 'ext-tracker-item';
-          var label = document.createElement('span');
-          setText(label, (hit.title || '') + (hit.year ? ' (' + hit.year + ')' : ''));
-          var btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'ext-btn primary';
-          setText(btn, 'Match');
-          btn.addEventListener('click', function () {
-            apiPost('/api/trackers/match', {
-              id: state.trackerItemKey,
-              provider: provider,
-              external_id: String(hit.id),
-              title: hit.title || '',
-              year: hit.year || null
-            }).then(function (mres) {
-              if (mres.ok) { openTrackerModal(); }
-            });
-          });
-          row.appendChild(label);
-          row.appendChild(btn);
-          box.appendChild(row);
-        })(list[i]);
-      }
+  // Opening a title quietly syncs linked trackers; the server rate-limits remote calls.
+  function autoTrackerSync(itemKey) {
+    if (!itemKey) { return; }
+    apiGet('/api/trackers/sheet?auto=1&id=' + encodeURIComponent(itemKey)).then(function (res) {
+      var applied = res.ok && res.data && res.data.applied;
+      if (!applied || !applied.marked) { return; }
+      showNotice('Marked ' + applied.marked + ' watched from ' + (applied.from || []).join(' & '));
+      refreshDetail();
     });
   }
 
@@ -930,36 +914,6 @@
       });
     });
     $('ext-tracker-btn').addEventListener('click', openTrackerModal);
-    $('ext-tracker-close').addEventListener('click', closeTrackerModal);
-    $('ext-tracker-search-btn').addEventListener('click', searchTrackers);
-    $('ext-tracker-sync-btn').addEventListener('click', function () {
-      if (!state.trackerItemKey) { return; }
-      apiPost('/api/trackers/sync', { id: state.trackerItemKey }).then(function (res) {
-        if (res.ok) { setText($('ext-tracker-current'), 'Queued sync to tracker!'); }
-      });
-    });
-    document.addEventListener('keydown', function (ev) {
-      var modal = $('ext-tracker-modal');
-      if (!modal || modal.hidden) { return; }
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        closeTrackerModal();
-        return;
-      }
-      if (ev.key === 'Tab') {
-        var focusables = modal.querySelectorAll('button:not([disabled]), select:not([disabled]), input:not([disabled]), a[href]');
-        if (!focusables.length) { return; }
-        var first = focusables[0];
-        var last = focusables[focusables.length - 1];
-        if (ev.shiftKey && document.activeElement === first) {
-          ev.preventDefault();
-          last.focus();
-        } else if (!ev.shiftKey && document.activeElement === last) {
-          ev.preventDefault();
-          first.focus();
-        }
-      }
-    });
   }
 
   function start() {

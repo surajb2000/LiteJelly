@@ -304,6 +304,12 @@ select:focus,
 
 .ext-filters select { border-radius: var(--radius-pill); min-height: 38px; padding: 6px 14px; }
 
+.ext-alert.is-info {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--text-primary);
+}
+
 .ext-alert,
 .ext-warn {
   margin-bottom: var(--space-4);
@@ -571,77 +577,6 @@ select:focus,
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-
-.ext-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgba(5, 8, 12, 0.72);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-4);
-}
-
-.ext-modal[hidden] {
-  display: none;
-}
-
-.ext-modal-card {
-  width: 100%;
-  max-width: 540px;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-5);
-}
-
-.ext-modal-head,
-.ext-modal-row,
-.ext-modal-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.ext-modal-head {
-  justify-content: space-between;
-  margin-bottom: var(--space-3);
-}
-
-.ext-modal-head h2 {
-  margin: 0;
-}
-
-.ext-modal-row input {
-  flex: 1;
-  min-width: 160px;
-}
-
-.ext-tracker-current {
-  margin: var(--space-3) 0;
-  font-size: 13px;
-}
-
-.ext-tracker-results {
-  max-height: 240px;
-  overflow-y: auto;
-  display: grid;
-  gap: var(--space-2);
-  margin-bottom: var(--space-4);
-}
-
-.ext-tracker-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-low);
 }
 
 @media (max-width: 640px) {

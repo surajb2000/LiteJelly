@@ -75,7 +75,7 @@
 <div class="series-info">
 <button id="series-back" class="series-back" type="button"><span aria-hidden="true">‹</span> Back</button>
 <h1 id="series-title" class="series-title"></h1><p id="series-meta" class="series-meta"></p><p id="series-summary" class="series-summary"></p>
-<div class="series-actions"><button type="button" id="series-play" class="hero-play"></button><button type="button" id="series-tracker-btn" class="hero-browse hero-more hidden" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">&#8943;</button></div>
+<div class="series-actions"><button type="button" id="series-play" class="hero-play"></button><button type="button" id="series-tracker-btn" class="hero-browse hidden">Trackers</button><button type="button" id="series-more-btn" class="hero-browse hero-more hidden" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">&#8943;</button></div>
 </div>
 </div>
 </section>
@@ -241,33 +241,6 @@
 </div>
 <div id="auth-gate-footer" class="auth-gate-footer">LiteJelly • Local Network</div>
 </section>
-<div id="trackers-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="trackers-modal-title">
-<div class="identify-panel">
-<div class="identify-head">
-<div class="identify-head-text"><h2 id="trackers-modal-title">Tracker Match</h2><p id="trackers-modal-sub" class="identify-sub">Auto-syncs after each episode or film finishes</p></div>
-<button id="trackers-close" class="icon-btn identify-close" type="button" aria-label="Close trackers dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
-</div>
-<div id="tracker-item-section" class="tracker-section">
-<p id="tracker-item-summary" class="identify-status"></p>
-<div id="tracker-provider-group" class="identify-chip-group" role="radiogroup" aria-label="Tracker provider">
-<button type="button" class="chip active" data-tracker-provider="anilist">AniList</button>
-<button type="button" class="chip" data-tracker-provider="mal">MyAnimeList</button>
-<button type="button" class="chip" data-tracker-provider="trakt">Trakt.tv</button>
-</div>
-<form id="tracker-search-form" class="identify-search-form">
-<label class="sr-only" for="tracker-search-input">Search tracker title</label>
-<input id="tracker-search-input" type="text" placeholder="Search title to link…" autocomplete="off">
-<button class="identify-btn identify-btn-secondary" type="submit">Find match</button>
-</form>
-<div id="tracker-results" class="identify-results" role="list"></div>
-<div class="identify-actions account-actions">
-<a id="tracker-manage-link" class="identify-btn identify-btn-secondary" href="/user#trackers">Manage accounts</a>
-<button id="tracker-match-clear" class="identify-btn identify-btn-secondary" type="button">Clear match</button>
-<button id="tracker-sync-now" class="identify-btn identify-btn-primary" type="button">Sync now</button>
-</div>
-</div>
-</div>
-</div>
 <div id="theme-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="theme-modal-title">
 <div class="identify-panel theme-panel">
 <div class="identify-head">

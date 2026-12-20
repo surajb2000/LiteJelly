@@ -917,10 +917,10 @@
     const scope = state.season === 'all' ? 'all' : 'season';
     return [
      { label: 'Mark ' + scope + ' watched', run: () => bulkMark(scoped, true) },
-     { label: 'Mark ' + scope + ' unwatched', run: () => bulkMark(scoped, false) },
-     { label: 'Trackers\u2026', run: () => deps.openTrackers && deps.openTrackers(state.seriesId, data.category || 'shows', data.title || '') }
+     { label: 'Mark ' + scope + ' unwatched', run: () => bulkMark(scoped, false) }
     ];
    });
+   bindTrackers(state.seriesId, data.category || 'shows', data.title || '');
 
    if (data.poster_id) {
     setImage(el.seriesPosterImg,
@@ -975,10 +975,10 @@
     const watched = watchStateOf(video) === 'watched';
     const row = { id: video.id, duration: (state.progress[video.id] || {}).duration || 0 };
     return [
-     { label: watched ? 'Mark as unwatched' : 'Mark as watched', run: () => bulkMark([row], !watched) },
-     { label: 'Trackers\u2026', run: () => deps.openTrackers && deps.openTrackers(video.id, video.category || 'movies', video.title || video.name || '') }
+     { label: watched ? 'Mark as unwatched' : 'Mark as watched', run: () => bulkMark([row], !watched) }
     ];
    });
+   bindTrackers(video.id, video.category || 'movies', video.title || video.name || '');
 
    if (video.has_poster) {
     setImage(el.seriesPosterImg, api.artwork + '?id=' + encodeURIComponent(video.id) + '&w=480');
@@ -1181,19 +1181,32 @@
    el.episodeList.replaceChildren(fragment);
   }
 
-  // --- "More" menu on the show/film hero: watched state and trackers ---
+  // --- Show/film hero: Trackers button and the "More" (watched state) menu ---
+  let trackerSyncedFor = '';
+  function bindTrackers(itemId, kind, title) {
+   const button = el.seriesTrackerBtn;
+   if (!button) return;
+   button.classList.remove('hidden');
+   button.onclick = () => deps.openTrackers && deps.openTrackers(itemId, kind, title);
+   // Once per opened title; the server also rate-limits the remote calls.
+   if (deps.autoTrackerSync && trackerSyncedFor !== itemId) {
+    trackerSyncedFor = itemId;
+    deps.autoTrackerSync(itemId);
+   }
+  }
+
   let moreMenu = null;
 
   function closeMoreMenu(focusButton) {
    if (!moreMenu) return;
    moreMenu.parentNode.removeChild(moreMenu);
    moreMenu = null;
-   el.seriesTrackerBtn.setAttribute('aria-expanded', 'false');
-   if (focusButton) el.seriesTrackerBtn.focus();
+   el.seriesMoreBtn.setAttribute('aria-expanded', 'false');
+   if (focusButton) el.seriesMoreBtn.focus();
   }
 
   function bindMoreMenu(buildActions) {
-   const button = el.seriesTrackerBtn;
+   const button = el.seriesMoreBtn;
    if (!button) return;
    closeMoreMenu(false);
    button.classList.remove('hidden');
@@ -1548,6 +1561,7 @@
    el.seriesMeta.textContent = count + (count === 1 ? ' episode' : ' episodes');
    el.seriesSummary.textContent = '';
    if (el.seriesTrackerBtn) el.seriesTrackerBtn.classList.add('hidden');
+   if (el.seriesMoreBtn) el.seriesMoreBtn.classList.add('hidden');
    syncSeriesPlay(sorted);
    const lead = sorted[0] || group.newest;
    if (lead && lead.has_poster) {

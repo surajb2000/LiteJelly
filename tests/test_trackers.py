@@ -780,4 +780,3 @@ class TrackerSheetTests(unittest.TestCase):
                                      {"id": self.series_id, "provider": "anilist"}, cookie=alice)
             self.assertIsNone(sheet["rows"][0]["link"])
             self.assertIsNone(self.app.progress.get_tracker_link(alice_pid, self.series_id, "anilist"))
-

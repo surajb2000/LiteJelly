@@ -140,6 +140,7 @@ LiteJelly probes every video before streaming to find the fastest, lowest-overhe
 - **"Continue Watching" Rail**: One row per series rather than one per episode, showing the next episode once you finish one.
 - **Up Next**: The next episode is offered in the corner before the current one ends - at the credits where their position is known, otherwise thirty seconds out - so the picture never goes black first. The episode keeps playing behind it, and dismissing it leaves it dismissed.
 - **Mark as watched**: A toggle on every episode row, for the one you watched somewhere else or abandoned halfway.
+- **Watch trackers (AniList, MyAnimeList, Trakt)**: Each viewer connects their own accounts in **User settings** and links titles from the **Trackers** button on a show, film or extension title. The sheet lists only that viewer's connected trackers; searching shows cover, type, airing status, dates, score and synopsis. A linked entry can be edited in place: status, episodes watched, score, start and finish dates (Trakt: rating). Syncing goes both ways but only forward: episodes a tracker has seen are marked watched here, and trackers behind LiteJelly (or behind each other) are moved up, when you link a title, open the sheet, or open the show (at most every 10 minutes). Lowering the episode count by hand in the sheet sets it for that title everywhere. Links are per viewer; AniList and MyAnimeList count episodes within one season, so link each season to its own entry as on those sites.
 - **Player controls grouped by purpose**: Previous and next together, picture and sound settings together. Only the two controls that report a value carry a word; the rest are icons, with the chosen subtitle track named on the button and cut to fit.
 - **Skip Intro / Skip Credits**: Taken from the file's own chapter markers when it has them, and from a shared database when it does not. The segments are also drawn on the seek bar, so you can see where the intro and the credits are before you reach them.
 - **Artwork in its own shape**: Posters are portrait, episode stills are landscape. Forcing both into one box is what cropped posters to a slice and made every episode of a show look identical.
@@ -247,7 +248,8 @@ lucid-fermi/
 │   ├── streaming.py        # Per-viewer ranges, buffered output and process cleanup
 │   ├── subtitles.py        # Sidecar discovery, SRT/ASS parsing, VTT/ASS shifting, font extraction
 │   ├── thumbnails.py       # Single-flight thumbnail worker pool with fallback seeking
-│   ├── tracker_routes.py   # Per-user AniList / MAL / Trakt OAuth & item match routes
+│   ├── tracker_routes.py   # Per-user AniList / MAL / Trakt OAuth, search and tracker-sheet routes
+│   ├── tracker_sheet.py    # Per-viewer tracker links, live list entries and forward-only two-way sync
 │   ├── tracker_sync.py     # Automatic background watch-progress scrobbling worker
 │   ├── trackers.py         # AniList, MyAnimeList, and Trakt.tv API clients
 │   ├── trickplay.py        # Sprite sheets of frames for the seek-bar preview
@@ -263,6 +265,8 @@ lucid-fermi/
 │   ├── player-session.js   # Playback lifetime, operation cancellation and held timeline
 │   ├── player-stats.js     # Lazy: live bottleneck diagnostics overlay (browser, server, network)
 │   ├── identify.js         # Lazy: viewer Identify dialog for unrecognized items
+│   ├── tracker-sheet.js    # Lazy: tracker sheet (link, search, edit entries) for library & extensions
+│   ├── tracker-sheet.css   # Styles loaded with the tracker sheet
 │   ├── subtitles.js        # JASSUB WASM ASS renderer, DOM cue fallback, OpenSubtitles & timing
 │   ├── transport.js        # Direct, MediaSource buffered, HLS, and classic stream transports
 │   ├── admin.html          # Admin console & 3-step onboarding UI, served at /admin

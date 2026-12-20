@@ -126,31 +126,6 @@
     </section>
   </main>
 
-  <!-- Tracker Match Modal -->
-  <div id="ext-tracker-modal" class="ext-modal" role="dialog" aria-modal="true" aria-labelledby="ext-tracker-title" hidden>
-    <div class="ext-modal-card">
-      <div class="ext-modal-head">
-        <h2 id="ext-tracker-title">Link watch trackers</h2>
-        <button type="button" class="ext-btn" id="ext-tracker-close" aria-label="Close">✕</button>
-      </div>
-      <div class="ext-modal-row">
-        <select id="ext-tracker-provider" aria-label="Tracker provider">
-          <option value="anilist">AniList</option>
-          <option value="mal">MyAnimeList</option>
-          <option value="trakt">Trakt.tv</option>
-        </select>
-        <input type="search" id="ext-tracker-query" placeholder="Search title on tracker…">
-        <button type="button" class="ext-btn primary" id="ext-tracker-search-btn">Search</button>
-      </div>
-      <div id="ext-tracker-current" class="ext-muted ext-tracker-current"></div>
-      <div id="ext-tracker-results" class="ext-tracker-results"></div>
-      <div class="ext-modal-foot">
-        <button type="button" class="ext-btn" id="ext-tracker-sync-btn">Sync watched progress now</button>
-        <a class="ext-btn" href="/user#trackers">Manage tracker accounts</a>
-      </div>
-    </div>
-  </div>
-
   <script src="/static/extensions.js"></script>
 </body>
 </html>

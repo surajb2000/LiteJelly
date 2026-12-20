@@ -996,7 +996,6 @@ body.auth-screen #topbar,body.auth-screen #library{display:none;}
 .theme-custom-wrap input[type="color"]::-webkit-color-swatch-wrapper{padding:0;}
 .theme-custom-wrap input[type="color"]::-webkit-color-swatch{border:0;border-radius:50%;}
 .theme-custom-wrap input[type="color"]::-moz-color-swatch{border:0;border-radius:50%;}
-.tracker-section + .tracker-section{margin-top:var(--space-4);padding-top:14px;border-top:1px solid var(--border-subtle);}
 .tracker-accounts-list{display:flex;flex-direction:column;margin-bottom:10px;}
 .tracker-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px var(--space-3);border-radius:var(--radius-sm);border:1px solid var(--border-subtle);background:var(--hover-bg);}
 .tracker-row + .tracker-row{margin-top:var(--space-2);}
