@@ -214,14 +214,18 @@
         if (serial !== hls.serial || !data || !data.fatal) return;
         const status = data.response && data.response.code;
         if (plan.ext_hls_vod && status >= 400) {
-          let detail = 'HTTP ' + status;
-          try {
-            const raw = data.response && data.response.data;
-            const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-            if (parsed && parsed.error) detail = parsed.error;
-          } catch (err) { /* keep HTTP status */ }
           if (ctx.showBuffering) ctx.showBuffering(false);
-          if (ctx.showToast) ctx.showToast('Stream failed: ' + detail, 6000);
+          const report = detail => { if (ctx.showToast) ctx.showToast('Stream failed: ' + detail, 8000); };
+          const failedUrl = (data.context && data.context.url) || (data.frag && data.frag.url) || data.url || '';
+          // hls.js drops error bodies, so ask the proxy once for its JSON reason.
+          if (failedUrl && failedUrl.indexOf('/media/ext/') !== -1) {
+            fetch(failedUrl, { cache: 'no-store' })
+              .then(r => r.json())
+              .then(j => report((j && j.error) || ('HTTP ' + status)))
+              .catch(() => report('HTTP ' + status));
+          } else {
+            report('HTTP ' + status);
+          }
           return;
         }
         if (status === 410) {

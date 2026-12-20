@@ -234,6 +234,25 @@ def proxy_hls_playlist(
     )
 
 
+def _segment_content_type(url: str, upstream: str) -> str:
+    """Pick a media type for an HLS segment or key.
+
+    Some CDNs disguise MPEG-TS segments as images, text or HTML, so only media
+    types are passed through; anything else is inferred from the path.
+    """
+    ctype = str(upstream or "").split(";")[0].strip().lower()
+    if ctype.startswith(("video/", "audio/")) or ctype == "application/octet-stream":
+        return ctype
+    low = str(url or "").lower().split("?", 1)[0]
+    if low.endswith((".m4s", ".mp4", ".cmfv", ".cmfa")):
+        return "video/iso.segment"
+    if low.endswith(".aac"):
+        return "audio/aac"
+    if low.endswith((".key", ".bin")):
+        return "application/octet-stream"
+    return "video/mp2t"
+
+
 def proxy_hls_asset(
     sink: ResponseSink,
     url: str,
@@ -253,15 +272,7 @@ def proxy_hls_asset(
 
     with resp:
         resp_hdrs = getattr(resp, "headers", None) or {}
-        ctype = (resp_hdrs.get("Content-Type") or "").split(";")[0].strip()
-        if not ctype:
-            low = url.lower().split("?", 1)[0]
-            if low.endswith(".ts"):
-                ctype = "video/mp2t"
-            elif low.endswith((".m4s", ".mp4")):
-                ctype = "video/iso.segment"
-            else:
-                ctype = "application/octet-stream"
+        ctype = _segment_content_type(url, resp_hdrs.get("Content-Type") or "")
         headers: dict[str, Any] = {
             "Content-Type": ctype,
             "Cache-Control": "no-store",

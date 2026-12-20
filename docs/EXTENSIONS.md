@@ -70,14 +70,13 @@ Example `manifest.json`:
 | `nsfw` | No | Boolean. NSFW sources are hidden unless `extensions_allow_nsfw` is enabled. |
 | `description` | No | Summary text (max 400 chars). |
 | `icon` | No | HTTPS URL or relative path inside the bundle. Unsafe paths are ignored. |
-| `allowed_hosts` | No | List of exact hostnames (subdomains are matched automatically, e.g. `example.net` allows `cdn.example.net`). Include **every** host used for scraping, API calls, posters/banners, episode thumbnails, subtitles, embed pages, playlists, and video segments. |
+| `allowed_hosts` | No | Hostnames your source is known to use (subdomains match automatically). **Advisory by default**: streaming CDNs rotate domains constantly, so — like Aniyomi — LiteJelly does not block undeclared hosts unless `strict_hosts` is `true`. |
+| `strict_hosts` | No | Boolean (default `false`). When `true`, scraping, artwork, playlists, segments and subtitles are restricted to `allowed_hosts` (plus `cls.allowed_hosts`). Use it for sources with stable, known hosts. |
 | `required_packages` | No | Optional pip packages (`beautifulsoup4`, `cryptography`, etc.). Missing packages block execution with a clear HTTP `424` install hint instead of crashing LiteJelly. |
 
-> **Keep `manifest.json` and your class attributes in sync.**
-> LiteJelly merges `manifest["allowed_hosts"]` with `cls.allowed_hosts` during
-> source loading and video resolution, while artwork/browse/details routes use
-> `manifest["allowed_hosts"]` stored in `ext_installed`. Always list poster and
-> thumbnail CDN hosts in `manifest.json`.
+> **SSRF protection always applies.** Whether or not `strict_hosts` is set, every
+> extension request and media proxy request must be `https://` on port 443, resolve
+> only to public IP addresses, and pass re-validation on every redirect.
 
 ## 2. Implementing an `AnimeSource`
 
@@ -215,6 +214,10 @@ class MySource(AnimeSource):
 
 - **`self.http` (`HttpClient`)**: SSRF-protected client routed through `litejelly.net.open_remote`.
   - Methods: `request()`, `get()`, `post()`, `get_json()`, `get_html()` (returns `ExtDocument`, using BeautifulSoup4 if installed or LiteJelly's zero-dependency stdlib CSS selector parser).
+  - Keeps a per-source cookie jar (session cookies set by a site are sent back automatically) and transparently decodes `gzip`/`deflate` responses (capped at 32 MiB decoded).
+- **`default_headers()`**: Override to return headers merged into every request from your source (Aniyomi's `headersBuilder()`), e.g. `{"Referer": f"{self.base_url}/"}`. Evaluated per request, so it may use attributes set after `super().__init__()`.
+- **`image_headers()`**: Headers LiteJelly sends when proxying your posters, banners and episode thumbnails (defaults to `default_headers()`). Use it for hotlink-protected image CDNs.
+- **`resolve_parallel(fn, items, max_workers=4, timeout=30.0)`**: Runs `fn(item)` concurrently and returns `(results_in_input_order, [(item, exception), ...])`. Use it in `video_links()` to resolve several servers at once so one slow mirror cannot stall playback.
 - **`self.hosters` (`BaseHosterRegistry`)**: Dispatches embed URLs to registered hoster extractors with a generic HTML5/M3U8 fallback.
   - Always match custom extractors by verified **hostname** (never by server display label or loose path substrings like `"/stream/"`).
 - **`litejelly.ext_crypto`**: Optional `cryptography`-backed AES helpers. Raises `ExtensionDependencyError` with an install hint when missing.
@@ -287,7 +290,7 @@ All installation actions are admin-only (**Admin → Extensions**):
 
 - **HTTPS public origins only**: Local HTTP media servers, LAN IPs, and non-443 ports are blocked by `validate_remote_url`.
 - **No automated runtime sandbox**: Extensions share the server process and Python environment.
-- **No artwork custom headers from metadata routes**: Currently `/api/extensions/browse`, `/details`, `/global-search`, and `/library` tokenize `poster_url` / `banner_url` / `thumbnail_url` without extension-supplied headers. Image hosts must serve artwork with the default `LiteJelly/1.0` `User-Agent` (no hotlink `Referer` check).
+- **Disguised HLS segments**: Some CDNs serve MPEG-TS segments labelled as images or text. The segment proxy only passes through `video/*`, `audio/*` and `application/octet-stream`; anything else is served as `video/mp2t` (or `video/iso.segment` for `.m4s`/`.mp4`).
 - **Proxy size caps**:
   - Playlists (`.m3u8`): 4 MiB max
   - Subtitles: 4 MiB max
@@ -306,9 +309,9 @@ All installation actions are admin-only (**Admin → Extensions**):
 
 | Symptom | Likely Cause | Fix |
 | --- | --- | --- |
-| Posters return `502: Remote destination is not allowed` | Image CDN hostname missing from `manifest.json` `allowed_hosts` | Add the exact CDN hostname to `manifest.json` and reinstall the bundle. |
+| Posters or streams return `502: Remote destination is not allowed` | URL is `http://`, uses a non-443 port, resolves to a private/LAN address, or the manifest sets `strict_hosts: true` and the host is not in `allowed_hosts` | Use HTTPS public hosts; with `strict_hosts`, add the exact host to `allowed_hosts` and reinstall. |
 | `424 Failed Dependency` | Missing optional pip package listed in `required_packages` | Install the reported package in LiteJelly's Python environment and retry. |
-| `502: No playable servers` with `Remote destination is not allowed` | Embed/API/CDN host missing from `allowed_hosts`, or URL is `http://` / non-443 | Inspect the sanitized `(provider, stage, host)` error and verify HTTPS + `allowed_hosts`. |
+| Player toast `Stream failed: Failed to fetch HLS playlist (<host>): ...` | The CDN rejected or could not serve the playlist | The host in the message is the failing CDN; check the reason (HTTP status, TLS, `strict_hosts`) and try another server from the Server menu. |
 | `502` with `HTTP 403` | Upstream rejected `urllib` request, missing `Referer`/`Origin`, or anti-bot challenge | Verify which stage failed (`embed_lookup`, `embed_fetch`, `get_sources`, `hoster_resolve`) and check headers/mirror. |
 | Quality menu only shows `Auto` | Source returned a single `Auto` HLS/MP4 URL and `hls.js` has not parsed multiple levels (or native HLS is active) | Normal for single-bitrate streams; if the master playlist has variants, verify `hls.js` is used. |
 | Changes to an installed extension don't appear | Server is running cached module/results | Reinstall the ZIP/folder in Admin → Extensions (which clears caches) and restart LiteJelly if needed. |

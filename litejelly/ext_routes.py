@@ -25,14 +25,14 @@ def _tokenize_artwork(app, raw_url: str, *, allowed_hosts: tuple[str, ...] = (),
     return "/media/ext/art?" + urllib.parse.urlencode({"tok": tok})
 
 
-def _rewrite_anime_images(app, item: dict, *, allowed_hosts: tuple[str, ...] = ()) -> dict:
+def _rewrite_anime_images(app, item: dict, *, allowed_hosts: tuple[str, ...] = (), headers: dict | None = None) -> dict:
     out = dict(item)
     if out.get("poster_url", "").startswith(("http://", "https://")):
-        proxied = _tokenize_artwork(app, out["poster_url"], allowed_hosts=allowed_hosts)
+        proxied = _tokenize_artwork(app, out["poster_url"], allowed_hosts=allowed_hosts, headers=headers)
         if proxied:
             out["poster_url"] = proxied
     if out.get("banner_url", "").startswith(("http://", "https://")):
-        proxied_banner = _tokenize_artwork(app, out["banner_url"], allowed_hosts=allowed_hosts)
+        proxied_banner = _tokenize_artwork(app, out["banner_url"], allowed_hosts=allowed_hosts, headers=headers)
         if proxied_banner:
             out["banner_url"] = proxied_banner
     return out
@@ -111,13 +111,16 @@ class ExtRoutes:
         app = h.app
         try:
             rec = app.extensions.require_profile_access(profile, ext_id)
-            allowed_hosts = tuple(rec.get("allowed_hosts") or ())
             result = app.extensions.browse(profile, ext_id, mode=mode, query=q, page=page, filters=filters)
         except Exception as exc:
             _handle_ext_error(h, exc)
             return
 
-        result["items"] = [_rewrite_anime_images(app, item, allowed_hosts=allowed_hosts) for item in result["items"]]
+        hosts, img_headers = app.extensions.artwork_policy(rec)
+        result["items"] = [
+            _rewrite_anime_images(app, item, allowed_hosts=hosts, headers=img_headers)
+            for item in result["items"]
+        ]
         h.send_json(result)
 
     @staticmethod
@@ -137,16 +140,18 @@ class ExtRoutes:
         app = h.app
         try:
             rec = app.extensions.require_profile_access(profile, ext_id)
-            allowed_hosts = tuple(rec.get("allowed_hosts") or ())
             payload = app.extensions.details(profile, ext_id, item_id)
         except Exception as exc:
             _handle_ext_error(h, exc)
             return
 
-        payload["anime"] = _rewrite_anime_images(app, payload["anime"], allowed_hosts=allowed_hosts)
+        hosts, img_headers = app.extensions.artwork_policy(rec)
+        payload["anime"] = _rewrite_anime_images(app, payload["anime"], allowed_hosts=hosts, headers=img_headers)
         for ep in payload["episodes"]:
             if ep.get("thumbnail_url", "").startswith(("http://", "https://")):
-                ep["thumbnail_url"] = _tokenize_artwork(app, ep["thumbnail_url"], allowed_hosts=allowed_hosts)
+                ep["thumbnail_url"] = _tokenize_artwork(
+                    app, ep["thumbnail_url"], allowed_hosts=hosts, headers=img_headers,
+                )
         h.send_json(payload)
 
     @staticmethod
@@ -165,8 +170,11 @@ class ExtRoutes:
         groups = app.extensions.global_search(profile, q)
         for grp in groups:
             rec = app.progress.get_installed_extension(grp["ext_id"]) or {}
-            allowed_hosts = tuple(rec.get("allowed_hosts") or ())
-            grp["items"] = [_rewrite_anime_images(app, item, allowed_hosts=allowed_hosts) for item in grp["items"]]
+            hosts, img_headers = app.extensions.artwork_policy(rec)
+            grp["items"] = [
+                _rewrite_anime_images(app, item, allowed_hosts=hosts, headers=img_headers)
+                for item in grp["items"]
+            ]
         h.send_json({"results": groups})
 
     @staticmethod
@@ -186,9 +194,11 @@ class ExtRoutes:
         ]
         for row in rows:
             rec = app.progress.get_installed_extension(row["ext_id"]) or {}
-            hosts = tuple(rec.get("allowed_hosts") or ())
+            hosts, img_headers = app.extensions.artwork_policy(rec)
             if row.get("poster_url", "").startswith(("http://", "https://")):
-                row["poster_url"] = _tokenize_artwork(app, row["poster_url"], allowed_hosts=hosts)
+                row["poster_url"] = _tokenize_artwork(
+                    app, row["poster_url"], allowed_hosts=hosts, headers=img_headers,
+                )
             row["item_key"] = f"ext:{row['ext_id']}:" + __import__("hashlib").sha256(
                 f"{row['ext_id']}\0{row['item_id']}".encode("utf-8")
             ).hexdigest()[:16]

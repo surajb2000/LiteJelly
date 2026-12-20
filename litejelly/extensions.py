@@ -202,6 +202,7 @@ def _load_manifest(ext_dir: Path) -> dict[str, Any]:
         "icon": icon,
         "description": str(manifest.get("description") or "").strip()[:400],
         "allowed_hosts": [str(h).strip() for h in allowed_hosts if str(h).strip()],
+        "strict_hosts": bool(manifest.get("strict_hosts", False)),
         "required_packages": [str(p).strip() for p in required_pkgs if str(p).strip()],
     }
 
@@ -657,6 +658,7 @@ class ExtensionManager:
             icon=meta["icon"],
             description=meta["description"],
             allowed_hosts=meta["allowed_hosts"],
+            strict_hosts=meta["strict_hosts"],
             required_packages=meta["required_packages"],
             allowed_profile_ids=allowed_profile_ids,
         )
@@ -685,6 +687,7 @@ class ExtensionManager:
                     icon=meta["icon"],
                     description=meta["description"],
                     allowed_hosts=meta["allowed_hosts"],
+                    strict_hosts=meta["strict_hosts"],
                     required_packages=merged_pkgs,
                     allowed_profile_ids=allowed_profile_ids,
                 )
@@ -866,11 +869,40 @@ class ExtensionManager:
             raise ExtensionAccessError("You do not have permission to use this extension.")
         return rec
 
+    @staticmethod
+    def host_policy(record: dict[str, Any] | None, cls_hosts: tuple[str, ...] = ()) -> tuple[str, ...]:
+        """Hosts an extension's outbound and media requests are restricted to.
+
+        Empty means any public HTTPS host. Streaming CDNs rotate domains too often
+        for a static list, so ``allowed_hosts`` is advisory unless the manifest
+        opts into ``strict_hosts``. ``net.validate_remote_url`` always enforces
+        HTTPS, port 443, public addresses and checked redirects either way.
+        """
+        if not record or not record.get("strict_hosts"):
+            return ()
+        return tuple(dict.fromkeys([*(record.get("allowed_hosts") or ()), *cls_hosts]))
+
+    def artwork_policy(self, record: dict[str, Any] | None) -> tuple[tuple[str, ...], dict[str, str]]:
+        """Host policy plus optional source ``image_headers()`` for artwork proxy tokens."""
+        if not record:
+            return (), {}
+        headers: dict[str, str] = {}
+        cls_hosts: tuple[str, ...] = ()
+        try:
+            src = self._get_source(record["id"])
+            cls_hosts = tuple(getattr(src, "allowed_hosts", ()) or ())
+            raw = src.image_headers() or {}
+            if isinstance(raw, dict):
+                headers = {str(k): str(v) for k, v in raw.items() if k and v is not None}
+        except Exception:
+            headers = {}
+        return self.host_policy(record, cls_hosts), headers
+
     def _load_source(self, record: dict[str, Any]) -> AnimeSource:
         ext_id = record["id"]
         if record["source_dir"] == "__builtin__:custom_feed":
             http = HttpClient(
-                allowed_hosts=tuple(record.get("allowed_hosts") or ()),
+                allowed_hosts=self.host_policy(record),
                 _opener=self._remote_opener,
             )
             return CustomFeedSource(http=http, settings=record.get("settings") or {}, hosters=self._hosters)
@@ -898,8 +930,7 @@ class ExtensionManager:
 
         cls = _find_source_class(mod, record.get("class_name") or "")
         cls_hosts = tuple(getattr(cls, "allowed_hosts", ()) or ())
-        allowed_hosts = tuple(dict.fromkeys([*(record.get("allowed_hosts") or ()), *cls_hosts]))
-        http = HttpClient(allowed_hosts=allowed_hosts, _opener=self._remote_opener)
+        http = HttpClient(allowed_hosts=self.host_policy(record, cls_hosts), _opener=self._remote_opener)
         return cls(http=http, settings=record.get("settings") or {}, hosters=self._hosters)
 
     def _get_source(self, ext_id: str) -> AnimeSource:
@@ -1034,9 +1065,7 @@ class ExtensionManager:
         src = self._get_source(ext_id)
         sources = src.video_links(idx["episode_id"])
         rec = self.store.get_installed_extension(ext_id)
-        allowed_hosts = tuple(rec.get("allowed_hosts") or ()) if rec else ()
-        cls_hosts = tuple(getattr(src, "allowed_hosts", ()) or ())
-        eff_hosts = tuple(dict.fromkeys([*allowed_hosts, *cls_hosts]))
+        eff_hosts = self.host_policy(rec, tuple(getattr(src, "allowed_hosts", ()) or ()))
 
         resolved = {
             "episode": idx,

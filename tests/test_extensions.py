@@ -817,5 +817,82 @@ class MirrorSource(AnimeSource):
         self.assertEqual(len(status["settings_schema"][0]["options"]), 2)
 
 
+class ExtensionNetworkPolicyTests(unittest.TestCase):
+    """Aniyomi-style networking: advisory host lists, cookies, gzip, parallel resolution."""
+
+    def test_allowed_hosts_are_advisory_unless_manifest_opts_into_strict(self):
+        rec = {"allowed_hosts": ["site.example.test"], "strict_hosts": False}
+        self.assertEqual(ExtensionManager.host_policy(rec, ("cls.example.test",)), ())
+        rec["strict_hosts"] = True
+        self.assertEqual(
+            ExtensionManager.host_policy(rec, ("cls.example.test",)),
+            ("site.example.test", "cls.example.test"),
+        )
+        self.assertEqual(ExtensionManager.host_policy(None), ())
+
+    def test_strict_hosts_round_trips_through_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(app_dir=Path(tmp))
+            (Path(tmp) / "data").mkdir(parents=True, exist_ok=True)
+            store = ProgressStore(cfg.db_path)
+            try:
+                mgr = ExtensionManager(store, cfg)
+                manifest = dict(SAMPLE_EXT_MANIFEST, strict_hosts=True)
+                info = mgr.install_zip_bytes(_make_zip_bytes({
+                    "manifest.json": json.dumps(manifest).encode("utf-8"),
+                    "source.py": SAMPLE_EXT_PY.encode("utf-8"),
+                }))
+                self.assertTrue(info["strict_hosts"])
+                rec = store.get_installed_extension("mock_sample")
+                self.assertIn("cdn.example.test", ExtensionManager.host_policy(rec))
+            finally:
+                store.close()
+
+    def test_http_client_keeps_cookies_merges_source_headers_and_decodes_gzip(self):
+        import gzip
+
+        seen: list[dict[str, str]] = []
+
+        def opener(req, _t, _h):
+            seen.append({k.lower(): v for k, v in req.header_items()})
+            if len(seen) == 1:
+                resp = _FakeResp(gzip.compress(b"hello"), headers={"Content-Encoding": "gzip"})
+                resp.info = lambda: _Msg({"Set-Cookie": "sid=abc; Path=/"})
+                return resp
+            return _FakeResp(b"second")
+
+        class _Msg(dict):
+            def get_all(self, name, default=None):
+                val = self.get(name)
+                return [val] if val is not None else default
+
+        http = HttpClient(_opener=opener)
+        http.header_provider = lambda: {"Referer": "https://site.example.test/"}
+        self.assertEqual(http.get("https://site.example.test/a"), "hello")
+        self.assertEqual(http.get("https://site.example.test/b"), "second")
+        self.assertEqual(seen[0]["referer"], "https://site.example.test/")
+        self.assertIn("gzip", seen[0]["accept-encoding"])
+        self.assertEqual(seen[1].get("cookie"), "sid=abc")
+
+    def test_resolve_parallel_keeps_order_and_reports_failures(self):
+        def work(n):
+            if n == 2:
+                raise ValueError("boom")
+            return n * 10
+
+        results, failures = ext_sdk.AnimeSource.resolve_parallel(work, [1, 2, 3])
+        self.assertEqual(results, [10, None, 30])
+        self.assertEqual([item for item, _exc in failures], [2])
+
+    def test_disguised_hls_segments_get_a_media_content_type(self):
+        self.assertEqual(ext_proxy._segment_content_type("https://c.test/s1.jpg", "image/jpeg"), "video/mp2t")
+        self.assertEqual(
+            ext_proxy._segment_content_type("https://c.test/x", "text/vnd.trolltech.linguist; charset=utf-8"),
+            "video/mp2t",
+        )
+        self.assertEqual(ext_proxy._segment_content_type("https://c.test/s.m4s", ""), "video/iso.segment")
+        self.assertEqual(ext_proxy._segment_content_type("https://c.test/s.ts", "video/mp2t"), "video/mp2t")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -299,6 +299,9 @@ class ProgressStore:
                 updated_at   REAL NOT NULL
             )
         """)
+        ext_inst_cols = {row[1] for row in self._conn.execute("PRAGMA table_info(ext_installed)")}
+        if "strict_hosts" not in ext_inst_cols:
+            self._conn.execute("ALTER TABLE ext_installed ADD COLUMN strict_hosts INTEGER NOT NULL DEFAULT 0")
         ext_ep_cols = {row[1] for row in self._conn.execute("PRAGMA table_info(ext_episode_index)")}
         if "item_key" not in ext_ep_cols:
             self._conn.execute("ALTER TABLE ext_episode_index ADD COLUMN item_key TEXT NOT NULL DEFAULT ''")
@@ -1514,6 +1517,7 @@ class ProgressStore:
             "icon": row["icon"],
             "description": row["description"],
             "allowed_hosts": _load_json(row["allowed_hosts_json"], []),
+            "strict_hosts": bool(row["strict_hosts"]),
             "required_packages": _load_json(row["required_packages_json"], []),
             "settings": _load_json(row["settings_json"], {}),
             "installed_at": row["installed_at"],
@@ -1554,6 +1558,7 @@ class ProgressStore:
         icon: str = "",
         description: str = "",
         allowed_hosts: list[str] | tuple[str, ...] = (),
+        strict_hosts: bool = False,
         required_packages: list[str] | tuple[str, ...] = (),
         settings: dict | None = None,
         allowed_profile_ids: list[int] | None = None,
@@ -1584,8 +1589,8 @@ class ProgressStore:
                     id, repo_id, name, pkg, version, sdk_version, lang, nsfw,
                     enabled, pinned, source_dir, entry, class_name, icon, description,
                     allowed_hosts_json, required_packages_json, settings_json,
-                    installed_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    installed_at, updated_at, strict_hosts
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     repo_id=excluded.repo_id,
                     name=excluded.name,
@@ -1600,6 +1605,7 @@ class ProgressStore:
                     icon=excluded.icon,
                     description=excluded.description,
                     allowed_hosts_json=excluded.allowed_hosts_json,
+                    strict_hosts=excluded.strict_hosts,
                     required_packages_json=excluded.required_packages_json,
                     settings_json=excluded.settings_json,
                     updated_at=excluded.updated_at
@@ -1611,7 +1617,7 @@ class ProgressStore:
                     str(source_dir), str(entry or "source.py"), str(class_name or ""),
                     str(icon or ""), str(description or ""),
                     hosts_json, pkgs_json, settings_json,
-                    eff_installed_at, now,
+                    eff_installed_at, now, 1 if strict_hosts else 0,
                 ),
             )
 

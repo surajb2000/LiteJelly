@@ -7,12 +7,15 @@ external packages at baseline.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
+from http.cookiejar import CookieJar
 import json
 import re
-from typing import Any
+from typing import Any, Callable, Iterable
 from urllib.parse import urlencode, urljoin
 import urllib.request
+import zlib
 
 from .ext_crypto import CRYPTOGRAPHY_AVAILABLE, CRYPTOGRAPHY_VERSION, ExtensionDependencyError
 from .ext_dom import BS4_AVAILABLE, BS4_VERSION, ExtDocument, require_bs4
@@ -23,6 +26,25 @@ SDK_VERSION = 1
 _M3U8_RE = re.compile(r"""https?://[^\s"'<>]+?\.m3u8(?:\?[^\s"'<>]*)?""", re.IGNORECASE)
 _MP4_RE = re.compile(r"""https?://[^\s"'<>]+?\.(?:mp4|webm|mkv)(?:\?[^\s"'<>]*)?""", re.IGNORECASE)
 _EXT_SAFE_MIME_VIDEO = ("mp4", "webm", "hls", "m3u8", "mkv")
+MAX_DECODED_BODY_BYTES = 32 * 1024 * 1024
+
+
+def _decode_body(body: bytes, content_encoding: str) -> bytes:
+    """Decode gzip/deflate response bodies with a bounded output size."""
+    enc = str(content_encoding or "").strip().lower()
+    if not body or enc not in ("gzip", "x-gzip", "deflate"):
+        return body
+    attempts = [zlib.MAX_WBITS | 16] if "gzip" in enc else [zlib.MAX_WBITS, -zlib.MAX_WBITS]
+    for wbits in attempts:
+        try:
+            decoder = zlib.decompressobj(wbits)
+            out = decoder.decompress(body, MAX_DECODED_BODY_BYTES)
+        except zlib.error:
+            continue
+        if decoder.unconsumed_tail:
+            raise ValueError("Decoded response exceeds safety limit")
+        return out
+    return body
 
 
 def optional_dependency_status() -> dict[str, dict[str, Any]]:
@@ -226,6 +248,10 @@ class HttpClient:
     Routes requests through ``net.open_remote`` by default. Unit tests may inject
     a custom callable ``_opener(request, timeout, allowed_hosts)`` for local mock
     fixtures without bypassing production SSRF checks.
+
+    Like Aniyomi's shared OkHttp client, it keeps a per-source cookie jar,
+    transparently decodes gzip/deflate bodies, and merges the owning source's
+    ``default_headers()`` into every request.
     """
 
     def __init__(
@@ -239,11 +265,14 @@ class HttpClient:
         self.allowed_hosts = tuple(allowed_hosts)
         self.default_headers: dict[str, str] = {
             "User-Agent": "LiteJelly-Extension/1.0 (+https://github.com/suraj/LiteJelly)",
+            "Accept-Encoding": "gzip, deflate",
         }
         if default_headers:
             self.default_headers.update(default_headers)
         self.timeout = timeout
         self._opener = _opener
+        self.cookies = CookieJar()
+        self.header_provider: Callable[[], dict[str, str]] | None = None
 
     def _merge_url_params(self, url: str, params: dict[str, Any] | None) -> str:
         if not params:
@@ -264,6 +293,8 @@ class HttpClient:
     ) -> tuple[int, dict[str, str], bytes]:
         target_url = self._merge_url_params(url, params)
         req_headers = dict(self.default_headers)
+        if self.header_provider is not None:
+            req_headers.update(self.header_provider() or {})
         if headers:
             req_headers.update(headers)
 
@@ -284,6 +315,7 @@ class HttpClient:
             method=method.upper(),
         )
         eff_timeout = self.timeout if timeout is None else timeout
+        self.cookies.add_cookie_header(req)
         if self._opener is not None:
             resp = self._opener(req, eff_timeout, self.allowed_hosts)
         else:
@@ -293,7 +325,11 @@ class HttpClient:
             status = getattr(resp, "status", 200)
             resp_headers = {k.lower(): v for k, v in resp.headers.items()} if getattr(resp, "headers", None) else {}
             body = resp.read()
-        return int(status), resp_headers, body
+            try:
+                self.cookies.extract_cookies(resp, req)
+            except (AttributeError, TypeError):
+                pass
+        return int(status), resp_headers, _decode_body(body, resp_headers.get("content-encoding", ""))
 
     def get(
         self,
@@ -484,6 +520,54 @@ class AnimeSource:
         self.http = http or HttpClient(allowed_hosts=self.allowed_hosts)
         self.settings: dict[str, Any] = dict(settings or {})
         self.hosters = hosters or BaseHosterRegistry()
+        # Bound late so subclasses may read attributes they set after super().__init__().
+        self.http.header_provider = self.default_headers
+
+    def default_headers(self) -> dict[str, str]:
+        """Headers merged into every request from this source (Aniyomi ``headersBuilder``)."""
+        return {}
+
+    def image_headers(self) -> dict[str, str]:
+        """Headers LiteJelly sends when proxying this source's posters and thumbnails."""
+        return self.default_headers()
+
+    @staticmethod
+    def resolve_parallel(
+        fn: Callable[[Any], Any],
+        items: Iterable[Any],
+        *,
+        max_workers: int = 4,
+        timeout: float = 30.0,
+    ) -> tuple[list[Any], list[tuple[Any, BaseException]]]:
+        """Run ``fn(item)`` concurrently and return (results in input order, failures).
+
+        Results for failed or timed-out items are ``None``. Use it to resolve
+        several stream servers at once so one slow mirror cannot stall playback.
+        """
+        work = list(items)
+        if not work:
+            return [], []
+        pool = ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(work))))
+        futures = [pool.submit(fn, item) for item in work]
+        try:
+            wait(futures, timeout=timeout)
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        results: list[Any] = []
+        failures: list[tuple[Any, BaseException]] = []
+        for item, fut in zip(work, futures):
+            if not fut.done():
+                fut.cancel()
+                results.append(None)
+                failures.append((item, TimeoutError("Timed out")))
+                continue
+            exc = fut.exception()
+            if exc is not None:
+                results.append(None)
+                failures.append((item, exc))
+            else:
+                results.append(fut.result())
+        return results, failures
 
     def filters(self) -> list[ExtFilter]:
         return []
