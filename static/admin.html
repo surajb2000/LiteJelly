@@ -688,7 +688,10 @@
     <!-- Extensions -->
     <div class="panel" id="panel-extensions" role="tabpanel" hidden>
       <section class="card">
-        <h2>Extension runtime &amp; optional Python packages</h2>
+        <div class="ext-card-title-row">
+          <h2>Extension runtime</h2>
+          <a class="btn" href="/extensions">Open Extensions hub ↗</a>
+        </div>
         <div class="field check">
           <label>
             <input type="checkbox" id="extensions_enabled" name="extensions_enabled">
@@ -696,7 +699,7 @@
           </label>
           <p class="hint">
             Lets permitted viewer profiles browse external Python extension repositories
-            and stream through LiteJelly's server proxy.
+            and stream through LiteJelly's server proxy. Toggle changes use the Save bar when modified.
           </p>
         </div>
         <div class="field check">
@@ -705,15 +708,18 @@
             Allow 18+ extensions
           </label>
         </div>
+        <h3 class="ext-subhead">Optional Python packages</h3>
         <div id="ext-deps-list" class="ext-deps-list"></div>
       </section>
 
       <section class="card">
-        <h2>Installed extensions &amp; viewer permissions</h2>
-        <p class="hint">
-          Installing enables access for existing users you select below. Any
-          new viewer account created later starts with no extension access until
-          you grant it here.
+        <div class="ext-card-title-row">
+          <h2>Installed extensions</h2>
+          <span class="ext-save-note">Access &amp; settings save per card</span>
+        </div>
+        <p class="hint lead">
+          Manage enabled state, viewer permissions, and extension settings (such as site mirrors)
+          for each installed source. New viewer accounts created later start with no access until granted here.
         </p>
         <div id="ext-installed-status" class="save-status" role="status"></div>
         <div id="ext-installed-list" class="ext-list"></div>
@@ -721,7 +727,7 @@
 
       <section class="card">
         <h2>Repositories &amp; packages</h2>
-        <div class="row">
+        <div class="ext-repo-grid">
           <div class="field">
             <label for="ext-repo-url">Repository index URL (<code>repo.json</code>)</label>
             <input type="url" id="ext-repo-url" placeholder="https://example.com/repo.json" spellcheck="false">
@@ -735,39 +741,60 @@
           <button type="button" class="btn primary" id="ext-repo-add">Add &amp; sync repo</button>
           <span id="ext-repo-status" class="save-status" role="status"></span>
         </div>
+
+        <h3 class="ext-subhead">Connected repositories</h3>
         <div id="ext-repo-list" class="ext-list"></div>
 
-        <h3 class="ext-subhead">Who gets access during install</h3>
-        <div id="ext-install-access" class="ext-access-row"></div>
-        <div id="ext-install-status" class="save-status" role="status"></div>
-        <div id="ext-available-list" class="ext-list"></div>
+        <div id="ext-install-access-wrap">
+          <div class="ext-section-head">
+            <h3 class="ext-subhead" style="margin:0;">Default access for newly installed extensions</h3>
+            <div class="ext-quick-links">
+              <button type="button" class="ext-link-btn" id="ext-install-all">Select all</button>
+              <button type="button" class="ext-link-btn" id="ext-install-none">None</button>
+            </div>
+          </div>
+          <div id="ext-install-access" class="ext-access-row"></div>
+        </div>
+
+        <div id="ext-available-wrap">
+          <h3 class="ext-subhead">Available packages</h3>
+          <div id="ext-install-status" class="save-status" role="status"></div>
+          <div id="ext-available-list" class="ext-list"></div>
+        </div>
       </section>
 
       <section class="card">
-        <h2>Sideload ZIP or add M3U / JSON feed</h2>
-        <div class="row">
+        <h2>Install from file or custom feed</h2>
+        <div class="ext-subsection">
+          <h3>Sideload extension archive</h3>
+          <p class="hint">Upload a <code>.zip</code> or <code>.ljext</code> bundle containing <code>manifest.json</code> and your source module.</p>
           <div class="field">
-            <label for="ext-zip-file">Upload extension archive (<code>.zip</code> / <code>.ljext</code>)</label>
-            <input type="file" id="ext-zip-file" accept=".zip,.ljext">
+            <label for="ext-zip-file">Extension archive (<code>.zip</code> / <code>.ljext</code>)</label>
+            <input type="file" id="ext-zip-file" class="ext-file-input" accept=".zip,.ljext">
           </div>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn" id="ext-zip-install">Install uploaded bundle</button>
+          <div class="actions">
+            <button type="button" class="btn primary" id="ext-zip-install">Install uploaded bundle</button>
+            <span id="ext-zip-status" class="save-status" role="status"></span>
+          </div>
         </div>
 
-        <hr class="ext-sep">
-        <div class="row">
-          <div class="field">
-            <label for="ext-feed-name">Custom feed name</label>
-            <input type="text" id="ext-feed-name" value="Custom M3U / JSON Feed" maxlength="64">
+        <div class="ext-subsection">
+          <h3>Custom M3U / JSON feed</h3>
+          <p class="hint">Add an HTTPS playlist or catalog JSON feed without writing Python.</p>
+          <div class="ext-repo-grid">
+            <div class="field">
+              <label for="ext-feed-url">Feed URL (HTTPS)</label>
+              <input type="url" id="ext-feed-url" placeholder="https://example.com/playlist.m3u8" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="ext-feed-name">Display name</label>
+              <input type="text" id="ext-feed-name" value="Custom M3U / JSON Feed" maxlength="64">
+            </div>
           </div>
-          <div class="field">
-            <label for="ext-feed-url">Self-hosted M3U / JSON feed URL</label>
-            <input type="url" id="ext-feed-url" placeholder="https://my-host.local/playlist.m3u8" spellcheck="false">
+          <div class="actions">
+            <button type="button" class="btn" id="ext-feed-install">Add custom feed extension</button>
+            <span id="ext-feed-status" class="save-status" role="status"></span>
           </div>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn" id="ext-feed-install">Add custom feed extension</button>
         </div>
       </section>
     </div>

@@ -11,7 +11,9 @@
     filters: {},
     view: 'sources',
     previousView: 'sources',
+    browseLoaded: false,
     detail: null,
+    detailItemId: '',
     trackerItemKey: '',
     trackerTitle: ''
   };
@@ -93,6 +95,9 @@
     $('ext-tab-library').setAttribute('aria-selected', viewName === 'library' ? 'true' : 'false');
     $('ext-tab-search').classList.toggle('active', viewName === 'search');
     $('ext-tab-search').setAttribute('aria-selected', viewName === 'search' ? 'true' : 'false');
+    if (viewName === 'sources' && !state.browseLoaded && state.activeExt) {
+      loadBrowse();
+    }
   }
 
   function makeCard(item, onSelect) {
@@ -247,6 +252,7 @@
         return;
       }
       var items = (res.data && res.data.items) || [];
+      state.browseLoaded = true;
       for (var i = 0; i < items.length; i++) {
         (function (item) {
           grid.appendChild(makeCard(item, function () {
@@ -270,14 +276,25 @@
 
   function playEpisode(videoId) {
     var ret = '/extensions?ext=' + encodeURIComponent(state.detail ? state.detail.ext_id : state.activeExt);
-    if (state.detail && state.detail.anime) {
-      ret += '&item=' + encodeURIComponent(state.detail.anime.id);
+    var itemRef = state.detailItemId || (state.detail && state.detail.anime ? state.detail.anime.id : '');
+    if (itemRef) {
+      ret += '&item=' + encodeURIComponent(itemRef);
     }
     window.location.href = '/?watch=' + encodeURIComponent(videoId) + '&return=' + encodeURIComponent(ret);
   }
 
-  function openDetail(extId, itemId, returnView) {
-    state.previousView = returnView || state.view;
+  function exitDetailToPrevious() {
+    var target = state.previousView === 'library' ? 'library' : (state.previousView === 'search' ? 'search' : 'sources');
+    if (window.history && window.history.replaceState) {
+      var cleanUrl = state.activeExt ? ('/extensions?ext=' + encodeURIComponent(state.activeExt)) : '/extensions';
+      window.history.replaceState({ extView: target }, '', cleanUrl);
+    }
+    showView(target);
+  }
+
+  function openDetail(extId, itemId, returnView, opts) {
+    state.previousView = returnView || (state.view === 'detail' ? state.previousView : state.view);
+    state.detailItemId = itemId;
     showAlert('');
     apiGet('/api/extensions/details?ext=' + encodeURIComponent(extId) + '&item=' + encodeURIComponent(itemId)).then(function (res) {
       if (!res.ok) {
@@ -371,7 +388,17 @@
         if (nextToPlay) { playEpisode(nextToPlay); }
       };
 
+      if (window.history && (!opts || !opts.skipHistory)) {
+        var detailUrl = '/extensions?ext=' + encodeURIComponent(extId) + '&item=' + encodeURIComponent(itemId);
+        var hState = { extView: 'detail', extId: extId, itemId: itemId, previousView: state.previousView };
+        if (window.history.state && window.history.state.extView === 'detail' && window.history.replaceState) {
+          window.history.replaceState(hState, '', detailUrl);
+        } else if (window.history.pushState) {
+          window.history.pushState(hState, '', detailUrl);
+        }
+      }
       showView('detail');
+      window.scrollTo(0, 0);
     });
   }
 
@@ -572,11 +599,21 @@
         renderSourcePills();
         renderFilters();
         if (qExt && qItem) {
-          openDetail(qExt, qItem, 'sources');
+          openDetail(qExt, qItem, 'sources', { skipHistory: true });
         } else if (state.activeExt) {
           loadBrowse();
         }
       });
+    });
+
+    window.addEventListener('popstate', function (ev) {
+      var st = ev.state || {};
+      if (st.extView === 'detail' && st.extId && st.itemId) {
+        openDetail(st.extId, st.itemId, st.previousView || 'sources', { skipHistory: true });
+      } else {
+        var target = st.extView === 'library' ? 'library' : (st.extView === 'search' ? 'search' : 'sources');
+        showView(target);
+      }
     });
 
     $('ext-tab-sources').addEventListener('click', function () { showView('sources'); });
@@ -614,7 +651,11 @@
       runGlobalSearch(($('ext-global-input').value || '').trim());
     });
     $('ext-detail-back').addEventListener('click', function () {
-      showView(state.previousView === 'library' ? 'library' : (state.previousView === 'search' ? 'search' : 'sources'));
+      if (window.history && window.history.state && window.history.state.extView === 'detail') {
+        window.history.back();
+        return;
+      }
+      exitDetailToPrevious();
     });
     $('ext-fav-btn').addEventListener('click', function () {
       if (!state.detail || !state.detail.anime) { return; }

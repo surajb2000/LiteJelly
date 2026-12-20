@@ -389,6 +389,7 @@ select:focus,
   position: absolute;
   inset: 0;
   opacity: 0.25;
+  pointer-events: none;
 }
 
 .ext-detail-art img {
@@ -399,6 +400,7 @@ select:focus,
 
 .ext-detail-body {
   position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-6);

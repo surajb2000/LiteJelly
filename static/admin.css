@@ -347,10 +347,11 @@ h2 {
   color: var(--text);
 }
 
-/* password was missing here, so every password field rendered as a white
-   browser-default box on a dark card. */
+/* password and url were missing here, so those fields rendered as white
+   browser-default boxes on a dark card. */
 input[type="text"],
 input[type="password"],
+input[type="url"],
 input[type="number"],
 input[type="search"],
 input[type="email"],
@@ -783,15 +784,27 @@ input[readonly] { color: var(--muted); }
 /* Extensions admin panel */
 .ext-deps-list {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
+}
+.ext-card-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.ext-card-title-row h2 {
+  margin: 0;
 }
 .ext-dep-row,
 .ext-card-row {
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface-low);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-4);
 }
 .ext-dep-row {
   display: flex;
@@ -799,6 +812,7 @@ input[readonly] { color: var(--muted); }
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
 }
 .ext-list {
   display: grid;
@@ -812,13 +826,33 @@ input[readonly] { color: var(--muted); }
   justify-content: space-between;
   gap: var(--space-3);
 }
+.ext-card-info {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.ext-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ext-ver-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+}
 .ext-card-meta {
   font-size: 13px;
   color: var(--muted);
-  margin-top: 2px;
+  margin-top: 4px;
+  word-break: break-word;
 }
 .ext-warn-box {
-  margin-top: var(--space-2);
+  margin-top: var(--space-3);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   border: 1px solid var(--warn-border);
@@ -826,57 +860,177 @@ input[readonly] { color: var(--muted); }
   color: var(--warn-fg);
   font-size: 13px;
 }
+.ext-section-block {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+.ext-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.ext-section-label {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.ext-quick-links {
+  display: inline-flex;
+  gap: var(--space-2);
+}
+.ext-link-btn {
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+.ext-link-btn:hover {
+  text-decoration: underline;
+}
 .ext-access-row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--line);
+  align-items: center;
+  gap: var(--space-2);
 }
 .ext-access-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: 13px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--panel-2);
   cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard),
+              background-color var(--duration-fast) var(--ease-standard);
 }
-.ext-settings-box {
+.ext-access-item:hover {
+  border-color: var(--accent);
+}
+.ext-access-item input[type="checkbox"] {
+  margin-right: 0;
+}
+.ext-section-foot {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2) var(--space-4);
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.ext-settings-box {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
   border-top: 1px solid var(--line);
+}
+.ext-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
 }
 .ext-setting-field {
   display: grid;
-  gap: 4px;
-  min-width: 210px;
+  gap: 6px;
   font-size: 13px;
 }
 .ext-setting-label {
+  font-size: 12px;
   font-weight: 600;
+  color: var(--text);
 }
 .ext-setting-field input[type="text"],
 .ext-setting-field input[type="url"],
 .ext-setting-field input[type="password"],
 .ext-setting-field select {
-  padding: 6px 10px;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
-  background: var(--surface-lowest);
+  background: var(--panel-2);
   color: var(--text);
   font: inherit;
 }
-.ext-subhead {
-  margin: var(--space-5) 0 var(--space-2);
+.ext-subsection {
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-low);
+}
+.ext-subsection + .ext-subsection {
+  margin-top: var(--space-3);
+}
+.ext-subsection h3 {
+  margin: 0 0 var(--space-1);
   font-size: 14px;
   font-weight: 600;
+}
+.ext-subsection .hint {
+  margin: 0 0 var(--space-3);
+}
+.ext-file-input {
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--line);
+  background: var(--panel-2);
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.ext-file-input::file-selector-button {
+  margin-right: var(--space-3);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ext-repo-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr);
+  gap: var(--space-3);
+}
+@media (max-width: 720px) {
+  .ext-repo-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.ext-subhead {
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
 }
 .ext-sep {
   border: 0;
   border-top: 1px solid var(--line);
   margin: var(--space-4) 0;
 }
+.ext-save-note {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0;
+}
+.ext-card-status {
+  font-size: 13px;
+  color: var(--muted);
+}
+.ext-card-status.ok { color: var(--ok); }
+.ext-card-status.error { color: var(--danger); }

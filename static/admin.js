@@ -118,6 +118,7 @@
     } catch (e) { /* private mode */ }
     if (panelId === 'panel-logs') { loadLogs(); }
     if (panelId === 'panel-extensions') { loadExtensions(); }
+    syncDirtyState();
     setAutoRefresh(panelId === 'panel-logs' && $('log-auto').checked);
   }
 
@@ -336,7 +337,9 @@
     if (!bar || !hint) { return; }
     var dirty = !!state.savedSnapshot && JSON.stringify(collect()) !== state.savedSnapshot;
     bar.classList.toggle('is-dirty', dirty);
-    text(hint, dirty ? 'Unsaved changes' : 'Saves form fields above');
+    var onExt = $('panel-extensions') && !$('panel-extensions').hidden;
+    bar.hidden = onExt && !dirty;
+    text(hint, dirty ? 'Unsaved runtime changes' : 'Saves form fields above');
   }
 
   function fillForm(settings) {
@@ -1735,6 +1738,12 @@
     if ($('ext-repo-add')) { $('ext-repo-add').addEventListener('click', addExtRepo); }
     if ($('ext-zip-install')) { $('ext-zip-install').addEventListener('click', installExtZip); }
     if ($('ext-feed-install')) { $('ext-feed-install').addEventListener('click', installCustomFeed); }
+    if ($('ext-install-all')) {
+      $('ext-install-all').addEventListener('click', function () { extSetInstallCheckboxes(true); });
+    }
+    if ($('ext-install-none')) {
+      $('ext-install-none').addEventListener('click', function () { extSetInstallCheckboxes(false); });
+    }
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && !$('picker').hidden) { closePicker(); }
     });
@@ -1824,6 +1833,19 @@
     }
   }
 
+  function extSetInstallCheckboxes(checked) {
+    var box = $('ext-install-access');
+    if (!box) { return; }
+    var cbs = box.querySelectorAll('.ext-install-profile-cb');
+    for (var i = 0; i < cbs.length; i++) { cbs[i].checked = !!checked; }
+  }
+
+  function extSetCardStatus(node, msg, kind) {
+    if (!node) { return; }
+    node.className = 'ext-card-status' + (kind ? ' ' + kind : '');
+    text(node, msg || '');
+  }
+
   function extRenderRepos() {
     var box = $('ext-repo-list');
     if (!box) { return; }
@@ -1842,13 +1864,14 @@
         var head = document.createElement('div');
         head.className = 'ext-card-head';
         var left = document.createElement('div');
+        left.className = 'ext-card-info';
         var title = document.createElement('strong');
         text(title, repo.name || repo.id);
         left.appendChild(title);
         var meta = document.createElement('div');
         meta.className = 'ext-card-meta';
         var count = (repo.manifest && repo.manifest.packages) ? repo.manifest.packages.length : 0;
-        text(meta, repo.url + ' (' + count + ' packages)');
+        text(meta, repo.url + ' · ' + count + (count === 1 ? ' package' : ' packages'));
         left.appendChild(meta);
         var btns = document.createElement('div');
         btns.className = 'actions';
@@ -1857,7 +1880,12 @@
         syncBtn.className = 'btn';
         text(syncBtn, 'Sync');
         syncBtn.addEventListener('click', function () {
-          request('POST', '/api/admin/extensions/repo', { action: 'sync', repo_id: repo.id }).then(extApplyPayload);
+          showStatus('ext-repo-status', 'Syncing ' + (repo.name || repo.id) + '…');
+          request('POST', '/api/admin/extensions/repo', { action: 'sync', repo_id: repo.id }).then(function (result) {
+            if (!result.ok) { showStatus('ext-repo-status', errorText(result, 'Sync failed.'), 'error'); return; }
+            showStatus('ext-repo-status', 'Synced ' + (repo.name || repo.id) + '.', 'ok');
+            extApplyPayload(result);
+          });
         });
         var delBtn = document.createElement('button');
         delBtn.type = 'button';
@@ -1884,8 +1912,10 @@
 
   function extRenderAvailable() {
     var box = $('ext-available-list');
+    var wrap = $('ext-available-wrap');
     if (!box) { return; }
     clear(box);
+    if (wrap) { wrap.hidden = !extState.available.length; }
     if (!extState.available.length) {
       return;
     }
@@ -1896,12 +1926,26 @@
         var head = document.createElement('div');
         head.className = 'ext-card-head';
         var left = document.createElement('div');
+        left.className = 'ext-card-info';
+        var heading = document.createElement('div');
+        heading.className = 'ext-card-heading';
         var title = document.createElement('strong');
-        text(title, pkg.name + ' (v' + pkg.version + ')');
-        left.appendChild(title);
+        text(title, pkg.name);
+        heading.appendChild(title);
+        var ver = document.createElement('span');
+        ver.className = 'ext-ver-badge';
+        text(ver, 'v' + pkg.version);
+        heading.appendChild(ver);
+        if (pkg.installed) {
+          var pill = document.createElement('span');
+          pill.className = 'pill ready';
+          text(pill, 'Installed' + (pkg.installed_version ? ' v' + pkg.installed_version : ''));
+          heading.appendChild(pill);
+        }
+        left.appendChild(heading);
         var meta = document.createElement('div');
         meta.className = 'ext-card-meta';
-        text(meta, '[' + (pkg.lang || 'en').toUpperCase() + '] · ' + pkg.repo_name + (pkg.description ? ' — ' + pkg.description : ''));
+        text(meta, (pkg.lang || 'en').toUpperCase() + ' · ' + pkg.repo_name + (pkg.description ? ' · ' + pkg.description : ''));
         left.appendChild(meta);
         var btn = document.createElement('button');
         btn.type = 'button';
@@ -1949,7 +1993,7 @@
     if (!extState.installed.length) {
       var none = document.createElement('p');
       none.className = 'hint';
-      text(none, 'No extensions installed yet.');
+      text(none, 'No extensions installed yet. Add a repository or upload a bundle below.');
       box.appendChild(none);
       return;
     }
@@ -1961,9 +2005,22 @@
         var head = document.createElement('div');
         head.className = 'ext-card-head';
         var left = document.createElement('div');
+        left.className = 'ext-card-info';
+        var heading = document.createElement('div');
+        heading.className = 'ext-card-heading';
         var title = document.createElement('strong');
-        text(title, ext.name + ' (v' + ext.version + ')');
-        left.appendChild(title);
+        text(title, ext.name);
+        heading.appendChild(title);
+        var ver = document.createElement('span');
+        ver.className = 'ext-ver-badge';
+        text(ver, 'v' + ext.version);
+        heading.appendChild(ver);
+        var statePill = document.createElement('span');
+        var hasMissingDeps = !!(ext.missing_dependencies && ext.missing_dependencies.length);
+        statePill.className = 'pill ' + (hasMissingDeps || ext.load_error ? 'warn' : (ext.enabled ? 'ready' : 'unchecked'));
+        text(statePill, hasMissingDeps ? 'Missing deps' : (ext.load_error ? 'Load error' : (ext.enabled ? 'Enabled' : 'Disabled')));
+        heading.appendChild(statePill);
+        left.appendChild(heading);
         var meta = document.createElement('div');
         meta.className = 'ext-card-meta';
         text(meta, ext.id + ' · ' + (ext.lang || 'en').toUpperCase() + (ext.description ? ' · ' + ext.description : ''));
@@ -1994,10 +2051,10 @@
         head.appendChild(btns);
         row.appendChild(head);
 
-        if (ext.missing_dependencies && ext.missing_dependencies.length) {
+        if (hasMissingDeps) {
           var depWarn = document.createElement('div');
           depWarn.className = 'ext-warn-box';
-          text(depWarn, 'This extension needs: ' + ext.missing_dependencies.map(function (d) { return d.install_hint; }).join(' · ') + ' (will stay blocked until installed)');
+          text(depWarn, 'Needs optional package: ' + ext.missing_dependencies.map(function (d) { return d.install_hint; }).join(' · ') + ' (blocked until installed)');
           row.appendChild(depWarn);
         } else if (ext.load_error) {
           var errWarn = document.createElement('div');
@@ -2007,13 +2064,40 @@
         }
 
         if (profiles && profiles.length) {
+          var accessBlock = document.createElement('div');
+          accessBlock.className = 'ext-section-block';
+          var accessHead = document.createElement('div');
+          accessHead.className = 'ext-section-head';
+          var labelLead = document.createElement('span');
+          labelLead.className = 'ext-section-label';
+          text(labelLead, 'Viewer access');
+          accessHead.appendChild(labelLead);
+          var cbs = [];
+          if (profiles.length > 1) {
+            var qLinks = document.createElement('div');
+            qLinks.className = 'ext-quick-links';
+            var allBtn = document.createElement('button');
+            allBtn.type = 'button';
+            allBtn.className = 'ext-link-btn';
+            text(allBtn, 'All');
+            allBtn.addEventListener('click', function () {
+              for (var a = 0; a < cbs.length; a++) { cbs[a].checked = true; }
+            });
+            var noneBtn = document.createElement('button');
+            noneBtn.type = 'button';
+            noneBtn.className = 'ext-link-btn';
+            text(noneBtn, 'None');
+            noneBtn.addEventListener('click', function () {
+              for (var n = 0; n < cbs.length; n++) { cbs[n].checked = false; }
+            });
+            qLinks.appendChild(allBtn);
+            qLinks.appendChild(noneBtn);
+            accessHead.appendChild(qLinks);
+          }
+          accessBlock.appendChild(accessHead);
+
           var accessBar = document.createElement('div');
           accessBar.className = 'ext-access-row';
-          var labelLead = document.createElement('span');
-          labelLead.className = 'ext-card-meta';
-          text(labelLead, 'User access:');
-          accessBar.appendChild(labelLead);
-          var cbs = [];
           for (var j = 0; j < profiles.length; j++) {
             var prof = profiles[j];
             var pid = prof.profile_id != null ? prof.profile_id : prof.id;
@@ -2028,37 +2112,55 @@
             lbl.appendChild(document.createTextNode(prof.display_name || prof.username || prof.name || ('Profile ' + pid)));
             accessBar.appendChild(lbl);
           }
+          accessBlock.appendChild(accessBar);
+
+          var accessFoot = document.createElement('div');
+          accessFoot.className = 'ext-section-foot';
+          var accessStatus = document.createElement('span');
+          accessStatus.className = 'ext-card-status';
           var saveAccessBtn = document.createElement('button');
           saveAccessBtn.type = 'button';
           saveAccessBtn.className = 'btn';
           text(saveAccessBtn, 'Save access');
-          saveAccessBtn.addEventListener('click', (function (extId, boxCbs) {
+          saveAccessBtn.addEventListener('click', (function (extId, boxCbs, stNode) {
             return function () {
               var allowed = [];
               for (var k = 0; k < boxCbs.length; k++) {
                 if (boxCbs[k].checked) { allowed.push(Number(boxCbs[k].value)); }
               }
+              extSetCardStatus(stNode, 'Saving…');
               request('POST', '/api/admin/extensions/toggle', {
                 ext_id: extId,
                 allowed_profile_ids: allowed
               }).then(function (result) {
-                if (result.ok) { showStatus('ext-installed-status', 'Updated access for ' + extId, 'ok'); }
-                extApplyPayload(result);
+                if (result.ok) {
+                  showStatus('ext-installed-status', 'Updated access for ' + extId, 'ok');
+                  extApplyPayload(result);
+                } else {
+                  extSetCardStatus(stNode, errorText(result, 'Save failed.'), 'error');
+                }
               });
             };
-          })(ext.id, cbs));
-          accessBar.appendChild(saveAccessBtn);
-          row.appendChild(accessBar);
+          })(ext.id, cbs, accessStatus));
+          accessFoot.appendChild(accessStatus);
+          accessFoot.appendChild(saveAccessBtn);
+          accessBlock.appendChild(accessFoot);
+          row.appendChild(accessBlock);
         }
 
         if (ext.settings_schema && ext.settings_schema.length) {
           var settingsBox = document.createElement('div');
           settingsBox.className = 'ext-settings-box';
+          var settingsHead = document.createElement('div');
+          settingsHead.className = 'ext-section-head';
           var settingsTitle = document.createElement('span');
-          settingsTitle.className = 'ext-card-meta';
-          text(settingsTitle, 'Settings:');
-          settingsBox.appendChild(settingsTitle);
+          settingsTitle.className = 'ext-section-label';
+          text(settingsTitle, 'Extension settings');
+          settingsHead.appendChild(settingsTitle);
+          settingsBox.appendChild(settingsHead);
 
+          var settingsGrid = document.createElement('div');
+          settingsGrid.className = 'ext-settings-grid';
           var inputs = [];
           for (var s = 0; s < ext.settings_schema.length; s++) {
             var field = ext.settings_schema[s];
@@ -2103,34 +2205,42 @@
               fWrap.appendChild(helpEl);
             }
             inputs.push(control);
-            settingsBox.appendChild(fWrap);
+            settingsGrid.appendChild(fWrap);
           }
+          settingsBox.appendChild(settingsGrid);
 
+          var settingsFoot = document.createElement('div');
+          settingsFoot.className = 'ext-section-foot';
+          var settingsStatus = document.createElement('span');
+          settingsStatus.className = 'ext-card-status';
           var saveSettingsBtn = document.createElement('button');
           saveSettingsBtn.type = 'button';
           saveSettingsBtn.className = 'btn';
           text(saveSettingsBtn, 'Save settings');
-          saveSettingsBtn.addEventListener('click', (function (extId, controls) {
+          saveSettingsBtn.addEventListener('click', (function (extId, controls, stNode) {
             return function () {
               var payload = {};
               for (var c = 0; c < controls.length; c++) {
                 var el = controls[c];
                 payload[el.dataset.settingKey] = el.dataset.settingKind === 'toggle' ? !!el.checked : el.value;
               }
+              extSetCardStatus(stNode, 'Saving…');
               request('POST', '/api/admin/extensions/toggle', {
                 ext_id: extId,
                 settings: payload
               }).then(function (result) {
                 if (result.ok) {
                   showStatus('ext-installed-status', 'Saved settings for ' + extId, 'ok');
+                  extApplyPayload(result);
                 } else {
-                  showStatus('ext-installed-status', errorText(result, 'Could not save settings.'), 'error');
+                  extSetCardStatus(stNode, errorText(result, 'Could not save settings.'), 'error');
                 }
-                extApplyPayload(result);
               });
             };
-          })(ext.id, inputs));
-          settingsBox.appendChild(saveSettingsBtn);
+          })(ext.id, inputs, settingsStatus));
+          settingsFoot.appendChild(settingsStatus);
+          settingsFoot.appendChild(saveSettingsBtn);
+          settingsBox.appendChild(settingsFoot);
           row.appendChild(settingsBox);
         }
 
@@ -2183,8 +2293,8 @@
   function installExtZip() {
     var input = $('ext-zip-file');
     var file = input && input.files && input.files[0];
-    if (!file) { showStatus('ext-install-status', 'Choose a .zip or .ljext file first.', 'error'); return; }
-    showStatus('ext-install-status', 'Uploading bundle…');
+    if (!file) { showStatus('ext-zip-status', 'Choose a .zip or .ljext file first.', 'error'); return; }
+    showStatus('ext-zip-status', 'Uploading bundle…');
     var reader = new FileReader();
     reader.onload = function () {
       request('POST', '/api/admin/extensions/install', {
@@ -2193,11 +2303,11 @@
         allowed_profile_ids: extSelectedInstallProfiles()
       }).then(function (result) {
         if (!result.ok) {
-          showStatus('ext-install-status', errorText(result, 'Upload failed.'), 'error');
+          showStatus('ext-zip-status', errorText(result, 'Upload failed.'), 'error');
           return;
         }
         input.value = '';
-        showStatus('ext-install-status', 'Extension installed.', 'ok');
+        showStatus('ext-zip-status', 'Extension installed.', 'ok');
         extApplyPayload(result);
       });
     };
@@ -2207,9 +2317,9 @@
   function installCustomFeed() {
     var name = ($('ext-feed-name').value || '').trim() || 'Custom M3U / JSON Feed';
     var url = ($('ext-feed-url').value || '').trim();
-    if (!url) { showStatus('ext-install-status', 'Enter a feed URL.', 'error'); return; }
+    if (!url) { showStatus('ext-feed-status', 'Enter an HTTPS feed URL.', 'error'); return; }
     var slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'custom_feed';
-    showStatus('ext-install-status', 'Adding feed extension…');
+    showStatus('ext-feed-status', 'Adding feed extension…');
     request('POST', '/api/admin/extensions/install', {
       action: 'custom_feed',
       ext_id: slug,
@@ -2218,11 +2328,11 @@
       allowed_profile_ids: extSelectedInstallProfiles()
     }).then(function (result) {
       if (!result.ok) {
-        showStatus('ext-install-status', errorText(result, 'Failed to add feed.'), 'error');
+        showStatus('ext-feed-status', errorText(result, 'Failed to add feed.'), 'error');
         return;
       }
       $('ext-feed-url').value = '';
-      showStatus('ext-install-status', 'Added custom feed.', 'ok');
+      showStatus('ext-feed-status', 'Added custom feed.', 'ok');
       extApplyPayload(result);
     });
   }
