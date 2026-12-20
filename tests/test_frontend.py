@@ -178,6 +178,9 @@ class ScriptSanityTests(unittest.TestCase):
     def test_player_stats_js_calls_resolve(self):
         self._check("player-stats.js")
 
+    def test_identify_js_calls_resolve(self):
+        self._check("identify.js")
+
     def test_admin_js_calls_resolve(self):
         self._check("admin.js")
 
@@ -190,9 +193,9 @@ class ScriptSanityTests(unittest.TestCase):
         scripts = re.findall(r'src="/static/([^"]+\.js)"', html)
         self.assertIn("app.js", scripts)
         earlier = scripts[:scripts.index("app.js")]
-        # Lazy-loaded on demand by app.js when playing extension streams.
+        # Lazy-loaded on demand by app.js (extension streams, Home rails, stats overlay).
         exported = set()
-        for name in earlier + ["ext-controls.js", "ext-home.js"]:
+        for name in earlier + ["ext-controls.js", "ext-home.js", "player-stats.js", "identify.js"]:
             code = strip_js_keep_strings(read(name))
             exported.update(re.findall(r"window\.LiteJelly\.([A-Za-z_$][\w$]*)\s*=", code))
         app_code = strip_js_keep_strings(read("app.js"))
@@ -456,7 +459,7 @@ class BrowserFloorTests(unittest.TestCase):
         code = "".join(strip_js(read(name)) for name in (
             "app.js", "admin.js", "player-session.js", "transport.js",
             "hls-player.js", "player-menus.js", "subtitles.js", "library-view.js",
-            "player-stats.js", "ext-controls.js", "ext-home.js"
+            "player-stats.js", "ext-controls.js", "ext-home.js", "identify.js"
         ))
         self.assertNotIn("?.", code, "optional chaining needs Chrome 80")
         self.assertNotIn("??", code, "nullish coalescing needs Chrome 80")
@@ -578,7 +581,7 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
     """Focus trapping, phone touch targets, live region announcements, and search badge."""
 
     def test_modals_and_menus_trap_and_restore_focus(self):
-        app = read("app.js")
+        app = read("app.js") + read("identify.js")
         menus = read("player-menus.js")
         subs = read("subtitles.js")
         for target in (

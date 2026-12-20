@@ -261,7 +261,8 @@ lucid-fermi/
 │   ├── library-view.js     # Browsing filters, grouping, search, hero/rails, series detail & thumbs
 │   ├── player-menus.js     # Unified popup menu controller and focus restoration
 │   ├── player-session.js   # Playback lifetime, operation cancellation and held timeline
-│   ├── player-stats.js     # Live bottleneck diagnostics overlay (browser, server, network)
+│   ├── player-stats.js     # Lazy: live bottleneck diagnostics overlay (browser, server, network)
+│   ├── identify.js         # Lazy: viewer Identify dialog for unrecognized items
 │   ├── subtitles.js        # JASSUB WASM ASS renderer, DOM cue fallback, OpenSubtitles & timing
 │   ├── transport.js        # Direct, MediaSource buffered, HLS, and classic stream transports
 │   ├── admin.html          # Admin console & 3-step onboarding UI, served at /admin
