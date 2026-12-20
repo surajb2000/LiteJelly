@@ -64,6 +64,11 @@ class MusicBrowserTests(unittest.TestCase):
         page.wait_for_url("**/music**")
 
         expect(page.locator("#albums-grid")).to_contain_text("Midnight Drive")
+        expect(page.locator("#music-rescan-btn")).to_be_visible()
+        header_h = page.locator("#topbar").evaluate("el => Math.round(el.getBoundingClientRect().height)")
+        self.assertEqual(header_h, 72)
+        body_font = page.evaluate("getComputedStyle(document.body).fontFamily")
+        self.assertIn("Inter", body_font)
         overflow_desktop = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         self.assertLessEqual(overflow_desktop, 0)
 

@@ -30,10 +30,88 @@
     return '/api/books/comic/page?id=' + encodeURIComponent(bookId) + '&page=' + encodeURIComponent(pageNum);
   }
 
+  function glide(host, instant) {
+    if (!host) { return; }
+    host.classList.add('pill-glider-host');
+    var g = null;
+    for (var i = 0; i < host.children.length; i++) {
+      if (host.children[i].classList.contains('pill-glider')) { g = host.children[i]; }
+    }
+    if (!g) {
+      g = document.createElement('span');
+      g.className = 'pill-glider';
+      g.setAttribute('aria-hidden', 'true');
+      host.insertBefore(g, host.firstChild);
+    }
+    var active = host.querySelector('.active');
+    if (!active || active.hidden || !active.offsetWidth || !host.getClientRects().length) {
+      g.style.opacity = '0';
+      return;
+    }
+    var snap = instant || !g.getAttribute('data-ready');
+    if (snap) { g.style.transition = 'none'; }
+    g.style.width = active.offsetWidth + 'px';
+    g.style.height = active.offsetHeight + 'px';
+    g.style.transform = 'translate3d(' + active.offsetLeft + 'px,' + active.offsetTop + 'px,0)';
+    g.style.opacity = '1';
+    if (snap) {
+      void g.offsetWidth;
+      g.style.transition = '';
+      g.setAttribute('data-ready', '1');
+    }
+  }
+
+  function syncGliders(instant) {
+    glide($('main-nav'), instant);
+    var segs = document.querySelectorAll('.books-seg');
+    for (var i = 0; i < segs.length; i++) { glide(segs[i], instant); }
+  }
+
+  function initHeader() {
+    var cats = [];
+    try { cats = JSON.parse(sessionStorage.getItem('lj_nav') || '[]') || []; } catch (e) { cats = []; }
+    var links = document.querySelectorAll('#main-nav .nav-link[data-category]');
+    for (var i = 0; i < links.length; i++) {
+      var key = links[i].getAttribute('data-category');
+      if (key !== 'all') { links[i].hidden = cats.indexOf(key) === -1; }
+    }
+    syncGliders(true);
+    window.addEventListener('resize', function () { syncGliders(true); });
+    window.addEventListener('pageshow', function () {
+      document.body.classList.remove('is-leaving');
+      syncGliders(true);
+    });
+    if ('onpagereveal' in window) { return; }
+    $('main-nav').addEventListener('click', function (ev) {
+      var link = ev.target.closest ? ev.target.closest('a.nav-link') : null;
+      if (!link || link.classList.contains('active') || ev.ctrlKey || ev.metaKey || ev.shiftKey) { return; }
+      ev.preventDefault();
+      var current = document.querySelector('#main-nav .nav-link.active');
+      if (current) { current.classList.remove('active'); }
+      link.classList.add('active');
+      glide($('main-nav'));
+      document.body.classList.add('is-leaving');
+      setTimeout(function () { window.location.href = link.href; }, 180);
+    });
+  }
+
   function applyTheme(prefs) {
-    if (!prefs) { return; }
-    if (prefs.theme) { document.documentElement.setAttribute('data-theme', prefs.theme); }
-    if (prefs.accent) { document.documentElement.setAttribute('data-accent', prefs.accent); }
+    var html = document.documentElement;
+    var p = prefs || {};
+    var theme = p.theme || '';
+    var seed = p.seed || '';
+    var accent = p.accent || '';
+    if (!theme) {
+      try { theme = localStorage.getItem('litejelly_theme') || ''; } catch (e) {}
+    }
+    if (!seed) {
+      try { seed = localStorage.getItem('litejelly_seed') || ''; } catch (e) {}
+    }
+    if (theme) { html.setAttribute('data-theme', theme); }
+    if (seed) { html.setAttribute('data-seed', seed); }
+    if (accent && /^#[0-9a-fA-F]{6}$/.test(accent)) {
+      html.style.setProperty('--accent', accent);
+    }
   }
 
   function matchesQuery(text) {
@@ -144,6 +222,7 @@
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
       $('panel-' + name).hidden = !active;
     });
+    syncGliders(false);
     renderHub();
   }
 
@@ -276,6 +355,7 @@
         state.continueReading = data.continue_reading || [];
         $('books-gate').hidden = true;
         $('books-main').hidden = false;
+        syncGliders(true);
         $('books-counts').textContent =
           state.items.length + (state.items.length === 1 ? ' item' : ' items') +
           ' \u00b7 ' + state.series.length + ' series';
@@ -290,11 +370,13 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (cfg) {
         if (cfg && $('nav-music')) { $('nav-music').hidden = !cfg.has_music; }
+        syncGliders(true);
       })
       .catch(function () {});
     fetch('/api/auth/session', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (data) {
+        if (data && data.preferences) { applyTheme(data.preferences); }
         if (data && data.user) {
           var name = data.user.display_name || data.user.username || '';
           $('books-who-name').textContent = name;
@@ -304,15 +386,43 @@
         if (data && data.is_admin) { $('books-admin-link').hidden = false; }
       })
       .catch(function () {});
-    fetch('/api/auth/preferences', { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (data) { if (data && data.preferences) { applyTheme(data.preferences); } })
-      .catch(function () {});
+  }
+
+  function rescanBooks() {
+    var btn = $('books-rescan-btn');
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.add('is-spinning');
+    }
+    $('books-counts').textContent = 'Rescanning library\u2026';
+    fetch('/api/rescan', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
+      body: '{}'
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, data: d }; });
+    }).then(function (res) {
+      if (!res.ok) {
+        $('books-counts').textContent = (res.data && res.data.error) || 'Could not rescan library.';
+        if (btn) { btn.disabled = false; btn.classList.remove('is-spinning'); }
+        return;
+      }
+      setTimeout(function () {
+        loadLibrary();
+        if (btn) { btn.disabled = false; btn.classList.remove('is-spinning'); }
+      }, 1200);
+    }).catch(function () {
+      $('books-counts').textContent = 'Could not rescan library.';
+      if (btn) { btn.disabled = false; btn.classList.remove('is-spinning'); }
+    });
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    initHeader();
     $('tab-all').addEventListener('click', function () { state.activeSeries = ''; setTab('all'); });
     $('tab-series').addEventListener('click', function () { setTab('series'); });
+    if ($('books-rescan-btn')) { $('books-rescan-btn').addEventListener('click', rescanBooks); }
     $('books-search-form').addEventListener('submit', function (e) { e.preventDefault(); });
     $('books-search-input').addEventListener('input', function () {
       state.query = this.value.trim().toLowerCase();
