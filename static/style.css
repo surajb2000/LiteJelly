@@ -217,6 +217,11 @@ a,button,input,select{font:inherit;touch-action:manipulation;-webkit-tap-highlig
    ========================================================================== */
 #library.is-loading > :not(#loading){display:none !important;}
 #library.is-handoff > :not(#loading){animation:handoffEnter var(--duration-base) var(--ease-standard);}
+/* Moving to /extensions: the header holds still, the nav pill slides and the body cross-fades. */
+@view-transition{navigation:auto;}
+#topbar{view-transition-name:topbar;}
+body.is-leaving #library{opacity:0;transform:translateY(6px);transition:opacity 160ms var(--ease-standard),transform 160ms var(--ease-standard);}
+@media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none !important;}}
 @keyframes handoffEnter{from{opacity:0.01;transform:translateY(6px);}to{opacity:1;transform:none;}}
 
 .loading-container{display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-1) 0 var(--space-12);color:var(--text-secondary);}
@@ -559,7 +564,7 @@ html.no-flex-gap .subtitle-layer > * + *{margin-top:2px;}
 /* Capsule Nav & Account Dropdown */
 .main-nav{display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1);border-radius:var(--radius-pill);background:var(--surface-low);border:1px solid var(--card-border);}
 html.no-flex-gap .main-nav > .nav-link + .nav-link{margin-left:var(--space-1);}
-.main-nav .pill-glider{background:var(--surface-highest);border:1px solid var(--card-border);box-shadow:var(--shadow-sm);}
+.main-nav .pill-glider{background:var(--surface-highest);border:1px solid var(--card-border);box-shadow:var(--shadow-sm);view-transition-name:nav-pill;}
 .nav-link{position:relative;display:inline-flex;align-items:center;white-space:nowrap;text-decoration:none;background:none;border:1px solid transparent;color:var(--text-secondary);font-size:var(--fs-control);font-weight:600;padding:7px 14px;border-radius:var(--radius-pill);cursor:pointer;transition:color var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard);}
 .nav-link.active{background:var(--surface-highest);color:var(--text-primary);border-color:var(--card-border);}
 .main-nav.pill-glider-host > .nav-link.active{background:transparent;border-color:transparent;}

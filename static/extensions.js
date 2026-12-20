@@ -20,6 +20,78 @@
 
   function $(id) { return document.getElementById(id); }
 
+  // --- Shared header & segmented controls -------------------------------
+  // Mirrors the library's sliding pill so both pages look and move the same.
+  function glide(host, instant) {
+    if (!host) { return; }
+    host.classList.add('pill-glider-host');
+    var g = null;
+    for (var i = 0; i < host.children.length; i++) {
+      if (host.children[i].classList.contains('pill-glider')) { g = host.children[i]; }
+    }
+    if (!g) {
+      g = document.createElement('span');
+      g.className = 'pill-glider';
+      g.setAttribute('aria-hidden', 'true');
+      host.insertBefore(g, host.firstChild);
+    }
+    var active = host.querySelector('.active');
+    if (!active || active.hidden || !active.offsetWidth || host.offsetParent === null) {
+      g.style.opacity = '0';
+      return;
+    }
+    var snap = instant || !g.getAttribute('data-ready');
+    if (snap) { g.style.transition = 'none'; }
+    g.style.width = active.offsetWidth + 'px';
+    g.style.height = active.offsetHeight + 'px';
+    g.style.transform = 'translate3d(' + active.offsetLeft + 'px,' + active.offsetTop + 'px,0)';
+    g.style.opacity = '1';
+    if (snap) {
+      void g.offsetWidth;
+      g.style.transition = '';
+      g.setAttribute('data-ready', '1');
+    }
+  }
+
+  function syncGliders(instant) {
+    glide($('main-nav'), instant);
+    var segs = document.querySelectorAll('.ext-seg');
+    for (var i = 0; i < segs.length; i++) { glide(segs[i], instant); }
+  }
+
+  function initHeader() {
+    // The library records which sections it offers, so the tabs match it here.
+    var cats = [];
+    try { cats = JSON.parse(sessionStorage.getItem('lj_nav') || '[]') || []; } catch (e) { cats = []; }
+    var links = document.querySelectorAll('#main-nav .nav-link[data-category]');
+    for (var i = 0; i < links.length; i++) {
+      var key = links[i].getAttribute('data-category');
+      if (key !== 'all') { links[i].hidden = cats.indexOf(key) === -1; }
+    }
+    syncGliders(true);
+    window.addEventListener('resize', function () { syncGliders(true); });
+    window.addEventListener('pageshow', function () {
+      document.body.classList.remove('is-leaving');
+      var nav = document.querySelectorAll('#main-nav .nav-link');
+      for (var j = 0; j < nav.length; j++) { nav[j].classList.toggle('active', nav[j].getAttribute('href') === '/extensions'); }
+      syncGliders(true);
+    });
+    // Browsers with cross-document view transitions animate the switch in CSS;
+    // the rest glide the pill and fade out briefly before leaving.
+    if ('onpagereveal' in window) { return; }
+    $('main-nav').addEventListener('click', function (ev) {
+      var link = ev.target.closest ? ev.target.closest('a.nav-link') : null;
+      if (!link || link.classList.contains('active') || ev.ctrlKey || ev.metaKey || ev.shiftKey) { return; }
+      ev.preventDefault();
+      var current = document.querySelector('#main-nav .nav-link.active');
+      if (current) { current.classList.remove('active'); }
+      link.classList.add('active');
+      glide($('main-nav'));
+      document.body.classList.add('is-leaving');
+      setTimeout(function () { window.location.href = link.href; }, 180);
+    });
+  }
+
   function clear(node) {
     if (!node) { return; }
     while (node.firstChild) { node.removeChild(node.firstChild); }
@@ -88,6 +160,8 @@
     $('ext-panel-library').hidden = viewName !== 'library';
     $('ext-panel-search').hidden = viewName !== 'search';
     $('ext-panel-detail').hidden = viewName !== 'detail';
+    // A title page has its own Back button and heading, so the hub header steps aside.
+    document.querySelector('.ext-page-head').hidden = viewName === 'detail';
 
     $('ext-tab-sources').classList.toggle('active', viewName === 'sources');
     $('ext-tab-sources').setAttribute('aria-selected', viewName === 'sources' ? 'true' : 'false');
@@ -95,6 +169,7 @@
     $('ext-tab-library').setAttribute('aria-selected', viewName === 'library' ? 'true' : 'false');
     $('ext-tab-search').classList.toggle('active', viewName === 'search');
     $('ext-tab-search').setAttribute('aria-selected', viewName === 'search' ? 'true' : 'false');
+    syncGliders();
     if (viewName === 'sources' && !state.browseLoaded && state.activeExt) {
       loadBrowse();
     }
@@ -108,17 +183,18 @@
 
     var posterBox = document.createElement('div');
     posterBox.className = 'ext-card-poster';
+    // A letter tile sits underneath, so a missing or broken poster never shows alt text.
+    var ph = document.createElement('div');
+    ph.className = 'ext-card-placeholder';
+    setText(ph, (item.title || '?').charAt(0).toUpperCase());
+    posterBox.appendChild(ph);
     if (item.poster_url) {
       var img = document.createElement('img');
       img.loading = 'lazy';
+      img.alt = '';
+      img.onerror = function () { if (img.parentNode) { img.parentNode.removeChild(img); } };
       img.src = item.poster_url;
-      img.alt = item.title || '';
       posterBox.appendChild(img);
-    } else {
-      var ph = document.createElement('div');
-      ph.className = 'ext-card-placeholder';
-      setText(ph, item.title || '');
-      posterBox.appendChild(ph);
     }
 
     var body = document.createElement('div');
@@ -160,6 +236,9 @@
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'ext-chip' + (src.id === state.activeExt ? ' active' : '');
+        btn.setAttribute('data-initial', (src.name || '?').charAt(0).toUpperCase());
+        btn.setAttribute('aria-label', src.name || src.id);
+        btn.setAttribute('aria-pressed', src.id === state.activeExt ? 'true' : 'false');
         setText(btn, src.name + (src.missing_dependencies && src.missing_dependencies.length ? ' (Deps missing)' : ''));
         btn.addEventListener('click', function () {
           state.activeExt = src.id;
@@ -194,6 +273,7 @@
     $('ext-mode-latest').hidden = !src.supports_latest;
     $('ext-mode-popular').classList.toggle('active', state.mode === 'popular');
     $('ext-mode-latest').classList.toggle('active', state.mode === 'latest');
+    syncGliders(true);
 
     var banner = $('ext-source-banner');
     if (src.missing_dependencies && src.missing_dependencies.length) {
@@ -237,6 +317,7 @@
     showAlert('');
     $('ext-mode-popular').classList.toggle('active', state.mode === 'popular');
     $('ext-mode-latest').classList.toggle('active', state.mode === 'latest');
+    syncGliders();
 
     var qs = 'ext=' + encodeURIComponent(src.id) +
       '&mode=' + encodeURIComponent(state.mode) +
@@ -316,19 +397,13 @@
       setText($('ext-detail-desc'), anime.description || '');
 
       var poster = $('ext-detail-poster');
-      if (anime.poster_url) {
-        poster.src = anime.poster_url;
-        poster.hidden = false;
-      } else {
-        poster.removeAttribute('src');
-      }
       var backdrop = $('ext-detail-backdrop');
-      if (anime.banner_url || anime.poster_url) {
-        backdrop.src = anime.banner_url || anime.poster_url;
-        backdrop.hidden = false;
-      } else {
-        backdrop.removeAttribute('src');
-      }
+      // Hide rather than show a broken-image icon when artwork fails to load.
+      poster.onerror = backdrop.onerror = function () { this.hidden = true; };
+      poster.hidden = !anime.poster_url;
+      if (anime.poster_url) { poster.src = anime.poster_url; } else { poster.removeAttribute('src'); }
+      backdrop.hidden = !(anime.banner_url || anime.poster_url);
+      if (!backdrop.hidden) { backdrop.src = anime.banner_url || anime.poster_url; } else { backdrop.removeAttribute('src'); }
 
       setText($('ext-fav-btn'), data.in_library ? '✓ In library' : '+ Add to library');
       $('ext-fav-btn').classList.toggle('primary', !!data.in_library);
@@ -580,8 +655,13 @@
         return;
       }
       $('ext-main').hidden = false;
+      syncGliders(true);
       if (d.user) {
-        setText($('ext-who'), (d.user.display_name || d.user.username) + ' (@' + d.user.username + ')');
+        var who = d.user.display_name || d.user.username || '';
+        setText($('ext-who-name'), who);
+        setText($('ext-who-avatar'), who.charAt(0).toUpperCase());
+        $('ext-who').title = 'User settings for @' + d.user.username;
+        $('ext-who').hidden = false;
         if (d.user.role === 'admin') { $('ext-admin-link').hidden = false; }
       }
       apiGet('/api/extensions').then(function (eres) {
@@ -713,9 +793,14 @@
     });
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
+  function start() {
+    initHeader();
     init();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
   }
 })();

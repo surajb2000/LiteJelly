@@ -3683,6 +3683,25 @@
    });
 
    el.brandHome.addEventListener('click', () => selectCategory('all'));
+   // Without cross-document view transitions, slide the pill and fade before leaving.
+   const extLink = $('#nav-extensions');
+   if (extLink && !('onpagereveal' in window)) {
+    extLink.addEventListener('click', event => {
+     if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+     event.preventDefault();
+     $$('.nav-link.active', el.mainNav).forEach(link => link.classList.remove('active'));
+     extLink.classList.add('active');
+     glidePill(el.mainNav, extLink);
+     document.body.classList.add('is-leaving');
+     setTimeout(() => { window.location.href = extLink.href; }, 180);
+    });
+    window.addEventListener('pageshow', event => {
+     if (!event.persisted) return;
+     document.body.classList.remove('is-leaving');
+     extLink.classList.remove('active');
+     if (libraryView) libraryView.renderCategoryChips();
+    });
+   }
 
    const runSearch = debounce(() => {
    state.query = el.searchInput.value.trim();

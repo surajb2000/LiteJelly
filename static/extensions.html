@@ -12,21 +12,22 @@
 <body>
   <div class="ambient-glow" aria-hidden="true"></div>
 
-  <header class="ext-topbar">
-    <div class="ext-topbar-left">
-      <a class="ext-brand" href="/"><img src="/static/favicon.svg" alt="" width="34" height="34"><span>LiteJelly</span></a>
-      <nav class="ext-nav" aria-label="Primary sections">
-        <a class="ext-nav-pill" href="/">Home</a>
-        <a class="ext-nav-pill active" href="/extensions" aria-current="page">Extensions</a>
+  <!-- Same markup and look as the library header, so moving between pages keeps it still. -->
+  <header id="topbar">
+    <div class="topbar-left">
+      <a class="brand" href="/" aria-label="LiteJelly Home"><img class="brand-logo" src="/static/favicon.svg" alt="" width="36" height="36"><span class="logo-text">LiteJelly</span></a>
+      <nav id="main-nav" class="main-nav" aria-label="Library sections">
+        <a class="nav-link" href="/" data-category="all">Home</a>
+        <a class="nav-link" href="/?category=shows" data-category="shows" hidden>Shows</a>
+        <a class="nav-link" href="/?category=anime" data-category="anime" hidden>Anime</a>
+        <a class="nav-link" href="/?category=movies" data-category="movies" hidden>Films</a>
+        <a class="nav-link active" href="/extensions" aria-current="page">Extensions</a>
       </nav>
     </div>
-    <div class="ext-topbar-right">
-      <form id="ext-global-form" class="ext-search-form" role="search">
-        <input type="search" id="ext-global-input" placeholder="Search all sources…" aria-label="Search all extensions">
-        <button type="submit" class="ext-btn primary" id="ext-global-submit">Search</button>
-      </form>
-      <a class="ext-btn" href="/user">User settings</a>
-      <a class="ext-btn" id="ext-admin-link" href="/admin" hidden>Admin</a>
+    <div class="topbar-right">
+      <form id="ext-global-form" class="search-box" role="search"><svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" id="ext-global-input" placeholder="Search sources" autocomplete="off" spellcheck="false" aria-label="Search all extensions"></form>
+      <a class="icon-btn" id="ext-admin-link" href="/admin" title="Admin panel" aria-label="Admin panel" hidden><svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></a>
+      <a class="account-chip" id="ext-who" href="/user" title="User settings" hidden><span class="account-avatar" id="ext-who-avatar" aria-hidden="true"></span><span id="ext-who-name" class="account-name"></span></a>
     </div>
   </header>
 
@@ -39,20 +40,26 @@
   </div>
 
   <main id="ext-main" class="ext-wrap" hidden>
-    <div class="ext-toolbar" id="ext-toolbar">
-      <div class="ext-view-tabs" role="tablist" aria-label="Extensions views">
-        <button type="button" class="ext-tab active" role="tab" id="ext-tab-sources" aria-selected="true">Sources</button>
-        <button type="button" class="ext-tab" role="tab" id="ext-tab-library" aria-selected="false">My Library</button>
-        <button type="button" class="ext-tab" role="tab" id="ext-tab-search" aria-selected="false" hidden>Global search</button>
+    <div class="ext-page-head">
+      <div>
+        <h1 class="ext-page-title">Extensions</h1>
+        <p class="ext-page-sub">Browse online sources and keep titles in your library.</p>
       </div>
-      <div id="ext-who" class="ext-who"></div>
+      <div class="ext-seg" role="tablist" aria-label="Extensions views">
+        <button type="button" class="ext-tab active" role="tab" id="ext-tab-sources" aria-selected="true">Browse</button>
+        <button type="button" class="ext-tab" role="tab" id="ext-tab-library" aria-selected="false">Library</button>
+        <button type="button" class="ext-tab" role="tab" id="ext-tab-search" aria-selected="false" hidden>Search</button>
+      </div>
     </div>
 
     <div id="ext-alert" class="ext-alert" role="status" hidden></div>
 
     <!-- Browse Sources -->
     <section id="ext-panel-sources">
-      <div id="ext-source-pills" class="ext-source-pills"></div>
+      <div class="ext-source-bar">
+        <span class="ext-source-label">Source</span>
+        <div id="ext-source-pills" class="ext-source-pills" role="group" aria-label="Sources"></div>
+      </div>
       <div id="ext-source-empty" class="ext-panel ext-empty" hidden>
         <h2>No active extensions available</h2>
         <p class="ext-muted" id="ext-empty-msg">Ask your server administrator to install extensions and grant access for your profile in Admin panel → Extensions.</p>
@@ -60,14 +67,11 @@
       </div>
 
       <div id="ext-browse-controls" class="ext-browse-controls" hidden>
-        <div class="ext-mode-group">
-          <button type="button" class="ext-chip active" id="ext-mode-popular">Popular</button>
-          <button type="button" class="ext-chip" id="ext-mode-latest">Latest</button>
-          <form id="ext-src-search-form" class="ext-inline-search">
-            <input type="search" id="ext-src-search-input" placeholder="Filter this source…" aria-label="Search current extension">
-            <button type="submit" class="ext-btn">Go</button>
-          </form>
+        <div class="ext-seg ext-mode-group">
+          <button type="button" class="ext-tab active" id="ext-mode-popular">Popular</button>
+          <button type="button" class="ext-tab" id="ext-mode-latest">Latest</button>
         </div>
+        <form id="ext-src-search-form" class="search-box ext-inline-search" role="search"><svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" id="ext-src-search-input" placeholder="Search this source" autocomplete="off" aria-label="Search current extension"><button type="submit" class="ext-search-go" aria-label="Search this source">&#8594;</button></form>
         <div id="ext-filters" class="ext-filters"></div>
       </div>
 
@@ -80,14 +84,14 @@
       </div>
     </section>
 
-    <!-- My Library & Continue Watching -->
+    <!-- Library & Continue Watching -->
     <section id="ext-panel-library" hidden>
       <div id="ext-recent-wrap" hidden>
         <h2 class="ext-section-title">Continue watching</h2>
         <div id="ext-recent-list" class="ext-recent-list"></div>
       </div>
-      <h2 class="ext-section-title">My Library</h2>
-      <p id="ext-fav-empty" class="ext-muted" hidden>Nothing in your library yet. Open any series or movie from Sources and choose Add to library. Saved titles also appear on your Home screen.</p>
+      <h2 class="ext-section-title">Library</h2>
+      <p id="ext-fav-empty" class="ext-muted" hidden>Nothing saved yet. Open a title in Browse and choose Add to library; it also appears under Anime, Shows or Films on Home.</p>
       <div id="ext-fav-grid" class="ext-grid" role="list"></div>
     </section>
 
@@ -99,12 +103,12 @@
 
     <!-- Item Detail -->
     <section id="ext-panel-detail" hidden>
+      <button type="button" class="ext-back-btn" id="ext-detail-back"><span aria-hidden="true">&#8249;</span> Back</button>
       <div class="ext-detail-hero">
         <div class="ext-detail-art"><img id="ext-detail-backdrop" alt=""></div>
         <div class="ext-detail-body">
           <div class="ext-detail-poster"><img id="ext-detail-poster" alt=""></div>
           <div class="ext-detail-info">
-            <button type="button" class="ext-btn ext-back-btn" id="ext-detail-back">‹ Back</button>
             <h1 id="ext-detail-title" class="ext-detail-title"></h1>
             <p id="ext-detail-meta" class="ext-detail-meta"></p>
             <p id="ext-detail-desc" class="ext-detail-desc"></p>

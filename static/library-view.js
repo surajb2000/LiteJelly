@@ -255,7 +255,9 @@
     modified_ts: item.added_at || 0
    }));
    const sig = list.map(entry => entry.id + entry.category + entry.poster).join('|');
-   if (sig === state.externalSig) return;
+   const first = !state.externalLoaded;
+   state.externalLoaded = true;
+   if (sig === state.externalSig && !first) return;
    state.externalSig = sig;
    state.external = list;
    renderCategoryChips();
@@ -317,7 +319,12 @@
     if (!key) return;
     link.classList.toggle('hidden', key !== 'all' && !counts[key]);
    });
-   if (!counts[state.category] && state.category !== 'all') {
+   // The Extensions page shows the same section tabs as this header.
+   try {
+    sessionStorage.setItem('lj_nav', JSON.stringify(Object.keys(counts).filter(key => counts[key])));
+   } catch (err) { /* private mode */ }
+   // A deep link may name a section only extension titles fill, so wait for them.
+   if (!counts[state.category] && state.category !== 'all' && state.externalLoaded) {
     state.category = 'all';
    }
    syncNav();
