@@ -749,10 +749,27 @@
    el.searchInput.value = '';
    if (hadDetail) closeSeries(true);
    syncNav();
-   if (!hadDetail) applyFilters();
    if (syncUrl) syncUrl('replace');
-   window.scrollTo(0, 0);
-   focusFirstCard();
+   if (hadDetail) {
+    window.scrollTo(0, 0);
+    focusFirstCard();
+    return;
+   }
+   // Two frames let the nav pill start its glide on the compositor before
+   // the section re-render occupies the main thread; the new content fades in.
+   const token = (selectCategory.token || 0) + 1;
+   selectCategory.token = token;
+   requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (selectCategory.token !== token) return;
+    applyFilters();
+    // The filter header was hidden on Home, so its pill must be measured again.
+    if (el.watchChips) glidePill(el.watchChips, $('.chip.active', el.watchChips), true);
+    window.scrollTo(0, 0);
+    el.library.classList.remove('is-handoff');
+    void el.library.offsetWidth;
+    el.library.classList.add('is-handoff');
+    focusFirstCard();
+   }));
   }
 
   function syncNav() {
