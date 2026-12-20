@@ -8,12 +8,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from litejelly.library import parse_title, human_size, display_name
 from litejelly.ffmpeg import fit_within, resolve_quality, QUALITY_BY_ID
-from litejelly.paths import resolve_within, safe_resolve
+from litejelly.paths import resolve_media_dir, resolve_within, safe_resolve
 from litejelly.subtitles import (SubtitleService, srt_to_vtt, shift_vtt,
                                  language_from_token)
 from litejelly.streaming import parse_range
@@ -65,6 +66,49 @@ class PathContainmentTests(unittest.TestCase):
         self.assertIsNotNone(path)
         self.assertEqual(index, 0)
         self.assertEqual(safe_resolve([str(self.root)], "shows/ep1.mp4", 5), (None, None))
+
+
+class ResolveMediaDirTests(unittest.TestCase):
+    def test_handles_valid_missing_file_and_termux_permission_cases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "Songs"
+            folder.mkdir()
+            regular = root / "track.mp3"
+            regular.write_bytes(b"ID3")
+
+            resolved, kind, err = resolve_media_dir(str(folder))
+            self.assertEqual(resolved, folder.resolve())
+            self.assertIsNone(kind)
+            self.assertIsNone(err)
+
+            resolved, kind, err = resolve_media_dir(str(root / "Missing"))
+            self.assertIsNone(resolved)
+            self.assertEqual(kind, "missing")
+            self.assertIn("Not found:", err)
+
+            resolved, kind, err = resolve_media_dir(str(regular))
+            self.assertIsNone(resolved)
+            self.assertEqual(kind, "not_dir")
+            self.assertIn("Not a directory:", err)
+
+            # Android/Termux: resolve(strict=True) raises PermissionError on an
+            # intermediate parent directory even when is_dir() succeeds.
+            with mock.patch("pathlib.Path.resolve", side_effect=PermissionError("denied")), \
+                 mock.patch("pathlib.Path.is_dir", return_value=True):
+                resolved, kind, err = resolve_media_dir("/storage/emulated/0/Songs")
+            self.assertEqual(str(resolved), os.path.abspath("/storage/emulated/0/Songs"))
+            self.assertIsNone(kind)
+            self.assertIsNone(err)
+
+            # Real permission denial surfaces the Termux storage hint instead of "Not found".
+            with mock.patch("pathlib.Path.resolve", side_effect=PermissionError("denied")), \
+                 mock.patch("pathlib.Path.is_dir", return_value=False):
+                resolved, kind, err = resolve_media_dir("/storage/emulated/0/Songs")
+            self.assertIsNone(resolved)
+            self.assertEqual(kind, "permission")
+            self.assertIn("Permission denied:", err)
+            self.assertIn("termux-setup-storage", err)
 
 
 class RangeParsingTests(unittest.TestCase):

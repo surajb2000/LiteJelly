@@ -11,6 +11,48 @@ import os
 from pathlib import Path
 
 
+def resolve_media_dir(raw_path: str) -> tuple[Path | None, str | None, str | None]:
+    """Validate and resolve a user-supplied media directory path.
+
+    Returns ``(resolved_path, error_kind, error_message)`` where ``error_kind``
+    is ``None``, ``"missing"``, ``"permission"``, or ``"not_dir"``.
+
+    Handles Android/Termux paths (like ``/storage/emulated/0/Songs``) where
+    ``Path.resolve(strict=True)`` can raise ``PermissionError`` on an
+    intermediate parent directory even though ``is_dir()`` succeeds.
+    """
+    text = str(raw_path or "").strip()
+    expanded = Path(os.path.expandvars(os.path.expanduser(text)))
+    termux_hint = (
+        " (on Termux, run 'termux-setup-storage' and grant storage access)"
+        if (os.environ.get("TERMUX_VERSION") or text.startswith("/storage/"))
+        else ""
+    )
+    try:
+        resolved = expanded.resolve(strict=True)
+    except PermissionError:
+        try:
+            if expanded.is_dir():
+                return Path(os.path.abspath(expanded)), None, None
+        except OSError:
+            pass
+        return None, "permission", f"Permission denied: {text}{termux_hint}"
+    except FileNotFoundError:
+        return None, "missing", f"Not found: {text}"
+    except OSError:
+        try:
+            if expanded.is_dir():
+                return Path(os.path.abspath(expanded)), None, None
+        except PermissionError:
+            return None, "permission", f"Permission denied: {text}{termux_hint}"
+        except OSError:
+            pass
+        return None, "missing", f"Not found: {text}"
+    if not resolved.is_dir():
+        return None, "not_dir", f"Not a directory: {text}"
+    return resolved, None, None
+
+
 def resolve_within(base: Path, relative: str) -> Path | None:
     """Resolve ``relative`` under ``base``, or return None if it escapes."""
     if not relative:

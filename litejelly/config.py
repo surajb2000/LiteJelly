@@ -7,6 +7,8 @@ import os
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
+from .paths import resolve_media_dir
+
 from .settings import CONTENT_TYPES, load_overrides
 
 CONFIG_FILE = "config.json"
@@ -241,14 +243,12 @@ def _resolve_media_dirs(raw_dirs: list, warnings: list[str]) -> list[MediaDir]:
             warnings.append(f"Unknown content type '{content_type}' for {cleaned}; using mixed.")
             content_type = "mixed"
 
-        path = Path(os.path.expandvars(os.path.expanduser(cleaned)))
-        try:
-            path = path.resolve(strict=True)
-        except OSError:
-            warnings.append(f"Directory not found or inaccessible: {cleaned}")
-            continue
-        if not path.is_dir():
-            warnings.append(f"Not a directory: {cleaned}")
+        path, kind, err = resolve_media_dir(cleaned)
+        if path is None:
+            if kind == "missing":
+                warnings.append(f"Directory not found or inaccessible: {cleaned}")
+            else:
+                warnings.append(err or f"Not a directory: {cleaned}")
             continue
 
         as_str = str(path)

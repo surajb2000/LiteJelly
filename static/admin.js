@@ -1410,19 +1410,20 @@
     else { $('picker-cancel').focus(); }
   }
 
-  function loadPicker(path) {
+  function loadPicker(path, preserveStatus) {
     var url = '/api/admin/browse';
     if (path) { url += '?path=' + encodeURIComponent(path); }
-    setPickerStatus('');
+    if (!preserveStatus) { setPickerStatus(''); }
 
     request('GET', url).then(function (result) {
       if (!result.ok) {
+        var detail = errorText(result, 'Could not open "' + path + '".');
         if (path) {
-          setPickerStatus('Could not open "' + path + '". Showing top-level folders.');
-          loadPicker('');
+          setPickerStatus(detail);
+          loadPicker('', true);
           return;
         }
-        setPickerStatus(errorText(result, 'Could not list directories.'));
+        setPickerStatus(detail);
         return;
       }
       picker.current = result.data.path || '';

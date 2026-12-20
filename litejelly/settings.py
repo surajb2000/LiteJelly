@@ -14,6 +14,8 @@ import os
 import tempfile
 from pathlib import Path
 
+from .paths import resolve_media_dir
+
 from .ffmpeg import HWACCEL_CHOICES
 from .logs import VERBOSITY
 
@@ -95,14 +97,9 @@ def _clean_media_dirs(value, errors: list[str]):
         if not raw_path:
             continue
 
-        expanded = Path(os.path.expandvars(os.path.expanduser(raw_path)))
-        try:
-            resolved = expanded.resolve(strict=True)
-        except OSError:
-            errors.append(f"Not found: {raw_path}")
-            continue
-        if not resolved.is_dir():
-            errors.append(f"Not a directory: {raw_path}")
+        resolved, _kind, err = resolve_media_dir(raw_path)
+        if resolved is None:
+            errors.append(err or f"Not found: {raw_path}")
             continue
 
         key = str(resolved).lower()

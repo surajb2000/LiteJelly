@@ -36,6 +36,7 @@ from .metadata import (
     write_nfo,
 )
 from .opensubtitles import Account as OpenSubtitlesAccount, OpenSubtitlesError
+from .paths import resolve_media_dir
 from .providers import check_key, download_local_artwork
 from .store import ALL_USER_CATEGORIES, ProfileError, UnknownProfile
 
@@ -166,6 +167,7 @@ def _drive_roots() -> list[dict]:
         candidates = [
             ("/", "/"),
             (f"Home ({Path.home().name})", str(Path.home())),
+            ("Shared storage (~/storage/shared)", str(Path.home() / "storage" / "shared")),
             ("Shared storage (/storage/emulated/0)", "/storage/emulated/0"),
         ]
         for label, raw in candidates:
@@ -668,14 +670,14 @@ class AdminRoutes:
             h.send_json({"path": "", "parent": None, "entries": roots})
             return
 
-        target = Path(os.path.expandvars(os.path.expanduser(raw)))
-        try:
-            target = target.resolve(strict=True)
-        except OSError:
-            h.send_api_error(HTTPStatus.NOT_FOUND, "No such directory")
-            return
-        if not target.is_dir():
-            h.send_api_error(HTTPStatus.BAD_REQUEST, "Not a directory")
+        target, kind, err = resolve_media_dir(raw)
+        if target is None:
+            status = (
+                HTTPStatus.FORBIDDEN if kind == "permission"
+                else HTTPStatus.BAD_REQUEST if kind == "not_dir"
+                else HTTPStatus.NOT_FOUND
+            )
+            h.send_api_error(status, err or "No such directory")
             return
 
         entries = []
