@@ -1493,8 +1493,11 @@
         gateError('setup-viewer-error', errorText(result, 'Could not create viewer.'));
         return;
       }
-      $('setup-viewer-password').value = '';
-      window.location.href = '/';
+      // Sign the new viewer in here so finishing setup lands in the library, not a login form.
+      return request('POST', '/api/auth/login', { username: uname, password: pw }).then(function () {
+        $('setup-viewer-password').value = '';
+        window.location.href = '/';
+      });
     });
   }
 

@@ -426,9 +426,15 @@
    const fragment = document.createDocumentFragment();
    // The hero used to rank eight candidates and throw seven away, which made
    // its one slot look like the whole idea. They go here instead.
+   // Suggestions only earn a rail for what the category rails below do not show.
+   const shown = new Set();
+   RAILS.forEach(rail => {
+    buildEntries(sortVideos(state.videos.filter(video => video.category === rail.category)))
+     .slice(0, RAIL_LIMIT).forEach(entry => shown.add(entry.id));
+   });
    const rest = buildRail({
     label: pool.rewatch ? 'Watch again' : 'Start something new',
-    entries: suggestionEntries(pool, featured)
+    entries: suggestionEntries(pool, featured).filter(entry => !shown.has(entry.id))
    });
    if (rest) fragment.appendChild(rest);
    RAILS.forEach(rail => {
@@ -1578,7 +1584,9 @@
     el.emptyTitle.textContent = state.videos.length ? 'No matches' : 'No videos found';
     el.emptyHint.textContent = state.videos.length
      ? 'Try a different search or filter.'
-     : 'Add a media folder on the admin page, then rescan.';
+     : 'Add a media folder in Admin settings, then rescan.';
+    const action = document.getElementById('empty-action');
+    if (action) action.classList.toggle('hidden', state.videos.length > 0);
     el.emptyState.classList.remove('hidden');
     return;
    }
