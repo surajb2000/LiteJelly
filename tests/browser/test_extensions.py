@@ -307,11 +307,12 @@ class ExtensionsBrowserTests(unittest.TestCase):
         expect(alice_page.locator("#ext-fav-btn")).to_contain_text("In library")
 
         alice_page.click("#ext-tracker-btn")
-        expect(alice_page.locator("#ext-tracker-modal")).to_be_visible()
+        expect(alice_page.locator(".ts-overlay")).to_be_visible()
         alice_page.keyboard.press("Escape")
-        expect(alice_page.locator("#ext-tracker-modal")).to_be_hidden()
+        expect(alice_page.locator(".ts-overlay")).to_have_count(0)
 
-        # Check favorites tab contains Starlight Voyager
+        # Return to hub, then check favorites tab contains Starlight Voyager
+        alice_page.click("#ext-detail-back")
         alice_page.click("#ext-tab-library")
         expect(alice_page.locator("#ext-fav-grid")).to_contain_text("Starlight Voyager")
         alice_page.click("#ext-fav-grid .ext-card")

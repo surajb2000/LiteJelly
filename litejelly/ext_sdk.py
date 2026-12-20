@@ -28,6 +28,22 @@ _M3U8_RE = re.compile(r"""https?://[^\s"'<>]+?\.m3u8(?:\?[^\s"'<>]*)?""", re.IGN
 _MP4_RE = re.compile(r"""https?://[^\s"'<>]+?\.(?:mp4|webm|mkv)(?:\?[^\s"'<>]*)?""", re.IGNORECASE)
 _EXT_SAFE_MIME_VIDEO = ("mp4", "webm", "hls", "m3u8", "mkv")
 MAX_DECODED_BODY_BYTES = 32 * 1024 * 1024
+_READ_CHUNK_BYTES = 65536
+
+
+def _read_bounded(resp, max_bytes: int = MAX_DECODED_BODY_BYTES) -> bytes:
+    """Read an HTTP response body in chunks, refusing payloads over ``max_bytes``."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = resp.read(_READ_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError("Remote response exceeds safety limit")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _decode_body(body: bytes, content_encoding: str) -> bytes:
@@ -326,7 +342,7 @@ class HttpClient:
         with resp:
             status = getattr(resp, "status", 200)
             resp_headers = {k.lower(): v for k, v in resp.headers.items()} if getattr(resp, "headers", None) else {}
-            body = resp.read()
+            body = _read_bounded(resp, MAX_DECODED_BODY_BYTES)
             try:
                 self.cookies.extract_cookies(resp, req)
             except (AttributeError, TypeError):

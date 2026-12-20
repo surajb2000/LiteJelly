@@ -1279,6 +1279,20 @@ class ShutdownTests(unittest.TestCase):
     def test_shutdown_without_streams_is_fine(self):
         self.app.shutdown()
 
+    def test_host_header_allowed_validates_bracketed_ipv6(self):
+        from litejelly.web import host_header_allowed
+
+        for allowed in ("[::1]", "[::1]:8000", "[fe80::1]", "[2001:db8::1]:443"):
+            self.assertTrue(host_header_allowed(allowed, self.app.config), allowed)
+        for rejected in (
+            "[evil.com]",
+            "[evil.com]:8000",
+            "[::1].evil.com",
+            "[::1]:abc",
+            "[::1",
+        ):
+            self.assertFalse(host_header_allowed(rejected, self.app.config), rejected)
+
 
 class _FakeProcess:
     """Stands in for a running ffmpeg without spawning one."""

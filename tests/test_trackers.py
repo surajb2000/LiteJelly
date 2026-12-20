@@ -950,3 +950,22 @@ class TrackerSheetTests(unittest.TestCase):
             done = self.app.progress.all(alice_pid)
             self.assertEqual([v.episode for v in eps if (done.get(v.id) or {}).get("finished")],
                              [7, 8, 9, 10, 11, 12])
+
+    def test_oauth_popup_result_uses_external_script_under_csp(self):
+        from litejelly import tracker_routes
+
+        sent = {}
+
+        class _Sink:
+            def send_bytes(self, payload, content_type, **_kwargs):
+                sent["body"] = payload.decode("utf-8")
+                sent["ctype"] = content_type
+
+        tracker_routes._send_popup_result(_Sink(), True, "Connected", "Signed in as <alice>", "anilist")
+        self.assertIn("src='/static/tracker-popup.js'", sent["body"])
+        self.assertIn("data-payload=", sent["body"])
+        self.assertNotIn("postMessage(", sent["body"])
+        self.assertNotIn("<alice>", sent["body"])
+        self.assertIn("&lt;alice&gt;", sent["body"])
+        popup_js = (Path(__file__).resolve().parent.parent / "static" / "tracker-popup.js")
+        self.assertTrue(popup_js.is_file())

@@ -272,6 +272,24 @@ class PlayerTests(unittest.TestCase):
             data = {"id": query.get("id", [""])[0], "fonts": []}
         elif parsed.path == "/api/trackers/item":
             data = {"mappings": {}, "synced": {}, "providers": ["anilist", "mal", "trakt"]}
+        elif parsed.path == "/api/trackers/sheet":
+            data = {
+                "item_key": query.get("id", [""])[0],
+                "title": "Fixture",
+                "search_query": "Fixture",
+                "kind": "show",
+                "seasons": [],
+                "season": None,
+                "episodes": 0,
+                "max_episode": 0,
+                "total_episodes": 0,
+                "local_progress": 0,
+                "applied": None,
+                "rows": [],
+                "connectable": [],
+            }
+        elif parsed.path == "/api/extensions/library":
+            data = {"items": [], "recent": []}
         elif parsed.path == "/api/profiles":
             data = {"profiles": self.profiles, "default": self.profiles[0]["id"]}
         elif parsed.path == "/api/config":

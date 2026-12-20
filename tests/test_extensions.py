@@ -935,6 +935,14 @@ class ExtensionNetworkPolicyTests(unittest.TestCase):
         self.assertEqual(ext_proxy._segment_content_type("https://c.test/s.m4s", ""), "video/iso.segment")
         self.assertEqual(ext_proxy._segment_content_type("https://c.test/s.ts", "video/mp2t"), "video/mp2t")
 
+    def test_http_client_rejects_oversized_uncompressed_response(self):
+        def opener(_req, _t, _h):
+            return _FakeResp(b"x" * (ext_sdk.MAX_DECODED_BODY_BYTES + 1024))
+
+        http = HttpClient(_opener=opener)
+        with self.assertRaises(ValueError):
+            http.get("https://site.example.test/huge")
+
 
 if __name__ == "__main__":
     unittest.main()

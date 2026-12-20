@@ -1907,7 +1907,17 @@ def host_header_allowed(host_header: str, config) -> bool:
     if not host:
         return True
     if host.startswith("["):
-        return True
+        end = host.find("]")
+        if end == -1:
+            return False
+        rest = host[end + 1:]
+        if rest and (not rest.startswith(":") or not rest[1:].isdigit()):
+            return False
+        try:
+            ipaddress.IPv6Address(host[1:end])
+            return True
+        except ValueError:
+            return False
     if host.count(":") == 1:
         host = host.split(":", 1)[0]
     host = host.rstrip(".")

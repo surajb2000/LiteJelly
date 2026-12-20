@@ -131,22 +131,24 @@ def _resolve_item_videos(app, viewer, item_id: str) -> tuple[str, list]:
 def _send_popup_result(h, success: bool, title: str, message: str, provider_name: str = "") -> None:
     safe_title = html_mod.escape(title)
     safe_msg = html_mod.escape(message)
-    payload_js = json.dumps({
-        "type": "litejelly-tracker-auth",
-        "ok": success,
-        "provider": provider_name,
-        "message": message,
-    })
+    payload_attr = html_mod.escape(
+        json.dumps({
+            "type": "litejelly-tracker-auth",
+            "ok": success,
+            "provider": provider_name,
+            "message": message,
+        }),
+        quote=True,
+    )
     doc = (
         "<!doctype html><html><head><meta charset='utf-8'>"
         f"<title>{safe_title}</title>"
         "<style>body{font-family:system-ui,sans-serif;background:#07090e;color:#f8fafc;"
         "display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center}"
         ".box{max-width:420px;padding:28px;border-radius:16px;background:#111827;border:1px solid #1e293b}</style>"
-        f"</head><body><div class='box'><h2>{safe_title}</h2><p>{safe_msg}</p>"
-        "<script>try{if(window.opener){window.opener.postMessage("
-        f"{payload_js},window.location.origin);}}"
-        "setTimeout(function(){window.close();},1200);}catch(e){}</script></div></body></html>"
+        f"</head><body><div id='tracker-auth-result' class='box' data-payload='{payload_attr}'>"
+        f"<h2>{safe_title}</h2><p>{safe_msg}</p>"
+        "</div><script src='/static/tracker-popup.js'></script></body></html>"
     ).encode("utf-8")
     h.send_bytes(doc, "text/html; charset=utf-8")
 
