@@ -660,11 +660,20 @@ another website cannot post to it from your browser.
 LiteJelly is built for a home LAN where everyone who can reach the port is
 allowed to watch. Plan around these facts:
 
-- **The library is open.** Browsing, playback, subtitles, thumbnails and saved
-  progress need no sign-in. Anyone who reaches the port can play every
-  configured folder, start FFmpeg work, and change watch history.
-- **Profiles are not accounts.** They keep histories apart for convenience;
-  anyone on the network can pick any profile, or name one in a request.
+- **Viewer sign-in is on by default.** Each viewer account only sees the
+  folders and categories the admin granted it. If you turn sign-in off in
+  Admin → Users, the library is open: anyone who reaches the port can play
+  every folder, start FFmpeg work, and pick any profile's watch history.
+- **Only LAN host names are answered.** Requests must address the server by an
+  IP address, a single-label name (`nas`), or a LAN suffix such as `.local`,
+  `.lan` or `.home.arpa`; anything else gets `421 Misdirected Request`. This
+  stops DNS-rebinding pages from talking to the server through your browser.
+  To use another name (for example a Tailscale or reverse-proxy domain), list
+  it in `config.json`: `"trusted_hosts": ["media.example.com", "*.ts.net"]`.
+- **Data files are owner-only.** `data/` and `logs/` are created `0700`, and
+  the database and log files `0600`, because they hold tracker tokens, password
+  hashes and client addresses. Request logs mask `tok`, `secret`, `code` and
+  similar query values.
 - **Do not port-forward it or expose it to the internet.** For use away from
   home, reach your LAN through a VPN instead, which keeps this model intact.
   A VPN needs an app on each phone or laptop, and most TVs cannot run one.

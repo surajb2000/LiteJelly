@@ -58,6 +58,9 @@ class Config:
     host: str = "0.0.0.0"
     server_name: str = DEFAULT_SERVER_NAME
     mdns_enabled: bool = True
+    # Extra host names (or "*.suffix" patterns) the server answers to, e.g. a
+    # reverse-proxy domain; IPs, single-label and LAN suffixes are always allowed.
+    trusted_hosts: list[str] = field(default_factory=list)
     media_dirs: list[MediaDir] = field(default_factory=list)
     scan_interval: int = 60
     auto_scan: bool = True
@@ -273,6 +276,8 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
         host=str(raw.get("host") or "0.0.0.0"),
         server_name=str(raw.get("server_name") or DEFAULT_SERVER_NAME),
         mdns_enabled=bool(raw.get("mdns_enabled", True)),
+        trusted_hosts=[str(h).strip().lower().rstrip(".") for h in (raw.get("trusted_hosts") or [])
+                       if isinstance(h, str) and h.strip()],
         scan_interval=max(5, _coerce_int(raw.get("scan_interval"), 60)),
         auto_scan=bool(raw.get("auto_scan", True)),
         thumbnail_workers=max(1, _coerce_int(raw.get("thumbnail_workers"), default_thumb_workers)),

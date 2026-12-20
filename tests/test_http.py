@@ -107,6 +107,21 @@ class LiveServerTests(unittest.TestCase):
         conn.request("GET", "/api/library")
         return json.loads(conn.getresponse().read())["videos"][0]["id"]
 
+    def test_rebound_host_names_are_refused(self):
+        conn = self.connect()
+        self.addCleanup(conn.close)
+        conn.request("GET", "/api/library", headers={"Host": "attacker.example.com"})
+        refused = conn.getresponse()
+        refused.read()
+        self.assertEqual(refused.status, 421)
+
+        conn = self.connect()
+        self.addCleanup(conn.close)
+        conn.request("GET", "/api/library", headers={"Host": "litejelly.local:8000"})
+        allowed = conn.getresponse()
+        allowed.read()
+        self.assertEqual(allowed.status, 200)
+
     def test_restricted_viewer_cannot_identify_outside_their_access(self):
         show = self.app.library.videos[0]
         films_only = {"allowed_categories": ["movies"], "allow_all_dirs": True}

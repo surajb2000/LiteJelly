@@ -8,6 +8,7 @@ import gzip
 import hashlib
 import hmac
 import http.server
+import ipaddress
 import json
 import logging
 import math
@@ -1846,6 +1847,40 @@ def _redact_query_secrets(line: str) -> str:
     return _SECRET_QUERY_RE.sub(r"\1***", line)
 
 
+_LAN_HOST_SUFFIXES = (".local", ".localhost", ".lan", ".home", ".internal",
+                      ".home.arpa", ".localdomain")
+
+
+def host_header_allowed(host_header: str, config) -> bool:
+    """Only answer to names a LAN client could use, so DNS rebinding fails.
+
+    A rebinding attack needs a public domain the attacker controls; IP literals,
+    single-label names and LAN-only suffixes cannot be one.
+    """
+    host = (host_header or "").strip().lower()
+    if not host:
+        return True
+    if host.startswith("["):
+        return True
+    if host.count(":") == 1:
+        host = host.split(":", 1)[0]
+    host = host.rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    if "." not in host or host.endswith(_LAN_HOST_SUFFIXES):
+        return True
+    for trusted in getattr(config, "trusted_hosts", None) or []:
+        if trusted.startswith("*."):
+            if host.endswith(trusted[1:]):
+                return True
+        elif host == trusted:
+            return True
+    return False
+
+
 class RequestHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 15
@@ -1892,6 +1927,14 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
                 return
 
             lookup = "GET" if method == "HEAD" else method
+            if not host_header_allowed(self.headers.get("Host", ""), self.app.config):
+                # DNS rebinding: a hostile site's name resolved to this server.
+                self.close_connection = True
+                self.send_api_error(
+                    HTTPStatus.MISDIRECTED_REQUEST,
+                    "Unknown host name. Add it to trusted_hosts in config.json "
+                    "to reach LiteJelly through it.")
+                return
             handler = self.app.routes.get((lookup, path))
             if handler is not None:
                 handler(self, query)
