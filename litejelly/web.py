@@ -78,6 +78,7 @@ MAX_BODY_BYTES = 64 * 1024
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 # A forced rescan re-walks every media folder; this is how often that is free.
 RESCAN_COOLDOWN = 30.0
+BULK_PROGRESS_LIMIT = 500  # keeps a full batch well under the 64 KB body cap
 MAX_HTTP_CONNECTIONS = 64
 MAX_SSE_SUBSCRIBERS = 16
 # Below this, compressing costs more than it saves on a LAN.
@@ -428,6 +429,7 @@ class Application:
             ("POST", "/api/admin/opensubtitles/test"): AdminRoutes.admin_opensubtitles_test,
             ("GET", "/api/progress"): Routes.progress_get,
             ("POST", "/api/progress"): Routes.progress_post,
+            ("POST", "/api/progress/bulk"): Routes.progress_bulk,
             ("GET", "/api/trackers"): TrackerRoutes.trackers_list,
             ("POST", "/api/trackers/connect"): TrackerRoutes.trackers_connect,
             ("POST", "/api/trackers/poll"): TrackerRoutes.trackers_poll,
@@ -953,6 +955,46 @@ class Routes:
             profile, video, saved["position"], saved["duration"], finished=saved["finished"],
         )
         h.send_json({"ok": True, **saved})
+
+    @staticmethod
+    def progress_bulk(h, query):
+        """Mark many local videos watched or unwatched at once (a season, a show)."""
+        if h.cross_site_write():
+            return
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        items = body.get("items")
+        if not isinstance(items, list) or not items or len(items) > BULK_PROGRESS_LIMIT:
+            h.send_api_error(HTTPStatus.BAD_REQUEST,
+                             f"items must list 1-{BULK_PROGRESS_LIMIT} videos")
+            return
+        finished = bool(body.get("finished"))
+        profile = Routes._profile(h, body.get("profile"), viewer=viewer)
+        if profile is None:
+            return
+        updated = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            video = h.app.library.get(str(item.get("id") or ""))
+            if video is None or not _user_allows_video(h.app, viewer, video):
+                continue
+            try:
+                duration = float(item.get("duration") or 0)
+            except (TypeError, ValueError):
+                duration = 0.0
+            if not math.isfinite(duration) or duration < 0:
+                duration = 0.0
+            saved = h.app.progress.save(
+                video.id, duration if finished else 0.0, duration, finished, profile=profile)
+            h.app.trackers.record_progress(
+                profile, video, saved["position"], saved["duration"], finished=saved["finished"])
+            updated.append(video.id)
+        h.send_json({"ok": True, "updated": updated, "finished": finished})
 
     @staticmethod
     def playback(h, query):

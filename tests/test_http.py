@@ -149,6 +149,25 @@ class LiveServerTests(unittest.TestCase):
         self.assertIn("w=3", line)
         self.assertNotIn("xyz", _redact_query_secrets("GET /cb?code=xyz HTTP/1.1"))
 
+    def test_bulk_progress_marks_allowed_videos_and_skips_the_rest(self):
+        video = self.app.library.videos[0]
+        conn = self.connect()
+        self.addCleanup(conn.close)
+        conn.request("POST", "/api/progress/bulk", headers=WRITE_HEADERS, body=json.dumps({
+            "items": [{"id": video.id, "duration": 1200}, {"id": "missing"}],
+            "finished": True,
+        }))
+        response = conn.getresponse()
+        body = json.loads(response.read())
+        self.assertEqual(response.status, 200)
+        self.assertEqual(body["updated"], [video.id])
+        self.assertTrue(self.app.progress.get(video.id)["finished"])
+
+        conn.request("POST", "/api/progress/bulk", headers=WRITE_HEADERS,
+                     body=json.dumps({"items": [{"id": video.id}], "finished": False}))
+        json.loads(conn.getresponse().read())
+        self.assertFalse(self.app.progress.get(video.id)["finished"])
+
     def test_library_is_served(self):
         conn = self.connect()
         conn.request("GET", "/api/library")

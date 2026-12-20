@@ -910,12 +910,17 @@
    el.seriesSummary.textContent = data.plot || '';
 
    syncSeriesPlay(data.episodes || []);
-   if (el.seriesTrackerBtn) {
-    el.seriesTrackerBtn.classList.remove('hidden');
-    el.seriesTrackerBtn.onclick = () => {
-     if (deps.openTrackers) deps.openTrackers(state.seriesId, data.category || 'shows', data.title || '');
-    };
-   }
+   bindMoreMenu(() => {
+    const episodes = (state.seriesData && state.seriesData.episodes) || [];
+    const scoped = state.season === 'all'
+     ? episodes : episodes.filter(row => String(row.season) === state.season);
+    const scope = state.season === 'all' ? 'all' : 'season';
+    return [
+     { label: 'Mark ' + scope + ' watched', run: () => bulkMark(scoped, true) },
+     { label: 'Mark ' + scope + ' unwatched', run: () => bulkMark(scoped, false) },
+     { label: 'Trackers\u2026', run: () => deps.openTrackers && deps.openTrackers(state.seriesId, data.category || 'shows', data.title || '') }
+    ];
+   });
 
    if (data.poster_id) {
     setImage(el.seriesPosterImg,
@@ -966,12 +971,14 @@
    el.seriesSummary.textContent = '';
    el.seriesSummary.classList.remove('is-empty');
    syncMoviePlay(video, null);
-   if (el.seriesTrackerBtn) {
-    el.seriesTrackerBtn.classList.remove('hidden');
-    el.seriesTrackerBtn.onclick = () => {
-     if (deps.openTrackers) deps.openTrackers(video.id, video.category || 'movies', video.title || video.name || '');
-    };
-   }
+   bindMoreMenu(() => {
+    const watched = watchStateOf(video) === 'watched';
+    const row = { id: video.id, duration: (state.progress[video.id] || {}).duration || 0 };
+    return [
+     { label: watched ? 'Mark as unwatched' : 'Mark as watched', run: () => bulkMark([row], !watched) },
+     { label: 'Trackers\u2026', run: () => deps.openTrackers && deps.openTrackers(video.id, video.category || 'movies', video.title || video.name || '') }
+    ];
+   });
 
    if (video.has_poster) {
     setImage(el.seriesPosterImg, api.artwork + '?id=' + encodeURIComponent(video.id) + '&w=480');
@@ -1154,9 +1161,126 @@
     el.seasonEpisodeCount.textContent = n + (n === 1 ? ' episode' : ' episodes');
    }
 
+   // Long anime read better as a dense list; an explicit choice is remembered.
+   let saved = null;
+   try { saved = localStorage.getItem('lj_ep_compact'); } catch (err) { saved = null; }
+   const compact = saved === null ? visible.length > 40 : saved === '1';
+   el.episodeList.classList.toggle('is-compact', compact);
+   const density = document.getElementById('episode-density');
+   if (density) {
+    density.setAttribute('aria-pressed', compact ? 'true' : 'false');
+    density.onclick = () => {
+     try { localStorage.setItem('lj_ep_compact', compact ? '0' : '1'); } catch (err) { /* private mode */ }
+     renderEpisodes();
+     ensureThumbnailsRequested();
+    };
+   }
+
    const fragment = document.createDocumentFragment();
    visible.forEach(row => fragment.appendChild(buildEpisodeRow(row)));
    el.episodeList.replaceChildren(fragment);
+  }
+
+  // --- "More" menu on the show/film hero: watched state and trackers ---
+  let moreMenu = null;
+
+  function closeMoreMenu(focusButton) {
+   if (!moreMenu) return;
+   moreMenu.parentNode.removeChild(moreMenu);
+   moreMenu = null;
+   el.seriesTrackerBtn.setAttribute('aria-expanded', 'false');
+   if (focusButton) el.seriesTrackerBtn.focus();
+  }
+
+  function bindMoreMenu(buildActions) {
+   const button = el.seriesTrackerBtn;
+   if (!button) return;
+   closeMoreMenu(false);
+   button.classList.remove('hidden');
+   button.onclick = event => {
+    event.stopPropagation();
+    if (moreMenu) {
+     closeMoreMenu(true);
+     return;
+    }
+    const menu = document.createElement('div');
+    menu.className = 'hero-more-menu';
+    menu.setAttribute('role', 'menu');
+    buildActions().forEach(action => {
+     const item = document.createElement('button');
+     item.type = 'button';
+     item.className = 'hero-more-item';
+     item.setAttribute('role', 'menuitem');
+     item.textContent = action.label;
+     item.addEventListener('click', () => {
+      closeMoreMenu(true);
+      action.run();
+     });
+     menu.appendChild(item);
+    });
+    button.parentNode.appendChild(menu);
+    button.setAttribute('aria-expanded', 'true');
+    moreMenu = menu;
+    menu.firstChild.focus();
+   };
+  }
+
+  document.addEventListener('click', event => {
+   if (moreMenu && !moreMenu.contains(event.target)) closeMoreMenu(false);
+  });
+  // Captured first so Back closes the menu instead of leaving the page.
+  document.addEventListener('keydown', event => {
+   if (!moreMenu) return;
+   const back = event.key === 'Escape' || event.key === 'BrowserBack' || event.key === 'Backspace' ||
+    event.keyCode === 10009 || event.keyCode === 461;
+   if (back) {
+    event.preventDefault();
+    event.stopPropagation();
+    closeMoreMenu(true);
+    return;
+   }
+   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const items = $$('.hero-more-item', moreMenu);
+    const at = items.indexOf(document.activeElement);
+    const next = items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length];
+    event.preventDefault();
+    event.stopPropagation();
+    if (next) next.focus();
+   }
+  }, true);
+
+  async function bulkMark(rows, finished) {
+   const items = rows.map(row => ({
+    id: row.id,
+    duration: row.duration || (row.runtime ? row.runtime * 60 : 0)
+   }));
+   if (!items.length) return;
+   try {
+    for (let i = 0; i < items.length; i += 500) {
+     const response = await postJSON(api.progressBulk,
+      viewerPayload({ items: items.slice(i, i + 500), finished: finished }));
+     if (!response.ok) throw new Error('HTTP ' + response.status);
+    }
+   } catch (err) {
+    showToast('Could not update: ' + err.message, 4000);
+    return;
+   }
+   const now = Date.now() / 1000;
+   rows.forEach((row, index) => {
+    const duration = items[index].duration;
+    row.finished = finished;
+    row.position = finished ? duration : 0;
+    state.progress[row.id] = { position: row.position, duration: duration, finished: finished, updated_at: now };
+   });
+   if (state.seriesId) {
+    renderEpisodes();
+    ensureThumbnailsRequested();
+    if (state.seriesData && Array.isArray(state.seriesData.episodes)) syncSeriesPlay(state.seriesData.episodes);
+   } else if (state.detailId) {
+    refreshMovieDetail();
+   }
+   const n = rows.length;
+   showToast((n === 1 ? '1 item' : n + ' items') + ' marked ' + (finished ? 'watched' : 'unwatched'), 2200);
   }
 
   function buildEpisodeRow(row) {
@@ -1216,6 +1340,7 @@
    const subBits = [];
    if (code) subBits.push(code);
    if (row.runtime) subBits.push(row.runtime + ' min');
+   else if (row.duration > 0) subBits.push(formatTime(row.duration));
    if (row.aired) subBits.push('Aired ' + formatDate(row.aired));
    sub.textContent = subBits.join(' \u00b7 ');
    body.appendChild(sub);

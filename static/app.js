@@ -110,6 +110,7 @@
    seekpoint: '/api/seekpoint',
    skip: '/api/skip',
    progress: '/api/progress',
+   progressBulk: '/api/progress/bulk',
    thumbnail: '/api/thumbnail',
    trickplay: '/api/trickplay',
    artwork: '/api/artwork',

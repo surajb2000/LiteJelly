@@ -681,6 +681,28 @@ html.no-flex-gap .episode-list > * + *{margin-top:var(--space-4);}
 .episode-heading{font-size:var(--fs-rail);font-weight:700;color:var(--text-primary);margin-bottom:var(--space-2);}
 .episode-synopsis{font-size:var(--fs-card);line-height:var(--lh-normal);color:var(--text-secondary);margin-bottom:10px;max-height:3em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
 .episode-sub{font-size:var(--fs-card-sub);color:var(--text-muted);}
+/* Denser rows by default; Compact drops the stills so long anime scan quickly. */
+.episode-list{gap:var(--space-3);}
+.episode-row{padding:10px var(--space-3);}
+@media (min-width:601px){.episode-still{flex-basis:220px;}}
+.episode-heading{font-size:1.02rem;margin-bottom:4px;}
+.episode-list.is-compact{gap:6px;}
+.episode-list.is-compact .episode-row{padding:6px var(--space-3);}
+.episode-list.is-compact .episode-still,.episode-list.is-compact .episode-synopsis{display:none;}
+.episode-list.is-compact .episode-main > * + *{margin-left:0;}
+.episode-list.is-compact .episode-body{flex-direction:row;align-items:baseline;justify-content:space-between;gap:var(--space-3);padding:6px 0;}
+.episode-list.is-compact .episode-heading{margin-bottom:0;font-size:var(--fs-card);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.episode-list.is-compact .episode-sub{flex:0 0 auto;}
+.episode-head-right{display:inline-flex;align-items:center;gap:var(--space-3);}
+.episode-density{height:32px;padding:0 14px;border-radius:var(--radius-pill);border:1px solid var(--card-border);background:var(--surface-low);color:var(--text-secondary);font-size:var(--fs-card-sub);font-weight:700;cursor:pointer;}
+.episode-density[aria-pressed="true"]{background:var(--accent-tint);border-color:var(--accent);color:var(--text-primary);}
+.episode-density:focus{outline:none;box-shadow:var(--shadow-focus);}
+/* Show/film overflow menu: watched state and trackers live here, not as hero buttons. */
+.series-actions{position:relative;}
+.hero-more{min-width:48px;padding-left:0;padding-right:0;justify-content:center;font-size:1.3rem;letter-spacing:0.05em;}
+.hero-more-menu{position:absolute;top:calc(100% + 8px);left:0;z-index:30;min-width:220px;padding:6px;border-radius:var(--radius-md);background:var(--surface-high,var(--card-bg));border:1px solid var(--card-border);box-shadow:0 18px 40px rgba(0,0,0,0.45);display:flex;flex-direction:column;}
+.hero-more-item{text-align:left;padding:10px 14px;border:0;border-radius:var(--radius-sm);background:none;color:var(--text-primary);font-size:var(--fs-control);font-weight:600;cursor:pointer;}
+.hero-more-item:hover,.hero-more-item:focus{outline:none;background:var(--hover-bg-strong);}
 [data-profile="phone"] .episode-synopsis{display:none;}
 
 .cast-rail{align-items:flex-start;}
