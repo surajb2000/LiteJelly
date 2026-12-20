@@ -1583,11 +1583,15 @@
    }
 
    const seasons = Object.keys(group.seasons).map(Number).sort((a, b) => a - b);
-   if (seasons.length > 1) {
+   if (seasons.length > 0) {
     const fragment = document.createDocumentFragment();
-    fragment.appendChild(seasonChip('all', 'All seasons'));
+    if (seasons.length > 1) {
+     fragment.appendChild(seasonChip('all', 'All seasons'));
+    }
     seasons.forEach(season => {
-     fragment.appendChild(seasonChip(String(season), 'Season ' + season));
+     const label = season === 0 ? 'Specials' : 'Season ' + season;
+     const value = seasons.length === 1 ? 'all' : String(season);
+     fragment.appendChild(seasonChip(value, label));
     });
     el.seasonChips.replaceChildren(fragment);
     el.seasonChips.classList.remove('hidden');
