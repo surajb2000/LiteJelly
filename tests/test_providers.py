@@ -1135,3 +1135,56 @@ class SearchAndLocalArtworkTests(unittest.TestCase):
 
         with mock.patch("litejelly.providers.open_remote", return_value=_FakeResp(b"not an image")):
             self.assertIsNone(download_local_artwork("https://s4.anilist.co/bad.jpg", dest, "fanart"))
+
+    def test_online_match_updates_display_title_without_overriding_nfo_or_series_id(self):
+        from litejelly.config import Config, MediaDir
+        from litejelly.library import Library, series_key
+
+        shows_dir = self.root / "shows" / "mentalis"
+        shows_dir.mkdir(parents=True)
+        (shows_dir / "mentalis.S04E01.mkv").write_bytes(b"0" * 1024)
+        movies_dir = self.root / "movies"
+        movies_dir.mkdir(parents=True)
+        (movies_dir / "Spirited.2001.mkv").write_bytes(b"0" * 1024)
+
+        series_info = mock.Mock(
+            title="The Mentalist", episodes={}, rating=8.2, imdb_rating=8.2,
+            poster_url="", backdrop_url="", summary="Plot", genres=["Crime"],
+            source="tvmaze", imdb_id="tt1196946", mal_id=None,
+        )
+        movie_info = mock.Mock(
+            title="Spirited Away", rating=8.6, imdb_rating=8.6, year=2001,
+            poster_url="", backdrop_url="", summary="Film plot", genres=["Animation"],
+            runtime=125, source="tmdb", imdb_id="tt0245429",
+        )
+        meta = mock.Mock()
+        meta.cached_series.return_value = series_info
+        meta.cached_movie.return_value = movie_info
+        meta.artwork_path.return_value = None
+
+        cfg = Config(
+            app_dir=self.root,
+            media_dirs=[
+                MediaDir(path=str(self.root / "shows"), content_type="shows"),
+                MediaDir(path=str(movies_dir), content_type="movies"),
+            ],
+        )
+        lib = Library(cfg.media_dirs, metadata=meta)
+        lib.scan(force=True)
+
+        ep = next(v for v in lib.videos if v.category == "shows")
+        self.assertEqual(ep.title, "The Mentalist")
+        self.assertTrue(ep.name.startswith("The Mentalist"))
+        # series_id stays anchored on the parsed title so progress/tracker links never break.
+        self.assertEqual(ep.series_id, series_key("shows", "Mentalis"))
+        self.assertNotIn("has_nfo_title", ep.to_dict())
+
+        film = next(v for v in lib.videos if v.category == "movies")
+        self.assertEqual(film.title, "Spirited Away")
+        self.assertEqual(film.name, "Spirited Away")
+
+        # An explicit .nfo title must always win over the online match.
+        (shows_dir / "tvshow.nfo").write_text("<tvshow><title>My Custom Title</title></tvshow>", encoding="utf-8")
+        lib.scan(force=True)
+        ep_nfo = next(v for v in lib.videos if v.category == "shows")
+        self.assertEqual(ep_nfo.title, "My Custom Title")

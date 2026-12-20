@@ -361,6 +361,7 @@ class Video:
     backdrop_path: str = ""
     root_path: str = ""
     legacy_id: str = ""
+    has_nfo_title: bool = False
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -370,7 +371,7 @@ class Video:
         # of characters riding along in every listing.
         genres = (self.meta or {}).get("genres") or []
         data["genres"] = [str(name) for name in genres[:6] if str(name).strip()]
-        for internal in ("meta", "poster_path", "backdrop_path", "mal_id"):
+        for internal in ("meta", "poster_path", "backdrop_path", "mal_id", "has_nfo_title"):
             data.pop(internal, None)
         # Nothing in the client reads these, and the listing is unauthenticated:
         # sending absolute paths hands every device on the network a map of the
@@ -669,9 +670,16 @@ class Library:
             return
 
         episode = info.episodes.get(f"s{video.season or 0}e{video.episode or 0}") or {}
-
+        title_changed = False
+        if not video.has_nfo_title and info.title and info.title != video.title:
+            # Keep series_id and lookup key on the parsed filename title so watch
+            # progress, resume points, and tracker links stay stable across rescans.
+            video.title = info.title
+            title_changed = True
         if not video.episode_title and episode.get("title"):
             video.episode_title = episode["title"]
+            title_changed = True
+        if title_changed:
             video.name = display_name({
                 "title": video.title,
                 "episode": {"season": video.season, "episode": video.episode},
@@ -717,6 +725,9 @@ class Library:
                 self.enricher.enqueue_movie(video.title, video.year)
             return
 
+        if not video.has_nfo_title and info.title and info.title != video.title:
+            video.title = info.title
+            video.name = info.title
         if video.rating is None:
             video.rating = info.rating
         if video.imdb_rating is None:
@@ -1053,6 +1064,7 @@ class Library:
                 id=_make_id(item["root_key"], item["rel"]),
                 legacy_id=_make_id(item["dir_index"], item["rel"]),
                 root_path=item["root_key"],
+                has_nfo_title=bool(nfo and (nfo.title or nfo.showtitle)),
                 name=display_name(parsed),
                 title=parsed["title"],
                 filename=item["filename"],

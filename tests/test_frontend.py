@@ -737,6 +737,13 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         self.assertIn('class="fs-icon-exit hidden"', index_html)
         self.assertIn("btn.setAttribute('aria-pressed', String(isFull))", app_js)
 
+    def test_next_episode_plan_preload_hooks(self):
+        app_js = read("app.js")
+        self.assertIn("function preloadNextPlan(nextId)", app_js)
+        self.assertIn("takePreloadedPlan(videoId, planUrl)", app_js)
+        self.assertIn("preloadNextPlan(plan.next_id)", app_js)
+        self.assertIn("clearPreloadedPlan();", app_js)
+
 
 if __name__ == "__main__":
     unittest.main()

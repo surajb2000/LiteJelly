@@ -1591,8 +1591,12 @@
    showOSD(true);
 
    const planStart = Date.now();
+   const planUrl = playbackQuery(videoId, { audio: -1 });
    try {
-   const plan = await getJSON(playbackQuery(videoId, { audio: -1 }), operation.signal);
+   let plan = takePreloadedPlan(videoId, planUrl);
+   if (!plan) {
+    plan = await getJSON(planUrl, operation.signal);
+   }
    if (!playerSession.current(operation)) return;
    if (playerStats) playerStats.markPlan(Date.now() - planStart);
    operation.finished = true;
@@ -1611,6 +1615,41 @@
  // How long before the end the next episode is offered, when the credits
  // position is not known.
  const UP_NEXT_LEAD = 30;
+ const PRELOAD_PLAN_LEAD = 45;
+ const PRELOAD_PLAN_TTL_MS = 120000;
+ let preloadedPlan = null;
+ let preloadingUrl = '';
+
+ function takePreloadedPlan(videoId, url) {
+   const cached = preloadedPlan;
+   preloadedPlan = null;
+   if (!cached || cached.id !== videoId || cached.url !== url) return null;
+   if (Date.now() - cached.at > PRELOAD_PLAN_TTL_MS) return null;
+   return cached.plan;
+ }
+
+ function clearPreloadedPlan() {
+   preloadedPlan = null;
+   preloadingUrl = '';
+ }
+
+ function preloadNextPlan(nextId) {
+   if (!nextId) return;
+   const url = playbackQuery(nextId, { audio: -1 });
+   if (preloadingUrl === url) return;
+   if (preloadedPlan && preloadedPlan.id === nextId && preloadedPlan.url === url &&
+       Date.now() - preloadedPlan.at <= PRELOAD_PLAN_TTL_MS) return;
+   preloadingUrl = url;
+   getJSON(url).then(plan => {
+    if (preloadingUrl !== url) return;
+    preloadingUrl = '';
+    if (plan && plan.id === nextId) {
+     preloadedPlan = { id: nextId, url: url, plan: plan, at: Date.now() };
+    }
+   }).catch(() => {
+    if (preloadingUrl === url) preloadingUrl = '';
+   });
+ }
 
  function shouldFinishOnNext(plan, position, duration) {
    if (!plan || !duration || duration <= 0) return false;
@@ -1753,13 +1792,19 @@
 
  function maybeShowUpNext() {
    const plan = state.playback;
-   if (!plan || state.upNextDismissed || pendingUpNext()) return;
-   if (!plan.next_id) return;
+   if (!plan || !plan.next_id) return;
 
    const duration = displayDuration();
    if (!duration) return;
    const remaining = duration - displayTime();
-   if (remaining <= 0 || remaining > upNextLeadIn(duration)) return;
+   if (remaining <= 0) return;
+
+   const lead = upNextLeadIn(duration);
+   if (remaining <= Math.max(lead, PRELOAD_PLAN_LEAD)) {
+    preloadNextPlan(plan.next_id);
+   }
+   if (state.upNextDismissed || pendingUpNext()) return;
+   if (remaining > lead) return;
 
    const following = state.videos.find(item => item.id === plan.next_id);
    if (following) showUpNext(following);
@@ -2142,6 +2187,7 @@
   }
 
  function exitPlayer(skipHistory) {
+   clearPreloadedPlan();
    hidePausedIdleOverlay();
    cancelUpNext();
    cancelSkipRetry();
