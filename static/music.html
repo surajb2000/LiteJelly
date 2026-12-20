@@ -57,6 +57,7 @@
         <button type="button" class="music-tab active" role="tab" id="tab-albums" aria-selected="true">Albums</button>
         <button type="button" class="music-tab" role="tab" id="tab-artists" aria-selected="false">Artists</button>
         <button type="button" class="music-tab" role="tab" id="tab-tracks" aria-selected="false">Tracks</button>
+        <button type="button" class="music-tab" role="tab" id="tab-playlists" aria-selected="false">Playlists</button>
       </div>
     </div>
 
@@ -93,7 +94,52 @@
     <section id="panel-tracks" hidden>
       <div id="tracks-list" class="track-list" role="list"></div>
     </section>
+
+    <section id="panel-playlists" hidden>
+      <form id="playlist-create-form" class="pl-create-form">
+        <input type="text" id="playlist-new-name" placeholder="New playlist name" maxlength="120" autocomplete="off" aria-label="New playlist name">
+        <button type="submit" class="music-btn primary" id="playlist-create-btn">Create playlist</button>
+      </form>
+      <div id="playlists-grid" class="music-grid" role="list"></div>
+      <p id="playlists-empty" class="music-muted" hidden>No playlists yet. Create one above or click + beside any track.</p>
+    </section>
+
+    <section id="panel-playlist-detail" hidden>
+      <button type="button" class="music-back" id="pl-detail-back"><span aria-hidden="true">&#8249;</span> Back</button>
+      <div class="album-hero">
+        <div class="album-art" id="pl-detail-cover"></div>
+        <div class="album-meta">
+          <h2 id="pl-detail-title"></h2>
+          <p class="music-muted" id="pl-detail-sub"></p>
+          <div class="album-actions">
+            <button type="button" class="music-btn primary" id="pl-play-all">Play all</button>
+            <button type="button" class="music-btn" id="pl-shuffle">Shuffle</button>
+            <button type="button" class="music-btn danger" id="pl-delete">Delete</button>
+          </div>
+        </div>
+      </div>
+      <div id="pl-detail-tracks" class="track-list" role="list"></div>
+    </section>
   </main>
+
+  <div id="pl-picker" class="pl-picker" role="dialog" aria-modal="true" aria-label="Add to playlist" hidden>
+    <div class="pl-picker-card">
+      <div class="queue-head">
+        <h2>Add to playlist</h2>
+        <button type="button" class="icon-btn" id="pl-picker-close" aria-label="Close">&#10005;</button>
+      </div>
+      <div id="pl-picker-list" class="queue-list" role="list"></div>
+      <p id="pl-picker-empty" class="music-muted" style="padding:12px 16px;margin:0" hidden>Create a playlist in the Playlists tab first.</p>
+    </div>
+  </div>
+
+  <aside id="lyrics-drawer" class="queue-drawer lyrics-drawer" aria-label="Lyrics" hidden>
+    <div class="queue-head">
+      <h2>Lyrics</h2>
+      <button type="button" class="icon-btn" id="lyrics-close" aria-label="Close lyrics">&#10005;</button>
+    </div>
+    <div id="lyrics-body" class="lyrics-body"></div>
+  </aside>
 
   <aside id="queue-drawer" class="queue-drawer" aria-label="Up next queue" hidden>
     <div class="queue-head">
@@ -140,6 +186,9 @@
     </div>
 
     <div class="mp-right">
+      <button type="button" class="icon-btn mp-btn" id="mp-lyrics-btn" aria-label="Toggle lyrics" aria-expanded="false" title="Lyrics">
+        <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      </button>
       <button type="button" class="icon-btn mp-btn" id="mp-queue-btn" aria-label="Toggle queue" aria-expanded="false" title="Queue">
         <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
       </button>

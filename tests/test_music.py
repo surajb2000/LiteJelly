@@ -14,7 +14,7 @@ from unittest import mock
 from litejelly.auth import hash_password
 from litejelly.config import Config, MediaDir
 from litejelly.library import Library
-from litejelly.music import MusicLibrary, build_music_payload
+from litejelly.music import MusicLibrary, build_music_payload, parse_lrc
 from litejelly.web import Application, create_server
 
 
@@ -182,6 +182,128 @@ class MusicHttpRoutesTests(unittest.TestCase):
         st, hdrs, raw, _c = self._req("GET", f"/api/music/cover?id={alpha_id}", headers=auth)
         self.assertEqual(st, 200)
         self.assertTrue(raw.startswith(b"\x89PNG"))
+
+    def test_playlists_isolation_state_sync_and_lrc_lyrics(self):
+        # Add Bob with full access to verify playlist isolation.
+        self.app.progress.create_user("bob", hash_password("PassBob1!"))
+        lrc_path = Path(self.app.music.tracks[0].path).with_suffix(".lrc")
+        lrc_path.write_text("[ar:Artist A]\n[00:05.50]First line\n[00:12.00][00:24.00]Chorus\n", encoding="utf-8")
+
+        _, _, _, alice_cookie = self._req(
+            "POST", "/api/auth/login",
+            body=json.dumps({"username": "alice", "password": "PassAlice1!"}),
+            headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{self.port}"},
+        )
+        _, _, _, bob_cookie = self._req(
+            "POST", "/api/auth/login",
+            body=json.dumps({"username": "bob", "password": "PassBob1!"}),
+            headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{self.port}"},
+        )
+        write_alice = {
+            "Cookie": alice_cookie,
+            "Content-Type": "application/json",
+            "Origin": f"http://127.0.0.1:{self.port}",
+        }
+        write_bob = {
+            "Cookie": bob_cookie,
+            "Content-Type": "application/json",
+            "Origin": f"http://127.0.0.1:{self.port}",
+        }
+
+        alpha_id = next(t.id for t in self.app.music.tracks if t.title == "Alpha")
+        beta_id = next(t.id for t in self.app.music.tracks if t.title == "Beta")
+
+        # Synced LRC lyrics route
+        st, _h, raw, _c = self._req("GET", f"/api/music/lyrics?id={alpha_id}", headers={"Cookie": alice_cookie})
+        self.assertEqual(st, 200)
+        lyr = json.loads(raw)
+        self.assertTrue(lyr["found"])
+        self.assertTrue(lyr["synced"])
+        self.assertEqual([line["time"] for line in lyr["lines"]], [5.5, 12.0, 24.0])
+        self.assertEqual(lyr["lines"][2]["text"], "Chorus")
+
+        # Plain text LRC fallback
+        self.assertEqual(parse_lrc("Line one\nLine two"), {
+            "synced": False,
+            "lines": [{"time": None, "text": "Line one"}, {"time": None, "text": "Line two"}],
+        })
+
+        # Create playlist for Alice, add Alpha, reject disallowed Beta.
+        st, _h, raw, _c = self._req(
+            "POST", "/api/music/playlists",
+            body=json.dumps({"action": "create", "name": "Favorites"}),
+            headers=write_alice,
+        )
+        self.assertEqual(st, 200)
+        pl_id = json.loads(raw)["playlist"]["id"]
+
+        st, _h, raw, _c = self._req(
+            "POST", "/api/music/playlists/items",
+            body=json.dumps({"action": "add", "playlist_id": pl_id, "track_id": alpha_id}),
+            headers=write_alice,
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["playlist"]["track_ids"], [alpha_id])
+
+        st, _h, _raw, _c = self._req(
+            "POST", "/api/music/playlists/items",
+            body=json.dumps({"action": "add", "playlist_id": pl_id, "track_id": beta_id}),
+            headers=write_alice,
+        )
+        self.assertEqual(st, 404)
+
+        # Bob cannot see, rename, or delete Alice's playlist.
+        st, _h, raw, _c = self._req("GET", "/api/music/playlists", headers={"Cookie": bob_cookie})
+        self.assertEqual(json.loads(raw)["playlists"], [])
+        st, _h, _raw, _c = self._req(
+            "POST", "/api/music/playlists",
+            body=json.dumps({"action": "delete", "id": pl_id}),
+            headers=write_bob,
+        )
+        self.assertEqual(st, 404)
+
+        # Rename, remove track, and delete.
+        st, _h, raw, _c = self._req(
+            "POST", "/api/music/playlists",
+            body=json.dumps({"action": "rename", "id": pl_id, "name": "Road Trip"}),
+            headers=write_alice,
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["playlist"]["name"], "Road Trip")
+
+        st, _h, raw, _c = self._req(
+            "POST", "/api/music/playlists/items",
+            body=json.dumps({"action": "remove", "playlist_id": pl_id, "track_id": alpha_id}),
+            headers=write_alice,
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["playlist"]["track_ids"], [])
+
+        # Per-viewer playback state persistence & clamping.
+        st, _h, raw, _c = self._req(
+            "POST", "/api/music/state",
+            body=json.dumps({
+                "last_track_id": alpha_id, "position": 42.5, "volume": 2.5,
+                "shuffle": True, "repeat_mode": "one",
+            }),
+            headers=write_alice,
+        )
+        self.assertEqual(st, 200)
+        saved = json.loads(raw)["state"]
+        self.assertEqual(saved["volume"], 1.0)
+        self.assertTrue(saved["shuffle"])
+        self.assertEqual(saved["repeat_mode"], "one")
+
+        st, _h, raw, _c = self._req("GET", "/api/music/state", headers={"Cookie": bob_cookie})
+        self.assertEqual(json.loads(raw)["state"]["last_track_id"], "")
+
+        st, _h, raw, _c = self._req(
+            "POST", "/api/music/playlists",
+            body=json.dumps({"action": "delete", "id": pl_id}),
+            headers=write_alice,
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(json.loads(raw)["removed"])
 
 
 if __name__ == "__main__":

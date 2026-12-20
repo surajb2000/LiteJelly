@@ -6,17 +6,23 @@
     tracks: [],
     albums: [],
     artists: [],
+    playlists: [],
     query: '',
     tab: 'albums',
     activeAlbumId: '',
     activeArtistName: '',
+    activePlaylistId: null,
+    pickerTrackId: '',
+    lyrics: { found: false, synced: false, lines: [], trackId: '' },
     queue: [],
     queueIndex: -1,
     shuffle: false,
     repeat: 'off', // off | all | one
     muted: false,
+    volume: 1,
     hasMusicDirs: false
   };
+  var stateSaveTimer = null;
 
   function $(id) { return document.getElementById(id); }
 
@@ -76,8 +82,10 @@
     state.tab = tab;
     state.activeAlbumId = '';
     state.activeArtistName = '';
+    state.activePlaylistId = null;
     $('panel-album-detail').hidden = true;
-    ['albums', 'artists', 'tracks'].forEach(function (name) {
+    $('panel-playlist-detail').hidden = true;
+    ['albums', 'artists', 'tracks', 'playlists'].forEach(function (name) {
       var active = name === tab;
       var btn = $('tab-' + name);
       btn.classList.toggle('active', active);
@@ -87,12 +95,46 @@
     renderCurrent();
   }
 
-  function buildTrackRow(track, idx, listForQueue) {
+  function findTrackById(trackId) {
+    for (var i = 0; i < state.tracks.length; i++) {
+      if (state.tracks[i].id === trackId) { return state.tracks[i]; }
+    }
+    return null;
+  }
+
+  function apiPost(url, body) {
+    return fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
+      body: JSON.stringify(body || {})
+    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });
+  }
+
+  function scheduleSaveState() {
+    if (stateSaveTimer) { clearTimeout(stateSaveTimer); }
+    stateSaveTimer = setTimeout(function () {
+      stateSaveTimer = null;
+      var audio = $('music-audio');
+      var cur = state.queue[state.queueIndex];
+      apiPost('/api/music/state', {
+        last_track_id: cur ? cur.id : '',
+        position: audio ? (audio.currentTime || 0) : 0,
+        volume: audio ? audio.volume : state.volume,
+        shuffle: state.shuffle,
+        repeat_mode: state.repeat
+      }).catch(function () {});
+    }, 600);
+  }
+
+  function buildTrackRow(track, idx, listForQueue, opts) {
+    var wrap = document.createElement('div');
+    wrap.className = 'track-row-wrap';
+    wrap.setAttribute('role', 'listitem');
     var current = state.queue[state.queueIndex];
     var row = document.createElement('button');
     row.type = 'button';
     row.className = 'track-row' + (current && current.id === track.id ? ' is-playing' : '');
-    row.setAttribute('role', 'listitem');
 
     var num = document.createElement('span');
     num.className = 'track-num';
@@ -119,7 +161,26 @@
     row.addEventListener('click', function () {
       startQueue(listForQueue, idx, false);
     });
-    return row;
+    wrap.appendChild(row);
+
+    var act = document.createElement('button');
+    act.type = 'button';
+    act.className = 'icon-btn track-act';
+    if (opts && opts.playlistId) {
+      act.setAttribute('aria-label', 'Remove from playlist');
+      act.title = 'Remove from playlist';
+      act.appendChild(document.createTextNode('\u00d7'));
+      act.addEventListener('click', function () {
+        removeTrackFromPlaylist(opts.playlistId, track.id);
+      });
+    } else {
+      act.setAttribute('aria-label', 'Add to playlist');
+      act.title = 'Add to playlist';
+      act.appendChild(document.createTextNode('+'));
+      act.addEventListener('click', function () { openPlaylistPicker(track.id); });
+    }
+    wrap.appendChild(act);
+    return wrap;
   }
 
   function renderAlbums() {
@@ -218,13 +279,161 @@
     $('panel-album-detail').hidden = false;
   }
 
+  function renderPlaylists() {
+    var grid = $('playlists-grid');
+    clear(grid);
+    var items = state.playlists.filter(function (pl) { return matchesQuery(pl.name); });
+    $('playlists-empty').hidden = items.length > 0;
+    items.forEach(function (pl) {
+      var card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'music-card';
+      card.setAttribute('role', 'listitem');
+      var firstTrack = pl.track_ids.length ? findTrackById(pl.track_ids[0]) : null;
+      var art = document.createElement('div');
+      art.className = 'card-art';
+      renderArt(art, firstTrack && firstTrack.has_cover ? firstTrack.id : '', pl.name, false);
+      var title = document.createElement('div');
+      title.className = 'card-title';
+      title.appendChild(document.createTextNode(pl.name));
+      var sub = document.createElement('div');
+      sub.className = 'card-sub';
+      sub.appendChild(document.createTextNode(pl.track_ids.length + (pl.track_ids.length === 1 ? ' track' : ' tracks')));
+      card.appendChild(art);
+      card.appendChild(title);
+      card.appendChild(sub);
+      card.addEventListener('click', function () { openPlaylist(pl.id); });
+      grid.appendChild(card);
+    });
+  }
+
+  function openPlaylist(playlistId) {
+    var pl = null;
+    for (var i = 0; i < state.playlists.length; i++) {
+      if (state.playlists[i].id === playlistId) { pl = state.playlists[i]; break; }
+    }
+    if (!pl) { setTab('playlists'); return; }
+    state.activePlaylistId = pl.id;
+    var tracks = [];
+    pl.track_ids.forEach(function (tid) {
+      var t = findTrackById(tid);
+      if (t) { tracks.push(t); }
+    });
+    var first = tracks.length ? tracks[0] : null;
+    renderArt($('pl-detail-cover'), first && first.has_cover ? first.id : '', pl.name, false);
+    $('pl-detail-title').textContent = pl.name;
+    $('pl-detail-sub').textContent = tracks.length + (tracks.length === 1 ? ' track' : ' tracks');
+    var list = $('pl-detail-tracks');
+    clear(list);
+    tracks.forEach(function (t, idx) {
+      list.appendChild(buildTrackRow(t, idx, tracks, { playlistId: pl.id }));
+    });
+    $('pl-play-all').onclick = function () { startQueue(tracks, 0, false); };
+    $('pl-shuffle').onclick = function () { startQueue(tracks, 0, true); };
+    $('pl-delete').onclick = function () {
+      apiPost('/api/music/playlists', { action: 'delete', id: pl.id }).then(function (res) {
+        if (res.ok) {
+          loadPlaylists().then(function () { setTab('playlists'); });
+        }
+      });
+    };
+    ['albums', 'artists', 'tracks', 'playlists', 'album-detail'].forEach(function (n) {
+      $('panel-' + n).hidden = true;
+    });
+    $('panel-playlist-detail').hidden = false;
+  }
+
+  function openPlaylistPicker(trackId) {
+    state.pickerTrackId = trackId;
+    var list = $('pl-picker-list');
+    clear(list);
+    $('pl-picker-empty').hidden = state.playlists.length > 0;
+    state.playlists.forEach(function (pl) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'track-row';
+      var info = document.createElement('span');
+      info.className = 'track-name';
+      info.appendChild(document.createTextNode(pl.name));
+      btn.appendChild(info);
+      btn.addEventListener('click', function () {
+        apiPost('/api/music/playlists/items', {
+          action: 'add', playlist_id: pl.id, track_id: state.pickerTrackId
+        }).then(function () {
+          $('pl-picker').hidden = true;
+          loadPlaylists();
+        });
+      });
+      list.appendChild(btn);
+    });
+    $('pl-picker').hidden = false;
+  }
+
+  function removeTrackFromPlaylist(playlistId, trackId) {
+    apiPost('/api/music/playlists/items', {
+      action: 'remove', playlist_id: playlistId, track_id: trackId
+    }).then(function () {
+      loadPlaylists().then(function () { openPlaylist(playlistId); });
+    });
+  }
+
+  function renderLyrics() {
+    var body = $('lyrics-body');
+    clear(body);
+    if (!state.lyrics.found || !state.lyrics.lines.length) {
+      var none = document.createElement('p');
+      none.className = 'music-muted';
+      none.appendChild(document.createTextNode('No .lrc lyrics file found beside this track.'));
+      body.appendChild(none);
+      return;
+    }
+    state.lyrics.lines.forEach(function (line, i) {
+      var p = document.createElement('p');
+      p.className = 'lyric-line';
+      p.setAttribute('data-idx', String(i));
+      p.appendChild(document.createTextNode(line.text || '\u2022'));
+      body.appendChild(p);
+    });
+  }
+
+  function highlightActiveLyric(currentTime) {
+    if (!state.lyrics.synced || $('lyrics-drawer').hidden) { return; }
+    var lines = state.lyrics.lines;
+    var activeIdx = -1;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].time != null && lines[i].time <= currentTime + 0.15) { activeIdx = i; }
+    }
+    var nodes = $('lyrics-body').querySelectorAll('.lyric-line');
+    for (var j = 0; j < nodes.length; j++) {
+      nodes[j].classList.toggle('is-active', j === activeIdx);
+    }
+  }
+
+  function loadLyrics(trackId) {
+    state.lyrics = { found: false, synced: false, lines: [], trackId: trackId };
+    fetch('/api/music/lyrics?id=' + encodeURIComponent(trackId), { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (state.lyrics.trackId !== trackId) { return; }
+        state.lyrics = data ? { found: !!data.found, synced: !!data.synced, lines: data.lines || [], trackId: trackId }
+          : { found: false, synced: false, lines: [], trackId: trackId };
+        renderLyrics();
+      })
+      .catch(function () { renderLyrics(); });
+  }
+
   function renderCurrent() {
     if (state.activeAlbumId) {
       openAlbum(state.activeAlbumId);
       return;
     }
+    if (state.activePlaylistId !== null) {
+      openPlaylist(state.activePlaylistId);
+      return;
+    }
     if (state.tab === 'albums') { renderAlbums(); }
     else if (state.tab === 'artists') { renderArtists(); }
+    else if (state.tab === 'playlists') { renderPlaylists(); }
     else { renderTracks(); }
   }
 
@@ -320,8 +529,10 @@
     audio.src = streamUrl(track.id);
     audio.play().catch(function () {});
     updateMediaSession(track);
+    loadLyrics(track.id);
     renderQueue();
     renderCurrent();
+    scheduleSaveState();
   }
 
   function nextTrack(fromEnd) {
@@ -360,12 +571,14 @@
     $('mp-shuffle').addEventListener('click', function () {
       state.shuffle = !state.shuffle;
       this.setAttribute('aria-pressed', state.shuffle ? 'true' : 'false');
+      scheduleSaveState();
     });
     $('mp-repeat').addEventListener('click', function () {
       state.repeat = state.repeat === 'off' ? 'all' : (state.repeat === 'all' ? 'one' : 'off');
       this.classList.toggle('is-active', state.repeat !== 'off');
       $('mp-repeat-one').hidden = state.repeat !== 'one';
       this.setAttribute('aria-label', 'Repeat ' + state.repeat);
+      scheduleSaveState();
     });
     $('mp-mute').addEventListener('click', function () {
       state.muted = !state.muted;
@@ -374,18 +587,31 @@
     });
     $('mp-volume').addEventListener('input', function () {
       audio.volume = Number(this.value);
+      state.volume = audio.volume;
       audio.muted = audio.volume === 0;
       state.muted = audio.muted;
       $('mp-mute').setAttribute('aria-pressed', state.muted ? 'true' : 'false');
+      scheduleSaveState();
     });
     $('mp-seek').addEventListener('input', function () {
       if (audio.duration > 0) {
         audio.currentTime = (Number(this.value) / 100) * audio.duration;
       }
     });
+    $('mp-lyrics-btn').addEventListener('click', function () {
+      var drawer = $('lyrics-drawer');
+      drawer.hidden = !drawer.hidden;
+      if (!drawer.hidden) { $('queue-drawer').hidden = true; $('mp-queue-btn').setAttribute('aria-expanded', 'false'); renderLyrics(); }
+      this.setAttribute('aria-expanded', drawer.hidden ? 'false' : 'true');
+    });
+    $('lyrics-close').addEventListener('click', function () {
+      $('lyrics-drawer').hidden = true;
+      $('mp-lyrics-btn').setAttribute('aria-expanded', 'false');
+    });
     $('mp-queue-btn').addEventListener('click', function () {
       var drawer = $('queue-drawer');
       drawer.hidden = !drawer.hidden;
+      if (!drawer.hidden) { $('lyrics-drawer').hidden = true; $('mp-lyrics-btn').setAttribute('aria-expanded', 'false'); }
       this.setAttribute('aria-expanded', drawer.hidden ? 'false' : 'true');
     });
     $('queue-close').addEventListener('click', function () {
@@ -394,7 +620,7 @@
     });
 
     audio.addEventListener('play', function () { syncPlayButtons(true); });
-    audio.addEventListener('pause', function () { syncPlayButtons(false); });
+    audio.addEventListener('pause', function () { syncPlayButtons(false); scheduleSaveState(); });
     audio.addEventListener('ended', function () { nextTrack(true); });
     audio.addEventListener('timeupdate', function () {
       $('mp-elapsed').textContent = formatTime(audio.currentTime);
@@ -402,6 +628,7 @@
         $('mp-duration').textContent = formatTime(audio.duration);
         $('mp-seek').value = String((audio.currentTime / audio.duration) * 100);
       }
+      highlightActiveLyric(audio.currentTime);
     });
 
     if ('mediaSession' in navigator) {
@@ -412,6 +639,49 @@
         navigator.mediaSession.setActionHandler('nexttrack', function () { nextTrack(false); });
       } catch (e) { /* unsupported action */ }
     }
+  }
+
+  function loadPlaylists() {
+    return fetch('/api/music/playlists', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data) { return; }
+        state.playlists = data.playlists || [];
+        if (state.tab === 'playlists' || state.activePlaylistId !== null) { renderCurrent(); }
+      })
+      .catch(function () {});
+  }
+
+  function loadMusicState() {
+    return fetch('/api/music/state', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !data.state) { return; }
+        var st = data.state;
+        state.shuffle = !!st.shuffle;
+        state.repeat = st.repeat_mode || 'off';
+        state.volume = typeof st.volume === 'number' ? st.volume : 1;
+        $('music-audio').volume = state.volume;
+        $('mp-volume').value = String(state.volume);
+        $('mp-shuffle').setAttribute('aria-pressed', state.shuffle ? 'true' : 'false');
+        $('mp-repeat').classList.toggle('is-active', state.repeat !== 'off');
+        $('mp-repeat-one').hidden = state.repeat !== 'one';
+        $('mp-repeat').setAttribute('aria-label', 'Repeat ' + state.repeat);
+        if (st.last_track_id) {
+          var t = findTrackById(st.last_track_id);
+          if (t) {
+            state.queue = [t];
+            state.queueIndex = 0;
+            $('mini-player').hidden = false;
+            $('mp-title').textContent = t.title;
+            $('mp-artist').textContent = t.artist + ' \u00b7 ' + t.album;
+            renderArt($('mp-cover'), t.has_cover ? t.id : '', t.title, false);
+            $('music-audio').src = streamUrl(t.id);
+            loadLyrics(t.id);
+          }
+        }
+      })
+      .catch(function () {});
   }
 
   function loadLibrary() {
@@ -438,6 +708,8 @@
           ' \u00b7 ' + state.tracks.length + (state.tracks.length === 1 ? ' track' : ' tracks');
         $('music-empty').hidden = state.tracks.length > 0;
         renderCurrent();
+        loadPlaylists();
+        loadMusicState();
       })
       .catch(function () {
         $('music-counts').textContent = 'Could not load music library.';
@@ -467,10 +739,32 @@
     $('tab-albums').addEventListener('click', function () { setTab('albums'); });
     $('tab-artists').addEventListener('click', function () { setTab('artists'); });
     $('tab-tracks').addEventListener('click', function () { setTab('tracks'); });
+    $('tab-playlists').addEventListener('click', function () { setTab('playlists'); });
     $('album-back').addEventListener('click', function () {
       state.activeAlbumId = '';
       $('panel-album-detail').hidden = true;
       setTab(state.tab);
+    });
+    $('pl-detail-back').addEventListener('click', function () {
+      state.activePlaylistId = null;
+      $('panel-playlist-detail').hidden = true;
+      setTab('playlists');
+    });
+    $('pl-picker-close').addEventListener('click', function () { $('pl-picker').hidden = true; });
+    $('pl-picker').addEventListener('click', function (e) {
+      if (e.target === $('pl-picker')) { $('pl-picker').hidden = true; }
+    });
+    $('playlist-create-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var input = $('playlist-new-name');
+      var name = input.value.trim();
+      if (!name) { return; }
+      apiPost('/api/music/playlists', { action: 'create', name: name }).then(function (res) {
+        if (res.ok) {
+          input.value = '';
+          loadPlaylists();
+        }
+      });
     });
     $('music-search-input').addEventListener('input', function () {
       state.query = this.value.trim().toLowerCase();

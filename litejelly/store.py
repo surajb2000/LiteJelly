@@ -382,6 +382,34 @@ class ProgressStore:
                 reviewed_at     REAL
             )
         """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS music_playlists (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                profile_id INTEGER NOT NULL,
+                name       TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS music_playlist_items (
+                playlist_id INTEGER NOT NULL,
+                track_id    TEXT NOT NULL,
+                position    INTEGER NOT NULL,
+                PRIMARY KEY (playlist_id, track_id)
+            )
+        """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS music_state (
+                profile_id    INTEGER PRIMARY KEY,
+                last_track_id TEXT NOT NULL DEFAULT '',
+                position      REAL NOT NULL DEFAULT 0,
+                volume        REAL NOT NULL DEFAULT 1,
+                shuffle       INTEGER NOT NULL DEFAULT 0,
+                repeat_mode   TEXT NOT NULL DEFAULT 'off',
+                updated_at    REAL NOT NULL
+            )
+        """)
         self._conn.commit()
 
     def _prepare_profiles(self) -> None:
@@ -499,11 +527,17 @@ class ProgressStore:
                 raise ProfileError("The last profile cannot be deleted")
             removed = self._conn.execute("DELETE FROM progress WHERE profile_id = ?",
                                          (profile_id,)).rowcount
+            self._conn.execute(
+                "DELETE FROM music_playlist_items WHERE playlist_id IN "
+                "(SELECT id FROM music_playlists WHERE profile_id = ?)",
+                (profile_id,),
+            )
             for table in (
                 "tracker_accounts", "tracker_app_configs", "tracker_queue",
                 "tracker_state", "tracker_links", "user_preferences",
                 "ext_user_access", "ext_library", "ext_progress",
                 "ext_stream_preferences", "identify_suggestions",
+                "music_playlists", "music_state",
             ):
                 self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
             self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
@@ -2208,3 +2242,181 @@ class ProgressStore:
                 (int(suggestion_id),),
             ).fetchone()
         return dict(row) if row else None
+
+    # --- Music Playlists & Per-Viewer Playback State -------------------
+    def list_music_playlists(self, profile_id: int) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, profile_id, name, created_at, updated_at "
+                "FROM music_playlists WHERE profile_id = ? ORDER BY name COLLATE NOCASE, id",
+                (int(profile_id),),
+            ).fetchall()
+            out: list[dict] = []
+            for row in rows:
+                items = self._conn.execute(
+                    "SELECT track_id FROM music_playlist_items "
+                    "WHERE playlist_id = ? ORDER BY position, track_id",
+                    (row["id"],),
+                ).fetchall()
+                item = dict(row)
+                item["track_ids"] = [r["track_id"] for r in items]
+                out.append(item)
+        return out
+
+    def _get_music_playlist_locked(self, profile_id: int, playlist_id: int) -> dict | None:
+        row = self._conn.execute(
+            "SELECT id, profile_id, name, created_at, updated_at "
+            "FROM music_playlists WHERE id = ? AND profile_id = ?",
+            (int(playlist_id), int(profile_id)),
+        ).fetchone()
+        if row is None:
+            return None
+        items = self._conn.execute(
+            "SELECT track_id FROM music_playlist_items "
+            "WHERE playlist_id = ? ORDER BY position, track_id",
+            (row["id"],),
+        ).fetchall()
+        data = dict(row)
+        data["track_ids"] = [r["track_id"] for r in items]
+        return data
+
+    def create_music_playlist(self, profile_id: int, name: str) -> dict:
+        clean = str(name or "").strip()[:120]
+        if not clean:
+            raise ValueError("Playlist name is required")
+        now = time.time()
+        with self._lock, self._conn:
+            pid = self._profile_or_default(profile_id)
+            cur = self._conn.execute(
+                "INSERT INTO music_playlists (profile_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (pid, clean, now, now),
+            )
+            return self._get_music_playlist_locked(pid, cur.lastrowid)
+
+    def rename_music_playlist(self, profile_id: int, playlist_id: int, name: str) -> dict | None:
+        clean = str(name or "").strip()[:120]
+        if not clean:
+            raise ValueError("Playlist name is required")
+        now = time.time()
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "UPDATE music_playlists SET name = ?, updated_at = ? WHERE id = ? AND profile_id = ?",
+                (clean, now, int(playlist_id), int(profile_id)),
+            )
+            if cur.rowcount == 0:
+                return None
+            return self._get_music_playlist_locked(profile_id, playlist_id)
+
+    def delete_music_playlist(self, profile_id: int, playlist_id: int) -> bool:
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "DELETE FROM music_playlists WHERE id = ? AND profile_id = ?",
+                (int(playlist_id), int(profile_id)),
+            )
+            if cur.rowcount == 0:
+                return False
+            self._conn.execute("DELETE FROM music_playlist_items WHERE playlist_id = ?", (int(playlist_id),))
+            return True
+
+    def add_music_playlist_track(self, profile_id: int, playlist_id: int, track_id: str) -> dict | None:
+        clean_track = str(track_id or "").strip()
+        if not clean_track:
+            return None
+        now = time.time()
+        with self._lock, self._conn:
+            owned = self._conn.execute(
+                "SELECT 1 FROM music_playlists WHERE id = ? AND profile_id = ?",
+                (int(playlist_id), int(profile_id)),
+            ).fetchone()
+            if owned is None:
+                return None
+            max_pos = self._conn.execute(
+                "SELECT COALESCE(MAX(position), -1) FROM music_playlist_items WHERE playlist_id = ?",
+                (int(playlist_id),),
+            ).fetchone()[0]
+            self._conn.execute(
+                "INSERT OR IGNORE INTO music_playlist_items (playlist_id, track_id, position) VALUES (?, ?, ?)",
+                (int(playlist_id), clean_track, int(max_pos) + 1),
+            )
+            self._conn.execute(
+                "UPDATE music_playlists SET updated_at = ? WHERE id = ?",
+                (now, int(playlist_id)),
+            )
+            return self._get_music_playlist_locked(profile_id, playlist_id)
+
+    def remove_music_playlist_track(self, profile_id: int, playlist_id: int, track_id: str) -> dict | None:
+        now = time.time()
+        with self._lock, self._conn:
+            owned = self._conn.execute(
+                "SELECT 1 FROM music_playlists WHERE id = ? AND profile_id = ?",
+                (int(playlist_id), int(profile_id)),
+            ).fetchone()
+            if owned is None:
+                return None
+            self._conn.execute(
+                "DELETE FROM music_playlist_items WHERE playlist_id = ? AND track_id = ?",
+                (int(playlist_id), str(track_id or "").strip()),
+            )
+            self._conn.execute(
+                "UPDATE music_playlists SET updated_at = ? WHERE id = ?",
+                (now, int(playlist_id)),
+            )
+            return self._get_music_playlist_locked(profile_id, playlist_id)
+
+    def get_music_state(self, profile_id: int) -> dict:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT last_track_id, position, volume, shuffle, repeat_mode, updated_at "
+                "FROM music_state WHERE profile_id = ?",
+                (int(profile_id),),
+            ).fetchone()
+        if row is None:
+            return {
+                "last_track_id": "",
+                "position": 0.0,
+                "volume": 1.0,
+                "shuffle": False,
+                "repeat_mode": "off",
+            }
+        data = dict(row)
+        data["shuffle"] = bool(data["shuffle"])
+        return data
+
+    def save_music_state(
+        self,
+        profile_id: int,
+        *,
+        last_track_id: str = "",
+        position: float = 0.0,
+        volume: float = 1.0,
+        shuffle: bool = False,
+        repeat_mode: str = "off",
+    ) -> dict:
+        eff_repeat = repeat_mode if repeat_mode in ("off", "all", "one") else "off"
+        eff_vol = max(0.0, min(1.0, float(volume)))
+        eff_pos = max(0.0, float(position))
+        now = time.time()
+        with self._lock, self._conn:
+            pid = self._profile_or_default(profile_id)
+            self._conn.execute(
+                """
+                INSERT INTO music_state (
+                    profile_id, last_track_id, position, volume, shuffle, repeat_mode, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(profile_id) DO UPDATE SET
+                    last_track_id=excluded.last_track_id,
+                    position=excluded.position,
+                    volume=excluded.volume,
+                    shuffle=excluded.shuffle,
+                    repeat_mode=excluded.repeat_mode,
+                    updated_at=excluded.updated_at
+                """,
+                (pid, str(last_track_id or "")[:64], eff_pos, eff_vol, 1 if shuffle else 0, eff_repeat, now),
+            )
+        return {
+            "last_track_id": str(last_track_id or "")[:64],
+            "position": eff_pos,
+            "volume": eff_vol,
+            "shuffle": bool(shuffle),
+            "repeat_mode": eff_repeat,
+        }

@@ -36,7 +36,46 @@ COVER_NAMES = (
 SKIP_DIRS = {".cache", ".thumbnails", "@eaDir", "$RECYCLE.BIN", "System Volume Information"}
 
 _TRACK_PREFIX_RE = re.compile(r"^\s*(\d{1,3})\s*[-._)\]]+\s*(.+)$")
+_LRC_TIME_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]")
 _TAG_CACHE_FILE = "music_tags.json"
+
+
+def find_lyrics_path(track_path: str) -> str:
+    """Return sidecar ``.lrc`` path beside an audio file if one exists."""
+    p = Path(track_path)
+    for ext in (".lrc", ".LRC"):
+        cand = p.with_suffix(ext)
+        if cand.is_file():
+            return str(cand)
+    return ""
+
+
+def parse_lrc(text: str) -> dict[str, Any]:
+    """Parse LRC synced lyrics into ordered ``{synced, lines}`` payload."""
+    timed: list[dict[str, Any]] = []
+    plain: list[dict[str, Any]] = []
+    for raw_line in str(text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        matches = list(_LRC_TIME_RE.finditer(line))
+        if not matches:
+            # Skip LRC metadata tags like [ar:Artist], [ti:Title].
+            if re.match(r"^\[[a-zA-Z]{2,}:", line):
+                continue
+            plain.append({"time": None, "text": line})
+            continue
+        content = _LRC_TIME_RE.sub("", line).strip()
+        for m in matches:
+            mins = int(m.group(1))
+            secs = int(m.group(2))
+            frac_raw = m.group(3) or "0"
+            frac = int(frac_raw) / (10 ** len(frac_raw))
+            timed.append({"time": round(mins * 60 + secs + frac, 2), "text": content})
+    if timed:
+        timed.sort(key=lambda item: item["time"])
+        return {"synced": True, "lines": timed}
+    return {"synced": False, "lines": plain}
 
 
 def _make_id(root_key: str, rel_path: str) -> str:

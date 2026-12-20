@@ -507,6 +507,12 @@ class Application:
             ("GET", "/music/"): MusicRoutes.music_page,
             ("GET", "/api/music/library"): MusicRoutes.library,
             ("GET", "/api/music/cover"): MusicRoutes.cover,
+            ("GET", "/api/music/lyrics"): MusicRoutes.lyrics,
+            ("GET", "/api/music/playlists"): MusicRoutes.playlists_get,
+            ("POST", "/api/music/playlists"): MusicRoutes.playlists_post,
+            ("POST", "/api/music/playlists/items"): MusicRoutes.playlist_items_post,
+            ("GET", "/api/music/state"): MusicRoutes.state_get,
+            ("POST", "/api/music/state"): MusicRoutes.state_post,
             ("GET", "/media/music"): MusicRoutes.stream,
         }
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from http import HTTPStatus
 from pathlib import Path
 
-from .music import build_music_payload
+from .music import build_music_payload, find_lyrics_path, parse_lrc
 from .paths import resolve_within
 from .streaming import serve_file_range
 
@@ -81,3 +81,181 @@ class MusicRoutes:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Track file missing")
             return
         serve_file_range(h, target, content_type=track.mime)
+
+    @staticmethod
+    def lyrics(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        track_id = str(query.get("id", [""])[0] or "").strip()
+        track = h.app.music.get(track_id)
+        if track is None or not _viewer_allows_track(viewer, track):
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Track not found")
+            return
+        lrc_path = find_lyrics_path(track.path)
+        if not lrc_path:
+            h.send_json({"found": False, "synced": False, "lines": []})
+            return
+        try:
+            text = Path(lrc_path).read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            h.send_json({"found": False, "synced": False, "lines": []})
+            return
+        parsed = parse_lrc(text)
+        h.send_json({"found": True, **parsed})
+
+    @staticmethod
+    def playlists_get(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
+        if profile is None:
+            return
+        allowed_ids = {t.id for t in h.app.music.tracks if _viewer_allows_track(viewer, t)}
+        playlists = []
+        for pl in h.app.progress.list_music_playlists(profile):
+            pl["track_ids"] = [tid for tid in pl["track_ids"] if tid in allowed_ids]
+            playlists.append(pl)
+        h.send_json({"playlists": playlists})
+
+    @staticmethod
+    def playlists_post(h, query):
+        del query
+        if h.cross_site_write():
+            return
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        profile = h.resolve_profile(body.get("profile"), viewer=viewer)
+        if profile is None:
+            return
+        action = str(body.get("action") or "create").strip().lower()
+        if action == "create":
+            try:
+                pl = h.app.progress.create_music_playlist(profile, body.get("name") or "")
+            except ValueError as exc:
+                h.send_api_error(HTTPStatus.BAD_REQUEST, str(exc))
+                return
+            h.send_json({"ok": True, "playlist": pl})
+            return
+        try:
+            playlist_id = int(body.get("id"))
+        except (TypeError, ValueError):
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Valid playlist id is required")
+            return
+        if action == "rename":
+            try:
+                pl = h.app.progress.rename_music_playlist(profile, playlist_id, body.get("name") or "")
+            except ValueError as exc:
+                h.send_api_error(HTTPStatus.BAD_REQUEST, str(exc))
+                return
+            if pl is None:
+                h.send_api_error(HTTPStatus.NOT_FOUND, "Playlist not found")
+                return
+            h.send_json({"ok": True, "playlist": pl})
+            return
+        if action == "delete":
+            removed = h.app.progress.delete_music_playlist(profile, playlist_id)
+            if not removed:
+                h.send_api_error(HTTPStatus.NOT_FOUND, "Playlist not found")
+                return
+            h.send_json({"ok": True, "removed": True})
+            return
+        h.send_api_error(HTTPStatus.BAD_REQUEST, "Unsupported playlist action")
+
+    @staticmethod
+    def playlist_items_post(h, query):
+        del query
+        if h.cross_site_write():
+            return
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        profile = h.resolve_profile(body.get("profile"), viewer=viewer)
+        if profile is None:
+            return
+        try:
+            playlist_id = int(body.get("playlist_id"))
+        except (TypeError, ValueError):
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Valid playlist_id is required")
+            return
+        track_id = str(body.get("track_id") or "").strip()
+        action = str(body.get("action") or "add").strip().lower()
+        if action == "add":
+            track = h.app.music.get(track_id)
+            if track is None or not _viewer_allows_track(viewer, track):
+                h.send_api_error(HTTPStatus.NOT_FOUND, "Track not found")
+                return
+            pl = h.app.progress.add_music_playlist_track(profile, playlist_id, track_id)
+        elif action == "remove":
+            pl = h.app.progress.remove_music_playlist_track(profile, playlist_id, track_id)
+        else:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Action must be 'add' or 'remove'")
+            return
+        if pl is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Playlist not found")
+            return
+        h.send_json({"ok": True, "playlist": pl})
+
+    @staticmethod
+    def state_get(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
+        if profile is None:
+            return
+        state = h.app.progress.get_music_state(profile)
+        if state.get("last_track_id"):
+            track = h.app.music.get(state["last_track_id"])
+            if track is None or not _viewer_allows_track(viewer, track):
+                state["last_track_id"] = ""
+                state["position"] = 0.0
+        h.send_json({"state": state})
+
+    @staticmethod
+    def state_post(h, query):
+        del query
+        if h.cross_site_write():
+            return
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        profile = h.resolve_profile(body.get("profile"), viewer=viewer)
+        if profile is None:
+            return
+        current = h.app.progress.get_music_state(profile)
+        last_id = str(body.get("last_track_id", current["last_track_id"]) or "").strip()
+        if last_id:
+            track = h.app.music.get(last_id)
+            if track is None or not _viewer_allows_track(viewer, track):
+                last_id = ""
+        try:
+            position = float(body.get("position", current["position"]))
+        except (TypeError, ValueError):
+            position = current["position"]
+        try:
+            volume = float(body.get("volume", current["volume"]))
+        except (TypeError, ValueError):
+            volume = current["volume"]
+        shuffle = bool(body.get("shuffle", current["shuffle"]))
+        repeat_mode = str(body.get("repeat_mode", current["repeat_mode"]) or "off").strip().lower()
+        saved = h.app.progress.save_music_state(
+            profile,
+            last_track_id=last_id,
+            position=position,
+            volume=volume,
+            shuffle=shuffle,
+            repeat_mode=repeat_mode,
+        )
+        h.send_json({"ok": True, "state": saved})

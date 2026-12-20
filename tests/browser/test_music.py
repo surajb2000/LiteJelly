@@ -23,6 +23,7 @@ class MusicBrowserTests(unittest.TestCase):
         album = root / "music" / "Synth" / "Midnight Drive"
         album.mkdir(parents=True)
         (album / "01 - Horizon.mp3").write_bytes(b"ID3" + b"\x00" * 1024)
+        (album / "01 - Horizon.lrc").write_text("[00:00.00]Rise above the skyline\n", encoding="utf-8")
         (album / "02 - Neon.mp3").write_bytes(b"ID3" + b"\x00" * 1024)
         (root / "static").symlink_to(ROOT / "static")
 
@@ -76,6 +77,27 @@ class MusicBrowserTests(unittest.TestCase):
         expect(page.locator("#queue-drawer")).to_be_visible()
         expect(page.locator("#queue-list")).to_contain_text("Neon")
         page.click("#queue-close")
+
+        # Open synced Lyrics drawer
+        page.click("#mp-lyrics-btn")
+        expect(page.locator("#lyrics-drawer")).to_be_visible()
+        expect(page.locator("#lyrics-body")).to_contain_text("Rise above the skyline")
+        page.click("#lyrics-close")
+
+        # Create playlist, add Horizon via + picker, verify in Playlists tab
+        page.click("#tab-playlists")
+        page.fill("#playlist-new-name", "Chill Mix")
+        page.click("#playlist-create-btn")
+        expect(page.locator("#playlists-grid")).to_contain_text("Chill Mix")
+        page.click("#tab-tracks")
+        page.locator("#tracks-list .track-act").first.click()
+        expect(page.locator("#pl-picker")).to_be_visible()
+        page.locator("#pl-picker-list .track-row").first.click()
+        expect(page.locator("#pl-picker")).to_be_hidden()
+        page.click("#tab-playlists")
+        page.locator("#playlists-grid .music-card").first.click()
+        expect(page.locator("#pl-detail-title")).to_have_text("Chill Mix")
+        expect(page.locator("#pl-detail-tracks")).to_contain_text("Horizon")
 
         page.set_viewport_size({"width": 375, "height": 812})
         overflow_phone = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
