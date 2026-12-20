@@ -624,6 +624,18 @@ class LibraryReconfigureTests(unittest.TestCase):
         reloaded, _ = load_config(self.root)
         self.assertFalse(reloaded.allow_viewer_identify)
 
+    def test_saving_settings_keeps_startup_flags_for_the_run(self):
+        from types import SimpleNamespace
+        from litejelly.admin_routes import _save_and_apply
+        applied = []
+        app = SimpleNamespace(
+            cli_args=server.parse_args(["--local", "--port", "8765"]),
+            apply_config=applied.append,
+        )
+        _save_and_apply(app, self.root, {}, {"server_name": "Den", "port": 8000, "host": "0.0.0.0"})
+        self.assertEqual((applied[0].host, applied[0].port, applied[0].server_name),
+                         ("127.0.0.1", 8765, "Den"))
+
 
 if __name__ == "__main__":
     unittest.main()

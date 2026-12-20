@@ -174,7 +174,8 @@ def _save_and_apply(app, app_dir: Path, previous: dict, updated: dict) -> list[s
     """Persist and apply settings together; a failed apply restores the previous file."""
     user_settings.save_overrides(app_dir, updated)
     try:
-        new_config, warnings = load_config(app_dir)
+        # Startup flags (--local, --port, --dir) outrank saved settings for the whole run.
+        new_config, warnings = load_config(app_dir, getattr(app, "cli_args", None))
         app.apply_config(new_config)
     except BaseException:
         user_settings.save_overrides(app_dir, previous)

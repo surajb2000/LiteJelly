@@ -364,6 +364,7 @@ class Application:
             enabled=getattr(config, "mdns_enabled", True),
         )
         self._last_rescan: float | None = None
+        self.cli_args = None
         self._streams: set = set()
         self._streams_lock = threading.Lock()
         self._closing = False

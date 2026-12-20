@@ -234,6 +234,7 @@ def main(argv=None) -> int:
     config.cache_dir.mkdir(parents=True, exist_ok=True)
 
     app = Application(config)
+    app.cli_args = args
     videos = app.library.videos
     if not videos:
         videos = app.library.scan(force=True)
