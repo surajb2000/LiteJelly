@@ -1330,6 +1330,8 @@
    state.allowViewerIdentify = data.allow_viewer_identify !== false;
    const musicLink = $('#nav-music');
    if (musicLink) musicLink.hidden = !data.has_music;
+   const booksLink = $('#nav-books');
+   if (booksLink) booksLink.hidden = !data.has_books;
    state.isAdmin = !!data.is_admin;
    if ((prevAllow !== state.allowViewerIdentify || prevAdmin !== state.isAdmin) &&
      state.videos && state.videos.length) {

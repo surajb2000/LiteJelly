@@ -410,6 +410,20 @@ class ProgressStore:
                 updated_at    REAL NOT NULL
             )
         """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS book_progress (
+                profile_id   INTEGER NOT NULL,
+                book_id      TEXT NOT NULL,
+                page_number  INTEGER NOT NULL DEFAULT 1,
+                total_pages  INTEGER NOT NULL DEFAULT 0,
+                percent      REAL NOT NULL DEFAULT 0,
+                reading_mode TEXT NOT NULL DEFAULT 'single',
+                direction    TEXT NOT NULL DEFAULT 'ltr',
+                finished     INTEGER NOT NULL DEFAULT 0,
+                updated_at   REAL NOT NULL,
+                PRIMARY KEY (profile_id, book_id)
+            )
+        """)
         self._conn.commit()
 
     def _prepare_profiles(self) -> None:
@@ -537,7 +551,7 @@ class ProgressStore:
                 "tracker_state", "tracker_links", "user_preferences",
                 "ext_user_access", "ext_library", "ext_progress",
                 "ext_stream_preferences", "identify_suggestions",
-                "music_playlists", "music_state",
+                "music_playlists", "music_state", "book_progress",
             ):
                 self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
             self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
@@ -2419,4 +2433,79 @@ class ProgressStore:
             "volume": eff_vol,
             "shuffle": bool(shuffle),
             "repeat_mode": eff_repeat,
+        }
+
+    # --- Books & Comics Per-Viewer Reading Progress --------------------
+    def get_book_progress(self, profile_id: int, book_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM book_progress WHERE profile_id = ? AND book_id = ?",
+                (int(profile_id), str(book_id or "")),
+            ).fetchone()
+        if row is None:
+            return None
+        data = dict(row)
+        data["finished"] = bool(data["finished"])
+        return data
+
+    def all_book_progress(self, profile_id: int) -> dict[str, dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM book_progress WHERE profile_id = ?",
+                (int(profile_id),),
+            ).fetchall()
+        out: dict[str, dict] = {}
+        for row in rows:
+            data = dict(row)
+            data["finished"] = bool(data["finished"])
+            out[data["book_id"]] = data
+        return out
+
+    def save_book_progress(
+        self,
+        profile_id: int,
+        book_id: str,
+        *,
+        page_number: int,
+        total_pages: int,
+        reading_mode: str = "single",
+        direction: str = "ltr",
+        finished: bool | None = None,
+    ) -> dict:
+        eff_total = max(0, int(total_pages or 0))
+        eff_page = max(1, min(int(page_number or 1), eff_total)) if eff_total > 0 else max(1, int(page_number or 1))
+        eff_mode = reading_mode if reading_mode in ("single", "double", "webtoon") else "single"
+        eff_dir = direction if direction in ("ltr", "rtl") else "ltr"
+        percent = round((eff_page / eff_total) * 100.0, 1) if eff_total > 0 else 0.0
+        eff_finished = bool(finished) if finished is not None else (eff_total > 0 and eff_page >= eff_total)
+        now = time.time()
+        with self._lock, self._conn:
+            pid = self._profile_or_default(profile_id)
+            self._conn.execute(
+                """
+                INSERT INTO book_progress (
+                    profile_id, book_id, page_number, total_pages, percent,
+                    reading_mode, direction, finished, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(profile_id, book_id) DO UPDATE SET
+                    page_number=excluded.page_number,
+                    total_pages=excluded.total_pages,
+                    percent=excluded.percent,
+                    reading_mode=excluded.reading_mode,
+                    direction=excluded.direction,
+                    finished=excluded.finished,
+                    updated_at=excluded.updated_at
+                """,
+                (pid, str(book_id), eff_page, eff_total, percent, eff_mode, eff_dir, 1 if eff_finished else 0, now),
+            )
+        return {
+            "profile_id": pid,
+            "book_id": str(book_id),
+            "page_number": eff_page,
+            "total_pages": eff_total,
+            "percent": percent,
+            "reading_mode": eff_mode,
+            "direction": eff_dir,
+            "finished": eff_finished,
+            "updated_at": now,
         }

@@ -739,6 +739,12 @@
   }
 
   function loadSession() {
+    fetch('/api/config', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (cfg) {
+        if (cfg && $('nav-books')) { $('nav-books').hidden = !cfg.has_books; }
+      })
+      .catch(function () {});
     fetch('/api/auth/session', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (data) {

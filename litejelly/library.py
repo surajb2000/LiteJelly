@@ -958,7 +958,7 @@ class Library:
         artwork = ArtworkIndex()
         folder_nfo_cache: dict[tuple[str, Path], object] = {}
         for index, entry in enumerate(dirs):
-            if entry.content_type == "music":
+            if entry.content_type in ("music", "books", "comics"):
                 continue
             root_dir = entry.path
             base = Path(root_dir)

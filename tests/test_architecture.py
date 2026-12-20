@@ -58,6 +58,7 @@ MODULE_TIERS: dict[str, int] = {
     "ext_dom": 0,
     "ext_sdk": 0,
     # Tier 1: media engines, providers, configuration, library index
+    "books": 1,
     "chapters": 1,
     "ffmpeg": 1,
     "settings": 1,
@@ -84,6 +85,7 @@ MODULE_TIERS: dict[str, int] = {
     "admin": 3,
     "admin_routes": 3,
     "auth_routes": 3,
+    "book_routes": 3,
     "ext_routes": 3,
     "music_routes": 3,
     "tracker_routes": 3,

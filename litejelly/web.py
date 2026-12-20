@@ -45,6 +45,8 @@ from .library import (
     Library, build_continue_watching, episode_order, next_episode,
     previous_episode,
 )
+from .book_routes import BookRoutes
+from .books import BookLibrary
 from .mdns import MdnsResponder
 from .metadata import VALID_CATEGORIES
 from .music import MusicLibrary
@@ -330,6 +332,9 @@ class Application:
         )
         if self.music.has_dirs:
             threading.Thread(target=self.music.scan, name="litejelly-music-scan", daemon=True).start()
+        self.books = BookLibrary(config.media_dirs, cache_dir=config.cache_dir)
+        if self.books.has_dirs:
+            threading.Thread(target=self.books.scan, name="litejelly-books-scan", daemon=True).start()
         self.subtitles = SubtitleService(self.tools, config.cache_dir)
         half_cache = max(16 * 1024 * 1024, (getattr(config, "max_cache_mb", 512) * 1024 * 1024) // 2)
         self.thumbnails = ThumbnailService(
@@ -514,6 +519,13 @@ class Application:
             ("GET", "/api/music/state"): MusicRoutes.state_get,
             ("POST", "/api/music/state"): MusicRoutes.state_post,
             ("GET", "/media/music"): MusicRoutes.stream,
+            ("GET", "/books"): BookRoutes.books_page,
+            ("GET", "/books/"): BookRoutes.books_page,
+            ("GET", "/api/books/library"): BookRoutes.library,
+            ("GET", "/api/books/info"): BookRoutes.info,
+            ("GET", "/api/books/cover"): BookRoutes.cover,
+            ("GET", "/api/books/comic/page"): BookRoutes.comic_page,
+            ("POST", "/api/books/progress"): BookRoutes.progress_post,
         }
 
     def apply_config(self, new_config) -> None:
@@ -616,6 +628,9 @@ class Application:
             )
             if self.music.has_dirs:
                 threading.Thread(target=self.music.scan, name="litejelly-music-scan", daemon=True).start()
+            self.books.reconfigure(new_config.media_dirs, cache_dir=new_config.cache_dir)
+            if self.books.has_dirs:
+                threading.Thread(target=self.books.scan, name="litejelly-books-scan", daemon=True).start()
 
         # Verbosity applies to the live handlers; the file settings only take
         # effect on restart because reopening the file would lose buffered lines.
@@ -724,6 +739,7 @@ class Routes:
             "media_dir_count": len(h.app.config.media_dirs),
             "allow_viewer_identify": bool(getattr(h.app.config, "allow_viewer_identify", True)),
             "has_music": bool(h.app.music.has_dirs),
+            "has_books": bool(h.app.books.has_dirs),
             "require_viewer_login": bool(getattr(h.app.config, "require_viewer_login", True)),
             "viewer_auth_required": h.app.viewer_auth_required(),
             "is_admin": h.is_admin(),
@@ -878,6 +894,8 @@ class Routes:
         app.library.request_scan(force=True)
         if app.music.has_dirs:
             threading.Thread(target=app.music.scan, name="litejelly-music-scan", daemon=True).start()
+        if app.books.has_dirs:
+            threading.Thread(target=app.books.scan, name="litejelly-books-scan", daemon=True).start()
         h.send_json({"ok": True, "status": app.library.status})
 
     @staticmethod
