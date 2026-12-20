@@ -1,4 +1,6 @@
-/* On-demand Home rails for a viewer's extension library and in-progress episodes. */
+/* Lazily fetches a viewer's extension library for the Anime/Shows/Films rails and
+ * pages (via setExternal), and paints the online Continue watching rail on Home.
+ */
 (function () {
   'use strict';
 
@@ -55,7 +57,7 @@
       return card;
     }
 
-    function buildSection(label, cards, withMore) {
+    function buildSection(label, cards) {
       const section = document.createElement('section');
       section.className = 'rail-section ' + SECTION_CLASS;
       const head = document.createElement('div');
@@ -64,17 +66,6 @@
       heading.className = 'rail-title';
       heading.textContent = label;
       head.appendChild(heading);
-      if (withMore) {
-        const more = document.createElement('button');
-        more.type = 'button';
-        more.className = 'rail-more';
-        more.textContent = 'Browse sources';
-        more.addEventListener('click', event => {
-          event.stopPropagation();
-          window.location.href = '/extensions';
-        });
-        head.appendChild(more);
-      }
       section.appendChild(head);
       const row = document.createElement('div');
       row.className = 'rail';
@@ -101,34 +92,13 @@
       });
     }
 
-    function libraryCards() {
-      return (data.items || []).map(item => {
-        const card = buildCard({
-          title: item.title || item.item_id,
-          subtitle: item.ext_name || '',
-          meta: item.media_type === 'movie' ? 'Film' : (item.media_type === 'anime' ? 'Anime' : 'Series'),
-          label: 'Open ' + (item.title || item.item_id),
-          poster: item.poster_url,
-          progress: 0
-        });
-        card.addEventListener('click', event => {
-          event.stopPropagation();
-          window.location.href = '/extensions?ext=' + encodeURIComponent(item.ext_id) +
-            '&item=' + encodeURIComponent(item.item_id);
-        });
-        return card;
-      });
-    }
-
     function paint(rails) {
       Array.prototype.slice.call(rails.querySelectorAll('.' + SECTION_CLASS))
         .forEach(node => node.parentNode.removeChild(node));
       if (!data) return;
       const fragment = document.createDocumentFragment();
       const resume = resumeCards();
-      if (resume.length) fragment.appendChild(buildSection('Continue watching \u00b7 Online', resume, false));
-      const library = libraryCards();
-      if (library.length) fragment.appendChild(buildSection('My Library', library, true));
+      if (resume.length) fragment.appendChild(buildSection('Continue watching \u00b7 Online', resume));
       rails.insertBefore(fragment, rails.firstChild);
     }
 
@@ -142,6 +112,7 @@
       }).then(() => {
         inflight = false;
         fetchedAt = Date.now();
+        if (deps.setExternal && data) deps.setExternal(data.items || []);
         if (lastRails && document.body.contains(lastRails) && !lastRails.classList.contains('hidden')) {
           paint(lastRails);
         }
@@ -156,6 +127,8 @@
         dataUrl = url;
         data = null;
         fetchedAt = 0;
+        // Another viewer's shelf must not linger while this one loads.
+        if (deps.setExternal) deps.setExternal([]);
       }
       paint(rails);
       if (!data || Date.now() - fetchedAt > REFRESH_MS) refresh(url);

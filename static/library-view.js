@@ -153,6 +153,8 @@
 
   let thumbObserver = null;
   let thumbFallbackTimer = null;
+  state.external = state.external || [];
+  state.externalSig = state.externalSig || '';
 
   // --- Sorting & grouping --------------------------------------------
 
@@ -232,10 +234,79 @@
 
   function categoryCounts() {
    const counts = { shows: 0, anime: 0, movies: 0, unrecognized: 0 };
-   state.videos.forEach(video => {
+   state.videos.concat(state.external).forEach(video => {
     if (counts[video.category] != null) counts[video.category] += 1;
    });
    return counts;
+  }
+
+  // --- Extension library items, shown inside their own category ------
+  const EXT_CATEGORY = { movie: 'movies', movies: 'movies', film: 'movies', anime: 'anime' };
+
+  function setExternal(items) {
+   const list = (items || []).map(item => ({
+    isExternal: true,
+    id: 'ext:' + item.ext_id + ':' + item.item_id,
+    name: item.title || item.item_id,
+    source: item.ext_name || item.ext_id,
+    href: '/extensions?ext=' + encodeURIComponent(item.ext_id) + '&item=' + encodeURIComponent(item.item_id),
+    poster: item.poster_url || '',
+    category: EXT_CATEGORY[String(item.media_type || '').toLowerCase()] || 'shows',
+    modified_ts: item.added_at || 0
+   }));
+   const sig = list.map(entry => entry.id + entry.category + entry.poster).join('|');
+   if (sig === state.externalSig) return;
+   state.externalSig = sig;
+   state.external = list;
+   renderCategoryChips();
+   if (!state.seriesId && !state.detailId) applyFilters();
+  }
+
+  // External items have no watch state or genres, so those filters leave them out.
+  function withExternal(entries, category, query) {
+   if (state.watch !== 'all' || state.genre !== 'all') return entries;
+   const needle = query ? normalizeText(query) : '';
+   const extra = state.external.filter(item =>
+    (category === 'all' || item.category === category) &&
+    (!needle || normalizeText(item.name).indexOf(needle) !== -1));
+   if (!extra.length) return entries;
+   const merged = entries.concat(extra);
+   if (state.sort === 'name') merged.sort(compareByName);
+   else if (state.sort !== 'size' && state.sort !== 'folder') merged.sort((a, b) => b.modified_ts - a.modified_ts);
+   return merged;
+  }
+
+  function buildExternalCard(entry) {
+   const card = cardTemplate.content.firstElementChild.cloneNode(true);
+   card.dataset.extHref = entry.href;
+   card.classList.add('shape-poster');
+   card.setAttribute('aria-label', 'Open ' + entry.name + ', external from ' + entry.source);
+   card.title = entry.name;
+   $('.card-title', card).textContent = entry.name;
+   const letter = $('.card-letter', card);
+   letter.textContent = (entry.name || '?').charAt(0).toUpperCase();
+   const sub = $('.card-subtitle', card);
+   sub.textContent = entry.source;
+   sub.classList.remove('hidden');
+   $('.card-meta', card).classList.add('hidden');
+   const badge = document.createElement('span');
+   badge.className = 'card-external';
+   badge.textContent = 'External';
+   $('.card-thumb', card).appendChild(badge);
+   const img = $('.thumb-img', card);
+   if (entry.poster) {
+    img.addEventListener('load', () => {
+     img.classList.add('loaded');
+     letter.classList.add('hidden');
+    }, { once: true });
+    img.src = entry.poster;
+   }
+   return card;
+  }
+
+  function cardFor(entry, episodeStyle) {
+   if (entry.isExternal) return buildExternalCard(entry);
+   return entry.isSeries ? buildSeriesCard(entry) : buildCard(entry, episodeStyle);
   }
 
   function renderCategoryChips() {
@@ -353,7 +424,8 @@
 
    state.filtered = sortVideos(list);
    // Searching is a hunt for one file, so show episodes rather than series.
-   state.entries = state.query ? state.filtered : buildEntries(state.filtered);
+   state.entries = withExternal(state.query ? state.filtered : buildEntries(state.filtered),
+    state.category, state.query);
    if (el.searchBox) el.searchBox.classList.remove('is-busy');
    if (el.searchClear) el.searchClear.classList.toggle('hidden', !state.query);
    if (el.searchBadge) {
@@ -405,7 +477,7 @@
   }
 
   function renderHome() {
-   const home = isHomeView() && state.videos.length > 0;
+   const home = isHomeView() && (state.videos.length > 0 || state.external.length > 0);
    el.rails.classList.toggle('hidden', !home);
    el.grid.classList.toggle('hidden', home);
    // On home the hero is the heading and there is nothing to filter yet,
@@ -416,6 +488,8 @@
     el.hero.classList.add('hidden');
     el.rails.replaceChildren();
     syncTopbar();
+    // Still fetches the extension library, which category pages also show.
+    if (deps.onHome) deps.onHome(el.rails);
     return;
    }
 
@@ -624,7 +698,7 @@
    let entries = spec.entries;
    if (!entries) {
     const list = state.videos.filter(video => video.category === spec.category);
-    entries = buildEntries(sortVideos(list));
+    entries = withExternal(buildEntries(sortVideos(list)), spec.category, '');
    }
    entries = entries.slice(0, RAIL_LIMIT);
    if (!entries.length) return null;
@@ -654,7 +728,7 @@
    row.className = 'rail';
    row.setAttribute('role', 'list');
    entries.forEach(entry => {
-    const card = entry.isSeries ? buildSeriesCard(entry) : buildCard(entry, false);
+    const card = cardFor(entry, false);
     card.classList.add('rail-card');
     row.appendChild(card);
    });
@@ -1577,7 +1651,9 @@
    const entries = state.entries;
    const count = entries.length;
    const videoCount = state.filtered.length;
-   el.mediaCount.textContent = videoCount + (videoCount === 1 ? ' video' : ' videos');
+   const extCount = entries.filter(entry => entry.isExternal).length;
+   el.mediaCount.textContent = videoCount + (videoCount === 1 ? ' video' : ' videos') +
+    (extCount ? ' \u00b7 ' + extCount + ' external' : '');
 
    if (!count) {
     el.grid.replaceChildren();
@@ -1594,7 +1670,7 @@
    el.emptyState.classList.add('hidden');
    const fragment = document.createDocumentFragment();
    entries.forEach(entry => {
-    fragment.appendChild(entry.isSeries ? buildSeriesCard(entry) : buildCard(entry));
+    fragment.appendChild(cardFor(entry));
    });
    el.grid.replaceChildren(fragment);
    // Portrait tiles want a narrower column than landscape ones, and a grid
@@ -1707,7 +1783,8 @@
    renderGrid: renderGrid,
    syncTopbar: syncTopbar,
    onRailWheel: onRailWheel,
-   measureColumns: measureColumns
+   measureColumns: measureColumns,
+   setExternal: setExternal
   };
  }
 

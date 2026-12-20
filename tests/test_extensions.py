@@ -654,7 +654,7 @@ class ExtensionProxyAndHttpTests(unittest.TestCase):
                     self.assertTrue(mock_trigger.called)
                     self.assertGreaterEqual(app.progress.count_tracker_queue(alice_pid), 1)
 
-                # Home "My Library" data: source name, proxied poster, and one resume
+                # Home library data (category rails): source name, proxied poster, and one resume
                 # entry per show that skips finished episodes.
                 ep2_vid = det_json["episodes"][1]["video_id"]
                 st, _d, _c = req("POST", "/api/progress", {

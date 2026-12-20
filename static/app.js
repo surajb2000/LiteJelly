@@ -3650,6 +3650,10 @@
    }
    const card = event.target.closest('.card');
    if (!card) return;
+   if (card.dataset.extHref) {
+    window.location.href = card.dataset.extHref;
+    return;
+   }
    if (card.dataset.seriesId) {
     openSeries(card.dataset.seriesId);
     return;
@@ -4207,7 +4211,8 @@
    const s = document.createElement('script');
    s.src = '/static/ext-home.js';
    s.onload = () => {
-    extHomeView = window.LiteJelly.createExtHome({ cardTemplate, getJSON, withViewer, formatTime });
+    extHomeView = window.LiteJelly.createExtHome({ cardTemplate, getJSON, withViewer, formatTime,
+     setExternal: items => libraryView.setExternal(items) });
     extHomeView.render(el.rails);
    };
    document.head.appendChild(s);

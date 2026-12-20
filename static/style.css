@@ -120,6 +120,7 @@ a,button,input,select{font:inherit;touch-action:manipulation;-webkit-tap-highlig
 
 /* Card Status Badge */
 .card-status{position:absolute;top:var(--space-2);left:var(--space-2);padding:3px var(--space-2);border-radius:var(--radius-xs);font-size:0.75rem;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;backdrop-filter:blur(8px);z-index:2;background:var(--surface-lowest);border:1px solid var(--warn-border);color:var(--watched-color);}
+.card-external{position:absolute;top:var(--space-2);right:var(--space-2);padding:3px var(--space-2);border-radius:var(--radius-xs);font-size:0.7rem;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;z-index:2;background:rgba(8,12,16,0.78);border:1px solid var(--accent);color:var(--accent);pointer-events:none;}
 
 /* Card Info */
 .card-info{display:block;padding:14px var(--space-4);min-width:0;}

@@ -239,14 +239,14 @@ To keep the TV/library initial payload under LiteJelly's 480 KB budget, extensio
 
 **Servers are discovered per episode.** `video_links()` runs every time an episode is played (cached for 15 minutes), so the Server menu lists exactly the servers that resolved for that episode. A server the site offers but your extension cannot extract simply doesn't appear; log those partial failures (provider, stage, host only) so they show up in Admin → Logs instead of disappearing silently.
 
-### My Library on Home
+### Library titles in Anime, Shows and Films
 
-**+ Add to library** on an extension title saves it per viewer (`ext_library`). The Home screen then shows two lazy-loaded rails (`static/ext-home.js`, fetched from `GET /api/extensions/library`):
+**+ Add to library** on an extension title saves it per viewer (`ext_library`). Saved titles then appear alongside local media, fetched lazily by `static/ext-home.js` from `GET /api/extensions/library`:
 
-- **Continue watching · Online**: the most recent unfinished episode per show, with its progress bar; selecting it resumes playback.
-- **My Library**: every saved title with its poster; selecting it opens the title in the Extensions hub.
+- **In their own category**: `media_type` picks the place — `anime` → Anime, `movie` → Films, anything else → Shows. They show up in that Home rail, on the category page (nav tab), and in library search, sorted with local items. An **External** badge in the top-right corner of the poster marks them, and selecting one opens the title in the Extensions hub. Watched/genre filters leave them out, since they have no local watch state or genres.
+- **Continue watching · Online** (Home): the most recent unfinished episode per show, with its progress bar; selecting it resumes playback.
 
-Titles from disabled extensions, or extensions the viewer no longer has access to, are hidden. Nothing loads when extensions are turned off.
+Home and the category tabs appear even when the viewer has only extension titles and no local videos. Titles from disabled extensions, or extensions the viewer no longer has access to, are hidden. Nothing loads when extensions are turned off.
 
 ## 5. Installing & Publishing Extensions
 
