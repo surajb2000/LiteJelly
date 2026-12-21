@@ -511,6 +511,22 @@
    document.mozFullScreenElement || document.msFullscreenElement || null;
   }
 
+ function lockPhoneLandscape() {
+   if (state.profile !== 'phone') return;
+   if (screen.orientation && screen.orientation.lock) {
+    screen.orientation.lock('landscape').catch(() => {});
+   }
+  }
+
+ function syncPhoneOrientationOnFullscreen() {
+   if (state.profile !== 'phone') return;
+   if (fullscreenElement()) {
+    if (state.view === 'PLAYER') lockPhoneLandscape();
+   } else {
+    releasePhoneLandscape();
+   }
+  }
+
  function toggleFullscreen() {
    if (!fullscreenElement()) {
    const target = state.view === 'PLAYER' ? el.player : document.documentElement;
@@ -521,7 +537,13 @@
     return;
    }
    const result = request.call(target);
-   if (result && result.catch) result.catch(() => showToast('Fullscreen blocked'));
+   if (result && result.then) {
+    result.then(() => {
+     if (state.view === 'PLAYER') lockPhoneLandscape();
+    }).catch(() => showToast('Fullscreen blocked'));
+   } else if (state.view === 'PLAYER') {
+    lockPhoneLandscape();
+   }
    } else {
    const exit = document.exitFullscreen || document.webkitExitFullscreen ||
     document.mozCancelFullScreen || document.msExitFullscreen;
@@ -2190,16 +2212,14 @@
      try {
       const p = req.call(el.player);
       if (p && p.then) {
-       p.then(() => {
-        if (screen.orientation && screen.orientation.lock) {
-         screen.orientation.lock('landscape').catch(() => {});
-        }
-       }).catch(() => {});
+       p.then(lockPhoneLandscape).catch(() => {});
+      } else {
+       lockPhoneLandscape();
       }
      } catch (err) { /* gesture or platform blocked */ }
     }
-   } else if (screen.orientation && screen.orientation.lock) {
-    screen.orientation.lock('landscape').catch(() => {});
+   } else {
+    lockPhoneLandscape();
    }
   }
 
@@ -4017,8 +4037,22 @@
    });
   }
 
+   // Ignore synthetic mouse events emitted by touch taps so a single tap
+   // doesn't show the OSD on mousemove and immediately hide it on click.
+   let lastTouchAt = 0;
+   function markPlayerTouch() { lastTouchAt = Date.now(); }
+   function isTouchMouseEvent(event) {
+    if (event && event.sourceCapabilities && event.sourceCapabilities.firesTouchEvents) return true;
+    return lastTouchAt > 0 && Date.now() - lastTouchAt < 800;
+   }
+   el.player.addEventListener('touchstart', markPlayerTouch, { passive: true });
+   el.player.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch') markPlayerTouch();
+   }, { passive: true });
+
    // The hidden OSD has pointer-events disabled, so listen on the container.
-   el.player.addEventListener('mousemove', () => {
+   el.player.addEventListener('mousemove', event => {
+   if (isTouchMouseEvent(event)) return;
    const now = Date.now();
    if (pausedIdleOpen()) {
     state.lastPointerMove = now;
@@ -4029,7 +4063,8 @@
    state.lastPointerMove = now;
    showOSD();
    });
-   el.player.addEventListener('mouseleave', () => {
+   el.player.addEventListener('mouseleave', event => {
+   if (isTouchMouseEvent(event)) return;
    if (!el.video.paused && !menusOpen()) hideOSD();
    });
    el.player.addEventListener('dblclick', event => {
@@ -4342,6 +4377,8 @@
    document.addEventListener('webkitfullscreenchange', () => { syncFullscreenIcons(); placeSubtitleLayer(); });
    document.addEventListener('fullscreenchange', syncToastMount);
    document.addEventListener('webkitfullscreenchange', syncToastMount);
+   document.addEventListener('fullscreenchange', syncPhoneOrientationOnFullscreen);
+   document.addEventListener('webkitfullscreenchange', syncPhoneOrientationOnFullscreen);
    // Not passive: the wheel has to be taken over while the rail can move.
    document.addEventListener('wheel', onRailWheel, { passive: false });
 

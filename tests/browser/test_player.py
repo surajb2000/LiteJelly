@@ -1210,6 +1210,106 @@ class PlayerTests(unittest.TestCase):
         ep1_posts = [p for p in getattr(self, "progress_posts", []) if p.get("id") == "ep1"]
         self.assertTrue(any(p.get("finished") is True for p in ep1_posts), ep1_posts)
 
+    def test_phone_fullscreen_tap_anywhere_and_relock_landscape(self):
+        self.page.set_viewport_size({"width": 844, "height": 390})
+        self.page.add_init_script("""
+            (() => {
+                window.__fsLog = [];
+                let fsEl = null;
+                Object.defineProperty(document, 'fullscreenElement', {
+                    configurable: true,
+                    get: () => fsEl,
+                });
+                Element.prototype.requestFullscreen = function () {
+                    fsEl = this;
+                    window.__fsLog.push('requestFullscreen');
+                    document.dispatchEvent(new Event('fullscreenchange'));
+                    return Promise.resolve();
+                };
+                document.exitFullscreen = function () {
+                    fsEl = null;
+                    window.__fsLog.push('exitFullscreen');
+                    document.dispatchEvent(new Event('fullscreenchange'));
+                    return Promise.resolve();
+                };
+                const orient = {
+                    lock: (mode) => {
+                        window.__fsLog.push('lock:' + mode);
+                        return Promise.resolve();
+                    },
+                    unlock: () => {
+                        window.__fsLog.push('unlock');
+                    },
+                };
+                Object.defineProperty(screen, 'orientation', {
+                    configurable: true,
+                    get: () => orient,
+                });
+            })();
+        """)
+        self.page.goto(ORIGIN + "/?watch=fixture")
+        expect(self.page.locator("#player")).to_be_visible()
+        self.assertEqual(
+            self.page.evaluate("() => document.documentElement.getAttribute('data-profile')"),
+            "phone",
+        )
+        # Re-entering fullscreen after exiting must re-lock landscape on phone.
+        self.page.evaluate("() => document.exitFullscreen()")
+        self.assertIn("unlock", self.page.evaluate("() => window.__fsLog"))
+        self.page.evaluate("() => { window.__fsLog = []; }")
+        self.page.locator("#player-fs-btn").click()
+        self.page.wait_for_function("() => window.__fsLog.includes('lock:landscape')")
+        log = self.page.evaluate("() => window.__fsLog")
+        self.assertIn("requestFullscreen", log)
+        self.assertIn("lock:landscape", log)
+
+        # Simulate a hidden OSD during playback and touch taps with synthetic mousemove
+        # at top empty bar, right edge, left-lower area, and dead center.
+        self.page.evaluate("""
+            () => {
+                const v = document.getElementById('video-player');
+                Object.defineProperty(v, 'paused', { configurable: true, get: () => false });
+                window.__pauseCalls = 0;
+                v.pause = () => { window.__pauseCalls += 1; };
+                document.getElementById('osd').classList.add('hidden');
+            }
+        """)
+        for x, y in [(420, 40), (800, 195), (180, 300)]:
+            self.page.evaluate("""
+                ([x, y]) => {
+                    const player = document.getElementById('player');
+                    player.dispatchEvent(new Event('touchstart', { bubbles: true }));
+                    player.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: y }));
+                    const target = document.elementFromPoint(x, y);
+                    target.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+                }
+            """, [x, y])
+            expect(self.page.locator("#osd")).not_to_have_class(re.compile(r"\bhidden\b"))
+
+            self.page.evaluate("""
+                ([x, y]) => {
+                    const player = document.getElementById('player');
+                    player.dispatchEvent(new Event('touchstart', { bubbles: true }));
+                    player.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: y }));
+                    const target = document.elementFromPoint(x, y);
+                    target.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+                }
+            """, [x, y])
+            expect(self.page.locator("#osd")).to_have_class(re.compile(r"\bhidden\b"))
+
+        # Dead center tap when OSD is hidden shows controls without pausing.
+        self.page.evaluate("""
+            () => {
+                const player = document.getElementById('player');
+                player.dispatchEvent(new Event('touchstart', { bubbles: true }));
+                player.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 422, clientY: 195 }));
+                const target = document.elementFromPoint(422, 195);
+                target.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 422, clientY: 195 }));
+            }
+        """)
+        expect(self.page.locator("#osd")).not_to_have_class(re.compile(r"\bhidden\b"))
+        self.assertEqual(self.page.evaluate("() => window.__pauseCalls"), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
