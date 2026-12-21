@@ -95,9 +95,10 @@ Every page, responsive device profile (`desktop`, `phone`, `tv`), dropdown menu,
 | Screen | Preview | Notes |
 | :--- | :--- | :--- |
 | **Music — Songs (A–Z)** | ![Music Songs](31-music-songs.png) | Cinema Obsidian `/music` hub separated from video tabs (`Home \| Music · Books · Extensions`), default **Songs** A–Z view, format/`HI-RES` pills, **Play next**, `+` playlist button, and topbar Rescan. |
-| **Music — Full-Screen Player** | ![Music Full-Screen Player](32-music-fullscreen-player.png) | YouTube Music–inspired **Now playing** overlay with blurred album-art backdrop, seek bar, `-10`/`+10` skip, transport/volume controls, drag-to-dismiss handle, and tabbed **Up next** / **Lyrics** panel. |
+| **Music — Full-Screen Player** | ![Music Full-Screen Player](32-music-fullscreen-player.png) | YouTube Music–inspired **Now playing** overlay with blurred album-art backdrop, working play/pause SVG toggle, seek bar, `-10`/`+10` skip, transport/volume controls, drag-to-dismiss handle, and tabbed **Up next** / **Lyrics** panel (sidecar `.lrc` + embedded tags, tap-to-seek). |
 | **Music — Phone (`390×844`)** | ![Music Phone](33-music-phone.png) | Bottom tab bar stays anchored identically to Home/Extensions with the compact mini-player stacked cleanly above it (Shuffle/Repeat live in the full-screen view). |
-| **Books & Comics Hub** | ![Books Hub](34-books-hub.png) | `/books` hub with Continue Reading rail, All/Series tabs, progress bars, and Cinema Obsidian topbar/Rescan. |
-| **CBZ Manga/Comic Reader** | ![Books Reader](35-books-reader.png) | Full-screen `.cbz` reader with Single/Double/Webtoon modes, LTR/RTL toggle (auto-defaulting from `ComicInfo.xml` `Manga=Yes`), tap zones, and page slider. |
+| **Books & Comics Hub** | ![Books Hub](34-books-hub.png) | `/books` hub with Continue Reading rail, All/Series tabs with active series banner, `EPUB` format badges, progress bars, and Cinema Obsidian topbar/Rescan. |
+| **CBZ Manga/Comic Reader** | ![Books Reader](35-books-reader.png) | Full-screen `.cbz` reader with Single/Double/Webtoon modes, Fit screen/Fit width/Original modes, LTR/RTL toggle (auto-defaulting from `ComicInfo.xml` `Manga=Yes`), tap zones, auto-advance to next issue, and page slider. |
+| **EPUB Book Reader** | ![EPUB Reader](36-books-epub-reader.png) | Script-free typography reader for `.epub` books with chapter slider, `A-`/`A+` font scaling, progress saving, and prev/next chapter controls. |
 | **Extensions Hub** | ![Extensions Hub](29-extensions-sources.png) | Browse enabled extension sources with unified `Home \| Music · Books · Extensions` nav bar. |
 | **Extensions Detail** | ![Extensions Detail](30-extensions-detail.png) | Source title detail, episodes, and tracker matching. |

@@ -131,7 +131,7 @@ body.is-leaving .books-wrap { opacity: 0; transform: translateY(var(--distance-s
 .reader.mode-webtoon .reader-pages { flex-direction: column; max-height: none; gap: 0; width: 100%; padding: 64px 0; }
 .reader.mode-webtoon .reader-pages img { max-height: none; width: min(920px, 100vw); }
 .reader.is-epub .reader-stage { align-items: flex-start; background: var(--bg); color: var(--text-primary); }
-.reader.is-epub .reader-pages { max-height: none; width: 100%; padding: 72px 20px 88px; }
+.reader.is-epub .reader-pages { max-height: none; width: 100%; padding: 96px 20px 88px; }
 .reader-epub-body { width: min(72ch, 100%); margin: 0 auto; line-height: 1.75; }
 .reader-epub-body h2 { font-family: var(--font-display); font-size: 1.55em; line-height: 1.25; margin: 0 0 1em; color: var(--text-primary); }
 .reader-epub-body p { margin: 0 0 1em; color: var(--text-primary); }

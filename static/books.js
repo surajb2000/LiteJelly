@@ -182,11 +182,12 @@
     sub.className = 'book-sub';
     var prog = book.progress;
     var unit = book.format === 'epub' ? 'Ch' : 'Page';
+    var unitSingle = book.format === 'epub' ? ' chapter' : ' page';
     var unitPlural = book.format === 'epub' ? ' chapters' : ' pages';
     sub.appendChild(document.createTextNode(
       prog && prog.page_number > 0
         ? (unit + ' ' + prog.page_number + ' / ' + book.page_count)
-        : (book.page_count + unitPlural)
+        : (book.page_count + (book.page_count === 1 ? unitSingle : unitPlural))
     ));
     card.appendChild(title);
     card.appendChild(sub);
