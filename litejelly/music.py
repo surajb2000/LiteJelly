@@ -101,6 +101,60 @@ def find_lyrics_path(track_path: str) -> str:
     return ""
 
 
+def extract_embedded_lyrics(track_path: str) -> str:
+    """Read embedded lyrics from FLAC/MP3/M4A/OGG tags when mutagen is installed."""
+    if not MUTAGEN_AVAILABLE or mutagen is None:
+        return ""
+    try:
+        audio = mutagen.File(track_path)
+    except Exception:
+        return ""
+    tags = getattr(audio, "tags", None)
+    if not tags:
+        return ""
+    try:
+        # Vorbis comments (FLAC / OGG / Opus)
+        for key in ("lyrics", "unsyncedlyrics"):
+            val = tags.get(key) or tags.get(key.upper())
+            if val:
+                raw = val[0] if isinstance(val, (list, tuple)) else val
+                text = str(raw).strip()
+                if text:
+                    return text
+        # MP4 / M4A ©lyr
+        mp4_val = tags.get("\xa9lyr")
+        if mp4_val:
+            raw = mp4_val[0] if isinstance(mp4_val, (list, tuple)) else mp4_val
+            text = str(raw).strip()
+            if text:
+                return text
+        # ID3 SYLT (synced) first, then USLT (unsynced)
+        for key in list(tags.keys()):
+            low = str(key).lower()
+            if low.startswith("sylt"):
+                frame = tags[key]
+                entries = getattr(frame, "text", None) or []
+                lrc_lines = []
+                for item in entries:
+                    if isinstance(item, (list, tuple)) and len(item) >= 2:
+                        txt, ms = str(item[0]).strip(), int(item[1] or 0)
+                        if txt:
+                            mins, rem_ms = divmod(max(0, ms), 60000)
+                            secs, centi = divmod(rem_ms, 1000)
+                            lrc_lines.append(f"[{mins:02d}:{secs:02d}.{centi // 10:02d}]{txt}")
+                if lrc_lines:
+                    return "\n".join(lrc_lines)
+        for key in list(tags.keys()):
+            if str(key).lower().startswith("uslt"):
+                frame = tags[key]
+                text = str(getattr(frame, "text", "") or "").strip()
+                if text:
+                    return text
+    except Exception:
+        return ""
+    return ""
+
+
 def parse_lrc(text: str) -> dict[str, Any]:
     """Parse LRC synced lyrics into ordered ``{synced, lines}`` payload."""
     timed: list[dict[str, Any]] = []

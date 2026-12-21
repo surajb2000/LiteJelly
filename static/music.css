@@ -135,8 +135,11 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
 @starting-style { .music-toast:not([hidden]) { opacity: 0; transform: translate(-50%, var(--distance-base)); } }
 .lyrics-drawer { right: 16px; }
 .lyrics-body { overflow-y: auto; overscroll-behavior: contain; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; font-size: 0.96rem; line-height: 1.5; }
-.lyric-line { color: var(--text-secondary); margin: 0; transition: color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard); }
+.lyric-line { color: var(--text-secondary); margin: 0; border: 0; background: none; text-align: left; font: inherit; padding: 2px 6px; border-radius: var(--radius-xs); transition: color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard); }
+.lyric-line.is-seekable { cursor: pointer; }
+.lyric-line.is-seekable:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 .lyric-line.is-active { color: var(--accent); font-weight: 700; }
+@media (hover: hover) { .lyric-line.is-seekable:hover { color: var(--text-primary); background: var(--hover-bg); } }
 .quality-pill { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: var(--radius-pill); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.02em; background: var(--surface-low); border: 1px solid var(--card-border); color: var(--text-secondary); white-space: nowrap; }
 .quality-pill.is-hires { background: var(--accent-tint); border-color: var(--accent); color: var(--accent); }
 .mp-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }

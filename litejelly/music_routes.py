@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 
 from .ffmpeg import popen_quiet
-from .music import build_music_payload, find_lyrics_path, parse_lrc
+from .music import build_music_payload, extract_embedded_lyrics, find_lyrics_path, parse_lrc
 from .paths import resolve_within
 from .streaming import CHUNK_SIZE, serve_file_range
 
@@ -155,16 +155,21 @@ class MusicRoutes:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Track not found")
             return
         lrc_path = find_lyrics_path(track.path)
-        if not lrc_path:
-            h.send_json({"found": False, "synced": False, "lines": []})
+        if lrc_path:
+            try:
+                text = Path(lrc_path).read_text(encoding="utf-8-sig", errors="replace")
+            except OSError:
+                text = ""
+            if text.strip():
+                parsed = parse_lrc(text)
+                h.send_json({"found": True, "source": "sidecar", **parsed})
+                return
+        embedded = extract_embedded_lyrics(track.path)
+        if embedded.strip():
+            parsed = parse_lrc(embedded)
+            h.send_json({"found": True, "source": "embedded", **parsed})
             return
-        try:
-            text = Path(lrc_path).read_text(encoding="utf-8-sig", errors="replace")
-        except OSError:
-            h.send_json({"found": False, "synced": False, "lines": []})
-            return
-        parsed = parse_lrc(text)
-        h.send_json({"found": True, **parsed})
+        h.send_json({"found": False, "synced": False, "lines": []})
 
     @staticmethod
     def playlists_get(h, query):

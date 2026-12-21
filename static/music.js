@@ -14,7 +14,7 @@
     activeArtistName: '',
     activePlaylistId: null,
     pickerTrackId: '',
-    lyrics: { found: false, synced: false, lines: [], trackId: '' },
+    lyrics: { found: false, synced: false, lines: [], trackId: '', activeIdx: -1 },
     queue: [],
     queueIndex: -1,
     seekOffset: 0,
@@ -634,16 +634,21 @@
     if (!state.lyrics.found || !state.lyrics.lines.length) {
       var none = document.createElement('p');
       none.className = 'music-muted';
-      none.appendChild(document.createTextNode('No .lrc lyrics file found beside this track.'));
+      none.appendChild(document.createTextNode('No lyrics found for this track.'));
       body.appendChild(none);
       return;
     }
     state.lyrics.lines.forEach(function (line, i) {
-      var p = document.createElement('p');
-      p.className = 'lyric-line';
-      p.setAttribute('data-idx', String(i));
-      p.appendChild(document.createTextNode(line.text || '\u2022'));
-      body.appendChild(p);
+      var isSeekable = line.time != null && isFinite(Number(line.time));
+      var node = document.createElement(isSeekable ? 'button' : 'p');
+      node.className = 'lyric-line' + (isSeekable ? ' is-seekable' : '');
+      node.setAttribute('data-idx', String(i));
+      if (isSeekable) {
+        node.type = 'button';
+        node.addEventListener('click', function () { seekTo(Number(line.time)); });
+      }
+      node.appendChild(document.createTextNode(line.text || '\u2022'));
+      body.appendChild(node);
     });
   }
 
@@ -662,24 +667,29 @@
     for (var i = 0; i < lines.length; i++) {
       if (lines[i].time != null && lines[i].time <= currentTime + 0.15) { activeIdx = i; }
     }
+    var changed = activeIdx !== state.lyrics.activeIdx;
+    state.lyrics.activeIdx = activeIdx;
     ['lyrics-body', 'np-lyrics-body'].forEach(function (id) {
       var container = $(id);
       if (!container) { return; }
       var nodes = container.querySelectorAll('.lyric-line');
       for (var j = 0; j < nodes.length; j++) {
         nodes[j].classList.toggle('is-active', j === activeIdx);
+        if (changed && j === activeIdx && nodes[j].scrollIntoView) {
+          try { nodes[j].scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+        }
       }
     });
   }
 
   function loadLyrics(trackId) {
-    state.lyrics = { found: false, synced: false, lines: [], trackId: trackId };
+    state.lyrics = { found: false, synced: false, lines: [], trackId: trackId, activeIdx: -1 };
     fetch('/api/music/lyrics?id=' + encodeURIComponent(trackId), { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         if (state.lyrics.trackId !== trackId) { return; }
-        state.lyrics = data ? { found: !!data.found, synced: !!data.synced, lines: data.lines || [], trackId: trackId }
-          : { found: false, synced: false, lines: [], trackId: trackId };
+        state.lyrics = data ? { found: !!data.found, synced: !!data.synced, lines: data.lines || [], trackId: trackId, activeIdx: -1 }
+          : { found: false, synced: false, lines: [], trackId: trackId, activeIdx: -1 };
         renderLyrics();
       })
       .catch(function () { renderLyrics(); });
@@ -792,13 +802,27 @@
     });
   }
 
+  function setHiddenAttr(el, hidden) {
+    if (!el) { return; }
+    if (hidden) { el.setAttribute('hidden', ''); }
+    else { el.removeAttribute('hidden'); }
+  }
+
   function syncPlayButtons(playing) {
-    $('mp-icon-play').hidden = playing;
-    $('mp-icon-pause').hidden = !playing;
+    // SVGElement lacks the HTMLElement .hidden DOM property, so toggle the HTML attribute directly.
+    setHiddenAttr($('mp-icon-play'), playing);
+    setHiddenAttr($('mp-icon-pause'), !playing);
     $('mp-play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
-    if ($('np-icon-play')) { $('np-icon-play').hidden = playing; }
-    if ($('np-icon-pause')) { $('np-icon-pause').hidden = !playing; }
-    if ($('np-play')) { $('np-play').setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
+    $('mp-play').setAttribute('aria-pressed', playing ? 'true' : 'false');
+    setHiddenAttr($('np-icon-play'), playing);
+    setHiddenAttr($('np-icon-pause'), !playing);
+    if ($('np-play')) {
+      $('np-play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+      $('np-play').setAttribute('aria-pressed', playing ? 'true' : 'false');
+    }
+    if ('mediaSession' in navigator) {
+      try { navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'; } catch (e) {}
+    }
   }
 
   function syncNowPlayingMeta(track) {
@@ -977,6 +1001,18 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && $('np-overlay') && !$('np-overlay').hidden && $('pl-picker').hidden) {
         closeNowPlaying();
+        return;
+      }
+      var tag = (document.activeElement && document.activeElement.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A') { return; }
+      if (!state.queue.length || state.queueIndex < 0) { return; }
+      if (e.key === ' ') {
+        e.preventDefault();
+        togglePlayPause();
+      } else if (e.key === 'ArrowRight') {
+        seekTo(effectiveCurrentTime() + 10);
+      } else if (e.key === 'ArrowLeft') {
+        seekTo(effectiveCurrentTime() - 10);
       }
     });
     $('mp-lyrics-btn').addEventListener('click', function () {

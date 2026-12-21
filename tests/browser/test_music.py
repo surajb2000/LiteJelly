@@ -88,13 +88,31 @@ class MusicBrowserTests(unittest.TestCase):
         self.assertNotIn("Infinity", page.locator("#mp-duration").text_content() or "")
         self.assertNotIn("NaN", page.locator("#mp-duration").text_content() or "")
 
+        # Verify play/pause SVG icons actually toggle via HTML hidden attribute
+        # (SVGElement does not implement HTMLElement.hidden).
+        page.evaluate("() => document.getElementById('music-audio').dispatchEvent(new Event('play'))")
+        expect(page.locator("#mp-icon-play")).to_be_hidden()
+        expect(page.locator("#mp-icon-pause")).to_be_visible()
+        expect(page.locator("#mp-play")).to_have_attribute("aria-label", "Pause")
+        page.evaluate("() => document.getElementById('music-audio').dispatchEvent(new Event('pause'))")
+        expect(page.locator("#mp-icon-play")).to_be_visible()
+        expect(page.locator("#mp-icon-pause")).to_be_hidden()
+        expect(page.locator("#mp-play")).to_have_attribute("aria-label", "Play")
+
         # Open YouTube Music-style full-screen Now Playing overlay & switch Up next / Lyrics tabs.
         page.click("#mp-expand-btn")
         expect(page.locator("#np-overlay")).to_be_visible()
         expect(page.locator("#np-title")).to_have_text("Horizon")
         expect(page.locator("#np-queue-list")).to_contain_text("Neon")
+        page.evaluate("() => document.getElementById('music-audio').dispatchEvent(new Event('play'))")
+        expect(page.locator("#np-icon-play")).to_be_hidden()
+        expect(page.locator("#np-icon-pause")).to_be_visible()
+        page.evaluate("() => document.getElementById('music-audio').dispatchEvent(new Event('pause'))")
+        expect(page.locator("#np-icon-play")).to_be_visible()
+        expect(page.locator("#np-icon-pause")).to_be_hidden()
         page.click("#np-tab-lyrics")
         expect(page.locator("#np-lyrics-body")).to_contain_text("Rise above the skyline")
+        expect(page.locator("#np-lyrics-body button.lyric-line.is-seekable")).to_have_count(1)
         page.click("#np-close")
         expect(page.locator("#np-overlay")).to_be_hidden()
 

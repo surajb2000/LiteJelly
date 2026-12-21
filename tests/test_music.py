@@ -395,6 +395,45 @@ class MusicHttpRoutesTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertTrue(json.loads(raw)["removed"])
 
+    def test_embedded_lyrics_extraction_and_sidecar_priority(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        import litejelly.music as music_mod
+
+        fake_vorbis = SimpleNamespace(tags={"LYRICS": ["[00:01.00]Embedded line one\n[00:05.00]Line two"]})
+        fake_mutagen = SimpleNamespace(File=lambda _p: fake_vorbis)
+        with mock.patch.object(music_mod, "MUTAGEN_AVAILABLE", True), mock.patch.object(music_mod, "mutagen", fake_mutagen):
+            out = music_mod.extract_embedded_lyrics("/tmp/song.flac")
+            self.assertIn("Embedded line one", out)
+            parsed = music_mod.parse_lrc(out)
+            self.assertTrue(parsed["synced"])
+            self.assertEqual(parsed["lines"][0]["time"], 1.0)
+
+            fake_sylt = SimpleNamespace(tags={"SYLT::eng": SimpleNamespace(text=[("Hello", 2500), ("World", 6000)])})
+            fake_mutagen.File = lambda _p: fake_sylt
+            sylt_out = music_mod.extract_embedded_lyrics("/tmp/song.mp3")
+            self.assertEqual(sylt_out, "[00:02.50]Hello\n[00:06.00]World")
+
+            fake_mp4 = SimpleNamespace(tags={"\xa9lyr": ["Plain verse"]})
+            fake_mutagen.File = lambda _p: fake_mp4
+            self.assertEqual(music_mod.extract_embedded_lyrics("/tmp/song.m4a"), "Plain verse")
+
+            # Fallback through /api/music/lyrics when no sidecar .lrc exists
+            beta = next(t for t in self.app.music.tracks if t.title == "Beta")
+            self.app.progress.update_user(self.alice["id"], allow_all_dirs=True)
+            st, _h, _raw, alice_cookie = self._req(
+                "POST", "/api/auth/login",
+                body=json.dumps({"username": "alice", "password": "PassAlice1!"}),
+                headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{self.port}"},
+            )
+            self.assertEqual(st, 200)
+            st, _h, raw, _c = self._req("GET", f"/api/music/lyrics?id={beta.id}", headers={"Cookie": alice_cookie})
+            self.assertEqual(st, 200)
+            body = json.loads(raw)
+            self.assertTrue(body["found"])
+            self.assertEqual(body["source"], "embedded")
+            self.assertEqual(body["lines"][0]["text"], "Plain verse")
+
 
 if __name__ == "__main__":
     unittest.main()
