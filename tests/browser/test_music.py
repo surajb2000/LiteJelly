@@ -133,6 +133,15 @@ class MusicBrowserTests(unittest.TestCase):
         expect(page.locator("#np-overlay")).to_be_visible()
         overflow_np_phone = page.locator("#np-overlay").evaluate("el => el.scrollWidth - el.clientWidth")
         self.assertLessEqual(overflow_np_phone, 0)
+
+        # Reloading /music restores the last track paused without auto-loading audio.src or autoplaying.
+        page.wait_for_timeout(800)
+        page.reload()
+        expect(page.locator("#mini-player")).to_be_visible()
+        expect(page.locator("#mp-title")).to_have_text("Horizon")
+        audio_info = page.evaluate("() => { const a = document.getElementById('music-audio'); return { src: a.getAttribute('src') || '', paused: a.paused }; }")
+        self.assertEqual(audio_info["src"], "")
+        self.assertTrue(audio_info["paused"])
         ctx.close()
 
 

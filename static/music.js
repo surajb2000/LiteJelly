@@ -18,6 +18,8 @@
     queue: [],
     queueIndex: -1,
     seekOffset: 0,
+    wantPlay: false,
+    stateLoaded: false,
     shuffle: false,
     repeat: 'off', // off | all | one
     muted: false,
@@ -827,6 +829,7 @@
     if (index < 0 || index >= state.queue.length) { return; }
     state.queueIndex = index;
     state.seekOffset = 0;
+    state.wantPlay = true;
     var track = state.queue[index];
     var audio = $('music-audio');
     $('mini-player').hidden = false;
@@ -911,8 +914,19 @@
 
   function togglePlayPause() {
     var audio = $('music-audio');
-    if (!audio.src) { return; }
-    if (audio.paused) { audio.play().catch(function () {}); } else { audio.pause(); }
+    if (!audio.src) {
+      if (state.queue.length && state.queueIndex >= 0) {
+        playAt(state.queueIndex);
+      }
+      return;
+    }
+    if (audio.paused) {
+      state.wantPlay = true;
+      audio.play().catch(function () {});
+    } else {
+      state.wantPlay = false;
+      audio.pause();
+    }
   }
 
   function handleSeekInput(sliderVal) {
@@ -988,7 +1002,9 @@
         state.seekOffset = isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : 0;
         audio.dataset.transcoded = '1';
         audio.src = streamUrl(cur.id, preferredTranscode(cur), state.seekOffset);
-        audio.play().catch(function () {});
+        if (state.wantPlay) {
+          audio.play().catch(function () {});
+        }
       }
     });
     audio.addEventListener('loadedmetadata', syncTimeUi);
@@ -997,8 +1013,12 @@
 
     if ('mediaSession' in navigator) {
       try {
-        navigator.mediaSession.setActionHandler('play', function () { audio.play().catch(function () {}); });
-        navigator.mediaSession.setActionHandler('pause', function () { audio.pause(); });
+        navigator.mediaSession.setActionHandler('play', function () {
+          state.wantPlay = true;
+          if (!audio.src && state.queue.length && state.queueIndex >= 0) { playAt(state.queueIndex); }
+          else { audio.play().catch(function () {}); }
+        });
+        navigator.mediaSession.setActionHandler('pause', function () { state.wantPlay = false; audio.pause(); });
         navigator.mediaSession.setActionHandler('previoustrack', prevTrack);
         navigator.mediaSession.setActionHandler('nexttrack', function () { nextTrack(false); });
         navigator.mediaSession.setActionHandler('seekto', function (details) {
@@ -1047,9 +1067,10 @@
           if (t) {
             state.queue = [t];
             state.queueIndex = 0;
+            state.wantPlay = false;
+            state.seekOffset = 0;
             $('mini-player').hidden = false;
             syncNowPlayingMeta(t);
-            $('music-audio').src = streamUrl(t.id);
             syncTimeUi();
             renderQueue();
             loadLyrics(t.id);
@@ -1085,7 +1106,10 @@
         $('music-empty').hidden = state.tracks.length > 0;
         renderCurrent();
         loadPlaylists();
-        loadMusicState();
+        if (!state.stateLoaded) {
+          state.stateLoaded = true;
+          loadMusicState();
+        }
       })
       .catch(function () {
         $('music-counts').textContent = 'Could not load music library.';
