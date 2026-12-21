@@ -63,7 +63,7 @@ class MusicBrowserTests(unittest.TestCase):
         page.click("#nav-music")
         page.wait_for_url("**/music**")
 
-        expect(page.locator("#albums-grid")).to_contain_text("Midnight Drive")
+        expect(page.locator("#tracks-list")).to_be_visible()
         expect(page.locator("#music-rescan-btn")).to_be_visible()
         header_h = page.locator("#topbar").evaluate("el => Math.round(el.getBoundingClientRect().height)")
         self.assertEqual(header_h, 72)
@@ -72,30 +72,52 @@ class MusicBrowserTests(unittest.TestCase):
         overflow_desktop = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         self.assertLessEqual(overflow_desktop, 0)
 
+        # Default view is Songs sorted A-Z: Horizon comes before Neon.
+        song_names = page.locator("#tracks-list .track-name").all_text_contents()
+        self.assertEqual(song_names, ["Horizon", "Neon"])
+
+        # Albums tab still groups tracks properly.
+        page.click("#tab-albums")
+        expect(page.locator("#albums-grid")).to_contain_text("Midnight Drive")
         page.locator("#albums-grid .music-card").first.click()
         expect(page.locator("#detail-title")).to_have_text("Midnight Drive")
         page.locator("#detail-tracks .track-row").first.click()
         expect(page.locator("#mini-player")).to_be_visible()
         expect(page.locator("#mp-title")).to_have_text("Horizon")
+        # Duration never renders Infinity or NaN even with dummy audio bytes.
+        self.assertNotIn("Infinity", page.locator("#mp-duration").text_content() or "")
+        self.assertNotIn("NaN", page.locator("#mp-duration").text_content() or "")
 
+        # Open YouTube Music-style full-screen Now Playing overlay & switch Up next / Lyrics tabs.
+        page.click("#mp-expand-btn")
+        expect(page.locator("#np-overlay")).to_be_visible()
+        expect(page.locator("#np-title")).to_have_text("Horizon")
+        expect(page.locator("#np-queue-list")).to_contain_text("Neon")
+        page.click("#np-tab-lyrics")
+        expect(page.locator("#np-lyrics-body")).to_contain_text("Rise above the skyline")
+        page.click("#np-close")
+        expect(page.locator("#np-overlay")).to_be_hidden()
+
+        # Drawer controls still work.
         page.click("#mp-queue-btn")
         expect(page.locator("#queue-drawer")).to_be_visible()
         expect(page.locator("#queue-list")).to_contain_text("Neon")
         page.click("#queue-close")
 
-        # Open synced Lyrics drawer
         page.click("#mp-lyrics-btn")
         expect(page.locator("#lyrics-drawer")).to_be_visible()
         expect(page.locator("#lyrics-body")).to_contain_text("Rise above the skyline")
         page.click("#lyrics-close")
 
-        # Create playlist, add Horizon via + picker, verify in Playlists tab
+        # Create playlist, test Play next + add Horizon via + picker, verify in Playlists tab.
         page.click("#tab-playlists")
         page.fill("#playlist-new-name", "Chill Mix")
         page.click("#playlist-create-btn")
         expect(page.locator("#playlists-grid")).to_contain_text("Chill Mix")
         page.click("#tab-tracks")
-        page.locator("#tracks-list .track-act").first.click()
+        page.locator("#tracks-list .track-next-btn").nth(1).click()
+        expect(page.locator("#music-toast")).to_contain_text("Playing next: Neon")
+        page.locator("#tracks-list .track-row-wrap").first.get_by_role("button", name="Add to playlist").click()
         expect(page.locator("#pl-picker")).to_be_visible()
         page.locator("#pl-picker-list .track-row").first.click()
         expect(page.locator("#pl-picker")).to_be_hidden()
@@ -107,6 +129,10 @@ class MusicBrowserTests(unittest.TestCase):
         page.set_viewport_size({"width": 375, "height": 812})
         overflow_phone = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         self.assertLessEqual(overflow_phone, 0)
+        page.click("#mp-open-full")
+        expect(page.locator("#np-overlay")).to_be_visible()
+        overflow_np_phone = page.locator("#np-overlay").evaluate("el => el.scrollWidth - el.clientWidth")
+        self.assertLessEqual(overflow_np_phone, 0)
         ctx.close()
 
 

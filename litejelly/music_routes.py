@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from http import HTTPStatus
+import math
 from pathlib import Path
 
 from .ffmpeg import popen_quiet
@@ -92,13 +93,23 @@ class MusicRoutes:
         if not ffmpeg_bin:
             h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, "FFmpeg is required for audio transcoding")
             return
+        raw_ss = str(query.get("ss", [""])[0] or "").strip()
+        start_sec = 0.0
+        if raw_ss:
+            try:
+                parsed_ss = float(raw_ss)
+                if math.isfinite(parsed_ss) and parsed_ss > 0:
+                    start_sec = parsed_ss
+            except ValueError:
+                start_sec = 0.0
+        ss_args = ["-ss", f"{start_sec:.2f}"] if start_sec > 0 else []
         if transcode == "flac":
             cmd = [ffmpeg_bin, "-nostdin", "-hide_banner", "-loglevel", "error",
-                   "-i", str(target), "-vn", "-c:a", "flac", "-f", "flac", "pipe:1"]
+                   *ss_args, "-i", str(target), "-vn", "-c:a", "flac", "-f", "flac", "pipe:1"]
             out_mime = "audio/flac"
         else:
             cmd = [ffmpeg_bin, "-nostdin", "-hide_banner", "-loglevel", "error",
-                   "-i", str(target), "-vn", "-c:a", "libmp3lame", "-b:a", "320k", "-f", "mp3", "pipe:1"]
+                   *ss_args, "-i", str(target), "-vn", "-c:a", "libmp3lame", "-b:a", "320k", "-f", "mp3", "pipe:1"]
             out_mime = "audio/mpeg"
         if getattr(h, "_head_only", False):
             h.send_bytes(b"", out_mime)

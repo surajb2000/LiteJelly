@@ -136,6 +136,40 @@ class MusicScannerTests(unittest.TestCase):
             self.assertFalse(by_ext["flac"].needs_transcode)
             self.assertTrue(by_ext["dsf"].needs_transcode)
 
+    def test_ffprobe_extracts_embedded_cover_via_ffmpeg_when_mutagen_absent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mdir = root / "music"
+            mdir.mkdir()
+            (mdir / "song.flac").write_bytes(b"fLaC" + b"\x00" * 64)
+
+            probe_json = json.dumps({
+                "format": {"duration": "240.0", "tags": {"TITLE": "Art Track", "ARTIST": "Tester"}},
+                "streams": [
+                    {"codec_type": "audio", "codec_name": "flac", "sample_rate": "96000", "bits_per_raw_sample": "24"},
+                    {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}},
+                ],
+            })
+
+            def _fake_run(cmd, **_kwargs):
+                if cmd[0] == "/usr/bin/ffprobe":
+                    return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=probe_json, stderr="")
+                # Simulate ffmpeg writing extracted cover art to the output path.
+                Path(cmd[-1]).write_bytes(b"\xff\xd8\xff\xe0cover")
+                return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=b"", stderr=b"")
+
+            dirs = [MediaDir(path=str(mdir), content_type="music")]
+            music = MusicLibrary(dirs, cache_dir=root / "cache", ffprobe_bin="/usr/bin/ffprobe", ffmpeg_bin="/usr/bin/ffmpeg")
+            with mock.patch("litejelly.music.MUTAGEN_AVAILABLE", False), \
+                 mock.patch("litejelly.music.subprocess.run", side_effect=_fake_run) as run_mock:
+                tracks = music.scan()
+                self.assertEqual(len(tracks), 1)
+                self.assertTrue(tracks[0].has_cover)
+                self.assertTrue(tracks[0].hi_res)
+                self.assertEqual(tracks[0].quality_badge, "24-bit/96 kHz FLAC")
+                self.assertEqual(run_mock.call_count, 2)
+                self.assertIn("-map", run_mock.call_args_list[1].args[0])
+
 
 class MusicHttpRoutesTests(unittest.TestCase):
     def setUp(self):

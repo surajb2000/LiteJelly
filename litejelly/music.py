@@ -251,11 +251,19 @@ class MusicTrack:
 class MusicLibrary:
     """Thread-safe in-memory audio catalog backed by a cached FFprobe tag file."""
 
-    def __init__(self, media_dirs: list, *, cache_dir: Path | None = None, ffprobe_bin: str = "") -> None:
+    def __init__(
+        self,
+        media_dirs: list,
+        *,
+        cache_dir: Path | None = None,
+        ffprobe_bin: str = "",
+        ffmpeg_bin: str = "",
+    ) -> None:
         self._lock = threading.RLock()
         self.media_dirs = list(media_dirs or [])
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.ffprobe_bin = str(ffprobe_bin or "")
+        self.ffmpeg_bin = str(ffmpeg_bin or "")
         self._tracks: list[MusicTrack] = []
         self._by_id: dict[str, MusicTrack] = {}
         self._tag_cache: dict[str, dict[str, Any]] = {}
@@ -274,11 +282,19 @@ class MusicLibrary:
         with self._lock:
             return self._by_id.get(str(track_id or ""))
 
-    def reconfigure(self, media_dirs: list, *, cache_dir: Path | None = None, ffprobe_bin: str = "") -> None:
+    def reconfigure(
+        self,
+        media_dirs: list,
+        *,
+        cache_dir: Path | None = None,
+        ffprobe_bin: str = "",
+        ffmpeg_bin: str = "",
+    ) -> None:
         with self._lock:
             self.media_dirs = list(media_dirs or [])
             self.cache_dir = Path(cache_dir) if cache_dir else None
             self.ffprobe_bin = str(ffprobe_bin or "")
+            self.ffmpeg_bin = str(ffmpeg_bin or "")
             self._load_tag_cache()
 
     def _cache_path(self) -> Path | None:
@@ -392,17 +408,48 @@ class MusicLibrary:
         embedded_cover = self._extract_mutagen_cover(audio, full_path)
         return tags, embedded_cover
 
+    def _extract_ffmpeg_cover(self, full_path: Path) -> str:
+        if self.cache_dir is None or not self.ffmpeg_bin:
+            return ""
+        digest = hashlib.sha256(str(full_path).encode("utf-8")).hexdigest()[:24]
+        cover_dir = self.cache_dir / "music_covers"
+        out_path = cover_dir / f"{digest}.jpg"
+        try:
+            cover_dir.mkdir(parents=True, exist_ok=True)
+            if out_path.is_file() and out_path.stat().st_size > 0:
+                return str(out_path)
+            proc = subprocess.run(
+                [
+                    self.ffmpeg_bin, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                    "-i", str(full_path), "-an", "-map", "0:v:0", "-frames:v", "1",
+                    "-c:v", "mjpeg", "-q:v", "3", str(out_path),
+                ],
+                capture_output=True,
+                timeout=8.0,
+                check=False,
+            )
+            if proc.returncode == 0 and out_path.is_file() and out_path.stat().st_size > 0:
+                prune_cache_bytes(cover_dir, MUSIC_COVER_CACHE_BYTES)
+                return str(out_path)
+            if out_path.is_file():
+                out_path.unlink(missing_ok=True)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return ""
+
     def _probe_tags(self, full_path: Path, size: int, mtime: float) -> tuple[dict[str, Any], str]:
         key = f"{full_path}"
         cached = self._tag_cache.get(key)
         if cached and cached.get("size") == size and cached.get("mtime") == mtime:
-            if cached.get("v") == 2:
+            if cached.get("v") == 3:
                 return cached.get("tags") or {}, str(cached.get("cover") or "")
 
         mut_res = self._probe_with_mutagen(full_path)
         if mut_res is not None:
             tags, emb_cover = mut_res
-            self._tag_cache[key] = {"v": 2, "size": size, "mtime": mtime, "tags": tags, "cover": emb_cover}
+            if not emb_cover:
+                emb_cover = self._extract_ffmpeg_cover(full_path)
+            self._tag_cache[key] = {"v": 3, "size": size, "mtime": mtime, "tags": tags, "cover": emb_cover}
             return tags, emb_cover
 
         if not self.ffprobe_bin:
@@ -411,7 +458,7 @@ class MusicLibrary:
             proc = subprocess.run(
                 [
                     self.ffprobe_bin, "-v", "quiet", "-print_format", "json",
-                    "-show_format", "-show_streams", "-select_streams", "a:0", str(full_path),
+                    "-show_format", "-show_streams", str(full_path),
                 ],
                 capture_output=True,
                 text=True,
@@ -424,10 +471,21 @@ class MusicLibrary:
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
             return {}, ""
         fmt = data.get("format") or {}
-        stream = (data.get("streams") or [{}])[0] if isinstance(data.get("streams"), list) else {}
+        streams = data.get("streams") if isinstance(data.get("streams"), list) else []
+        audio_streams = [s for s in streams if isinstance(s, dict) and s.get("codec_type") == "audio"]
+        stream = audio_streams[0] if audio_streams else (streams[0] if streams and isinstance(streams[0], dict) else {})
+        has_pic = any(
+            isinstance(s, dict) and (
+                s.get("codec_type") == "video"
+                or (isinstance(s.get("disposition"), dict) and s["disposition"].get("attached_pic") == 1)
+            )
+            for s in streams
+        )
         raw_tags = {str(k).lower(): str(v).strip() for k, v in (fmt.get("tags") or {}).items() if v is not None}
+        if not raw_tags and isinstance(stream.get("tags"), dict):
+            raw_tags = {str(k).lower(): str(v).strip() for k, v in stream["tags"].items() if v is not None}
         try:
-            duration = max(0.0, float(fmt.get("duration") or 0.0))
+            duration = max(0.0, float(fmt.get("duration") or stream.get("duration") or 0.0))
         except (TypeError, ValueError):
             duration = 0.0
         try:
@@ -458,8 +516,9 @@ class MusicLibrary:
             "bitrate": bitrate,
             "codec": codec,
         }
-        self._tag_cache[key] = {"v": 2, "size": size, "mtime": mtime, "tags": tags, "cover": ""}
-        return tags, ""
+        emb_cover = self._extract_ffmpeg_cover(full_path) if has_pic else ""
+        self._tag_cache[key] = {"v": 3, "size": size, "mtime": mtime, "tags": tags, "cover": emb_cover}
+        return tags, emb_cover
 
     def scan(self, force: bool = False) -> list[MusicTrack]:
         del force

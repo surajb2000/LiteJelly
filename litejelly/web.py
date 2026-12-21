@@ -329,6 +329,7 @@ class Application:
             config.media_dirs,
             cache_dir=config.cache_dir,
             ffprobe_bin=self.tools.ffprobe or "",
+            ffmpeg_bin=self.tools.ffmpeg or "",
         )
         if self.music.has_dirs:
             threading.Thread(target=self.music.scan, name="litejelly-music-scan", daemon=True).start()
@@ -625,6 +626,7 @@ class Application:
                 new_config.media_dirs,
                 cache_dir=new_config.cache_dir,
                 ffprobe_bin=tools.ffprobe or "",
+                ffmpeg_bin=tools.ffmpeg or "",
             )
             if self.music.has_dirs:
                 threading.Thread(target=self.music.scan, name="litejelly-music-scan", daemon=True).start()
