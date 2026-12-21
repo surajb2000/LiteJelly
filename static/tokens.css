@@ -172,14 +172,34 @@
   --shadow-focus: 0 0 0 var(--focus-ring) var(--accent),
     0 0 0 calc(var(--focus-ring) + 5px) var(--accent-glow);
 
-  /* Micro-Interaction Curves & Durations */
+  /* Micro-Interaction Curves & Durations (single source of truth) */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: ease-out;
+  --ease-in-out: ease-in-out;
+  --ease-linear: linear;
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --duration-instant: 80ms;
   --duration-fast: 140ms;
+  --duration-quick: 150ms;
   --duration-base: 220ms;
+  --duration-normal: 250ms;
   --duration-slow: 320ms;
+  --duration-medium: 350ms;
+  --duration-very-slow: 500ms;
+  --duration-spin: 850ms;
+  --duration-shimmer: 1200ms;
+  --distance-micro: 4px;
+  --distance-small: 6px;
+  --distance-base: 8px;
+  --distance-medium: 12px;
+  --scale-large: 0.96;
+  --scale-medium: 0.97;
+  --scale-small: 0.98;
+  --scale-tiny: 0.99;
+  --blur-small: 2px;
+  --blur-medium: 3px;
 
   /* Z-Index Layering Stack */
   --z-base: 1;
@@ -409,12 +429,43 @@
   }
 }
 
-/* --- 6. Reduced Motion Accessibility Floor -------------------------------- */
+/* --- 6. Shared View Transitions, Reveals & Reduced Motion Floor ----------- */
+@keyframes lj-vt-in-fwd { from { opacity: 0; transform: translateX(var(--distance-base)); } to { opacity: 1; transform: none; } }
+@keyframes lj-vt-out-fwd { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(calc(var(--distance-base) * -1)); } }
+@keyframes lj-vt-in-back { from { opacity: 0; transform: translateX(calc(var(--distance-base) * -1)); } to { opacity: 1; transform: none; } }
+@keyframes lj-vt-out-back { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(var(--distance-base)); } }
+@keyframes lj-panel-enter { from { opacity: 0; transform: translateY(var(--distance-small)); } to { opacity: 1; transform: none; } }
+
+html.vt-forward::view-transition-new(root) { animation: lj-vt-in-fwd var(--duration-normal) var(--ease-smooth-out) both; }
+html.vt-forward::view-transition-old(root) { animation: lj-vt-out-fwd var(--duration-quick) var(--ease-smooth-out) both; }
+html.vt-back::view-transition-new(root) { animation: lj-vt-in-back var(--duration-normal) var(--ease-smooth-out) both; }
+html.vt-back::view-transition-old(root) { animation: lj-vt-out-back var(--duration-quick) var(--ease-smooth-out) both; }
+
+.lj-panel-enter { animation: lj-panel-enter var(--duration-normal) var(--ease-smooth-out) both; }
+
+/* Theme-switch guard: suppress color transition smearing on data-theme / data-seed swap */
+html.lj-theme-switching *, html.lj-theme-switching *::before, html.lj-theme-switching *::after {
+  transition: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-instant: 0.01ms;
     --duration-fast: 0.01ms;
+    --duration-quick: 0.01ms;
     --duration-base: 0.01ms;
+    --duration-normal: 0.01ms;
     --duration-slow: 0.01ms;
+    --duration-medium: 0.01ms;
+    --duration-very-slow: 0.01ms;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+    animation: none !important;
   }
 }

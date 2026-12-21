@@ -520,7 +520,7 @@ input[type="checkbox"] { margin-right: var(--space-2); }
               border-color var(--duration-instant) var(--ease-standard),
               transform var(--duration-instant) var(--ease-standard);
 }
-.dir-icon-btn:active { transform: scale(0.94); }
+.dir-icon-btn:not(:disabled):active { transform: scale(0.96); }
 .dir-icon-btn.dir-toggle {
   margin-left: 4px;
   border-color: var(--card-border);
@@ -553,6 +553,7 @@ input[type="checkbox"] { margin-right: var(--space-2); }
 @media (max-width: 640px) {
   .dir-head { flex-wrap: wrap; align-items: flex-start; }
   .dir-actions { width: 100%; justify-content: flex-end; border-top: 1px solid var(--border-subtle); padding-top: var(--space-2); }
+  .dir-icon-btn { width: 44px; height: 44px; }
   .dir-editor-grid { grid-template-columns: 1fr; }
   .dir-path-group { flex-direction: column; }
 }
@@ -693,7 +694,10 @@ input[readonly] { color: var(--muted); }
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--space-10) var(--space-5);
+  opacity: 1;
+  transition: opacity var(--duration-normal) var(--ease-smooth-out);
 }
+@starting-style { .modal:not([hidden]) { opacity: 0; } }
 .modal-box {
   max-width: 620px;
   margin: 0 auto;
@@ -702,7 +706,10 @@ input[readonly] { color: var(--muted); }
   border-radius: var(--radius-md);
   padding: var(--space-5);
   box-shadow: var(--shadow-overlay);
+  transform: scale(1);
+  transition: transform var(--duration-normal) var(--ease-smooth-out);
 }
+@starting-style { .modal:not([hidden]) .modal-box { transform: scale(var(--scale-small)); } }
 .picker-head {
   display: flex;
   align-items: center;
@@ -1086,9 +1093,6 @@ input[readonly] { color: var(--muted); }
   color: var(--accent);
   cursor: pointer;
 }
-.ext-link-btn:hover {
-  text-decoration: underline;
-}
 .ext-access-row {
   display: flex;
   flex-wrap: wrap;
@@ -1108,8 +1112,9 @@ input[readonly] { color: var(--muted); }
   transition: border-color var(--duration-fast) var(--ease-standard),
               background-color var(--duration-fast) var(--ease-standard);
 }
-.ext-access-item:hover {
-  border-color: var(--accent);
+@media (hover: hover) {
+  .ext-link-btn:hover { text-decoration: underline; }
+  .ext-access-item:hover { border-color: var(--accent); }
 }
 .ext-access-item input[type="checkbox"] {
   margin-right: 0;

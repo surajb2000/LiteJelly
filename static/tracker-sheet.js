@@ -115,6 +115,33 @@
     this.overlay.setAttribute('aria-labelledby', 'ts-title');
     this.panel = el('div', 'ts-sheet');
     var head = el('div', 'ts-head');
+    (function (panel) {
+      var startY = null;
+      var dy = 0;
+      head.addEventListener('pointerdown', function (e) {
+        if (e.target && e.target.closest && e.target.closest('button')) { return; }
+        startY = e.clientY;
+        dy = 0;
+        panel.style.transition = 'none';
+        if (head.setPointerCapture) { try { head.setPointerCapture(e.pointerId); } catch (err) {} }
+      });
+      head.addEventListener('pointermove', function (e) {
+        if (startY === null) { return; }
+        dy = Math.max(0, e.clientY - startY);
+        panel.style.transform = 'translate3d(0,' + dy + 'px,0)';
+      });
+      function finish() {
+        if (startY === null) { return; }
+        var dismiss = dy > 100;
+        startY = null;
+        dy = 0;
+        panel.style.transition = '';
+        panel.style.transform = '';
+        if (dismiss) { self.close(); }
+      }
+      head.addEventListener('pointerup', finish);
+      head.addEventListener('pointercancel', finish);
+    })(this.panel);
     this.backBtn = el('button', 'ts-icon-btn ts-back', '\u2039');
     this.backBtn.type = 'button';
     this.backBtn.setAttribute('aria-label', 'Back to trackers');

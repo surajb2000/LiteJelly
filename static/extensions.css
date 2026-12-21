@@ -58,11 +58,10 @@ a {
 .main-nav{display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1);border-radius:var(--radius-pill);background:var(--surface-low);border:1px solid var(--card-border);}
 .main-nav .pill-glider{background:var(--surface-highest);border:1px solid var(--card-border);box-shadow:var(--shadow-sm);view-transition-name:nav-pill;}
 .nav-link{position:relative;display:inline-flex;align-items:center;white-space:nowrap;background:none;border:1px solid transparent;color:var(--text-secondary);font-size:var(--fs-control);font-weight:600;line-height:normal;padding:7px 14px;border-radius:var(--radius-pill);transition:color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard);}
-.nav-link:hover{color:var(--text-primary);}
 .nav-link.active{background:var(--surface-highest);color:var(--text-primary);border-color:var(--card-border);}
 .main-nav.pill-glider-host > .nav-link.active{background:transparent;border-color:transparent;}
-.nav-link:focus{outline:none;color:var(--text-primary);box-shadow:var(--shadow-focus);}
-.nav-link:active{transform:scale(0.96);}
+.nav-link:focus-visible{outline:none;color:var(--text-primary);box-shadow:var(--shadow-focus);}
+.nav-link:not(:disabled):active{transform:scale(0.96);}
 .account-chip{display:inline-flex;align-items:center;height:40px;border-radius:var(--radius-pill);padding:var(--space-1) var(--space-3) var(--space-1) 5px;background:var(--card-bg);border:1px solid var(--card-border);color:var(--text-primary);font-size:var(--fs-control);font-weight:600;max-width:180px;}
 .account-avatar{width:26px;height:26px;flex:0 0 auto;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-size:0.78rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center;margin-right:var(--space-2);}
 .account-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -72,7 +71,7 @@ a {
  * to the new tab and the page body cross-fades. Older browsers navigate as usual. */
 @view-transition { navigation: auto; }
 #topbar { view-transition-name: topbar; }
-body.is-leaving .ext-wrap { opacity: 0; transform: translateY(6px); transition: opacity 160ms var(--ease-standard), transform 160ms var(--ease-standard); }
+body.is-leaving .ext-wrap { opacity: 0; transform: translateY(var(--distance-small)); transition: opacity var(--duration-quick) var(--ease-smooth-out), transform var(--duration-quick) var(--ease-smooth-out); }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
@@ -116,8 +115,7 @@ select:focus,
   transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
 }
 
-.ext-btn:hover { border-color: var(--text-muted); }
-.ext-btn:active { transform: scale(0.97); }
+.ext-btn:not(:disabled):active { transform: scale(0.96); }
 .ext-btn:disabled { opacity: 0.5; cursor: default; }
 
 .ext-btn.primary {
@@ -146,7 +144,7 @@ select:focus,
 .ext-tab {
   display: inline-flex;
   align-items: center;
-  min-height: 34px;
+  min-height: 36px;
   padding: 6px 16px;
   border-radius: var(--radius-pill);
   border: 0;
@@ -158,7 +156,6 @@ select:focus,
   transition: color var(--duration-fast) var(--ease-standard);
 }
 
-.ext-tab:hover { color: var(--text-primary); }
 .ext-tab.active { background: var(--accent); color: var(--accent-ink); }
 .ext-seg.pill-glider-host > .ext-tab.active { background: transparent; }
 
@@ -620,10 +617,15 @@ select:focus,
   border-color: transparent;
   background: linear-gradient(90deg, var(--surface-low) 0%, var(--surface-lowest) 50%, var(--surface-low) 100%);
   background-size: 200% 100%;
-  animation: ext-shimmer 1.2s linear infinite;
+  animation: ext-shimmer var(--duration-shimmer) var(--ease-linear) infinite;
 }
 
 @keyframes ext-shimmer { to { background-position: -200% 0; } }
+
+@media (hover: hover) {
+  .nav-link:hover, .ext-tab:hover, .ext-chip:hover, .ext-back-btn:hover { color: var(--text-primary); }
+  .ext-btn:hover { border-color: var(--text-muted); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .ext-skel { animation: none; }

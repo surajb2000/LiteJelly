@@ -845,10 +845,22 @@
    if (!skipHistory && syncUrl) {
     syncUrl(entering ? 'push' : 'replace', { view: 'SERIES', seriesId: seriesId });
    }
-   renderSeriesHeader(group);
-   applyFilters();
+   const commit = () => {
+    renderSeriesHeader(group);
+    applyFilters();
+    window.scrollTo(0, 0);
+   };
+   const vt = document.startViewTransition;
+   if (entering && typeof vt === 'function' && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    const html = document.documentElement;
+    html.classList.remove('vt-back');
+    html.classList.add('vt-forward');
+    const t = vt.call(document, commit);
+    if (t && t.finished) { t.finished.finally(() => html.classList.remove('vt-forward')); }
+   } else {
+    commit();
+   }
    loadSeries(seriesId);
-   window.scrollTo(0, 0);
    return true;
   }
 
@@ -861,8 +873,20 @@
    state.seriesData = null;
    state.detailId = null;
    state.detailData = null;
-   renderSeriesHeader(null);
-   applyFilters();
+   const commit = () => {
+    renderSeriesHeader(null);
+    applyFilters();
+   };
+   const vt = document.startViewTransition;
+   if (typeof vt === 'function' && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    const html = document.documentElement;
+    html.classList.remove('vt-forward');
+    html.classList.add('vt-back');
+    const t = vt.call(document, commit);
+    if (t && t.finished) { t.finished.finally(() => html.classList.remove('vt-back')); }
+   } else {
+    commit();
+   }
    if (!skipHistory) {
     if (inHistory && history.back) {
      history.back();

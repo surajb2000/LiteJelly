@@ -111,7 +111,13 @@
       var selected = tabs[i].getAttribute('data-panel') === panelId;
       tabs[i].setAttribute('aria-selected', selected ? 'true' : 'false');
       tabs[i].className = selected ? 'tab active' : 'tab';
-      $(tabs[i].getAttribute('data-panel')).hidden = !selected;
+      var panel = $(tabs[i].getAttribute('data-panel'));
+      panel.hidden = !selected;
+      if (selected) {
+        panel.classList.remove('lj-panel-enter');
+        void panel.offsetWidth;
+        panel.classList.add('lj-panel-enter');
+      }
     }
     try {
       window.localStorage.setItem('litejelly_admin_tab', panelId);
@@ -1548,6 +1554,14 @@
     $('setup-remote').hidden = which !== 'setup-remote';
     $('setup-damaged').hidden = which !== 'setup-damaged';
     $('login-form').hidden = which !== 'login';
+    var activeEl = $(which === 'setup' ? 'setup-form'
+              : which === 'setup-folders' ? 'setup-step-folders'
+              : which === 'setup-viewers' ? 'setup-step-viewers' : '');
+    if (activeEl) {
+      activeEl.classList.remove('lj-panel-enter');
+      void activeEl.offsetWidth;
+      activeEl.classList.add('lj-panel-enter');
+    }
     if (which === 'setup') { setStepper(1); }
     else if (which === 'setup-folders') { setStepper(2); }
     else if (which === 'setup-viewers') { setStepper(3); }

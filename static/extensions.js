@@ -139,11 +139,14 @@
     if (!seed) {
       try { seed = localStorage.getItem('litejelly_seed') || ''; } catch (e) {}
     }
+    html.classList.add('lj-theme-switching');
     if (theme) { html.setAttribute('data-theme', theme); }
     if (seed) { html.setAttribute('data-seed', seed); }
     if (accent && /^#[0-9a-fA-F]{6}$/.test(accent)) {
       html.style.setProperty('--accent', accent);
     }
+    void html.offsetWidth;
+    requestAnimationFrame(function () { html.classList.remove('lj-theme-switching'); });
   }
 
   function apiGet(url) {
@@ -496,6 +499,9 @@
     var p = preview || {};
     var panel = $('ext-panel-detail');
     panel.classList.add('is-loading');
+    panel.classList.remove('lj-panel-enter');
+    void panel.offsetWidth;
+    panel.classList.add('lj-panel-enter');
     setText($('ext-detail-title'), p.title || 'Loading\u2026');
     var bits = [];
     if (p.year) { bits.push(String(p.year)); }

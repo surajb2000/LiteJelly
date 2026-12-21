@@ -139,7 +139,7 @@
  const SEEK_SMALL = 10;
  // Matches the server's MIN_RESUME_SECONDS: below this nothing was watched.
  const MIN_RESUME = 15;
- const VOLUME_STEP = 0.1;
+ const VOLUME_STEP = 0.05;
  const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
  const PROGRESS_SAVE_INTERVAL = 10000;
  const SEEK_COMMIT_DELAY = 300;
@@ -337,9 +337,17 @@
   }
   }
 
+ function syncToastMount() {
+   const toast = el.toast;
+   if (!toast) return;
+   const host = fullscreenElement() || document.body;
+   if (toast.parentNode !== host) host.appendChild(toast);
+  }
+
  function showToast(message, duration) {
    const toast = el.toast;
    if (toast) {
+   syncToastMount();
    toast.textContent = message;
    toast.classList.remove('hidden');
    clearTimeout(toast._timer);
@@ -4301,6 +4309,8 @@
    document.addEventListener('keydown', handleKeyDown);
    document.addEventListener('fullscreenchange', () => { syncFullscreenIcons(); placeSubtitleLayer(); });
    document.addEventListener('webkitfullscreenchange', () => { syncFullscreenIcons(); placeSubtitleLayer(); });
+   document.addEventListener('fullscreenchange', syncToastMount);
+   document.addEventListener('webkitfullscreenchange', syncToastMount);
    // Not passive: the wheel has to be taken over while the rail can move.
    document.addEventListener('wheel', onRailWheel, { passive: false });
 

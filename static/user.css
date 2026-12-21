@@ -307,3 +307,8 @@
     transform: scale(1.06);
   }
 }
+
+@media (max-width: 640px) {
+  .btn, .chip-btn, .subnav-link, .pw-toggle-btn { min-height: 44px; }
+  .pw-toggle-btn { min-width: 44px; }
+}

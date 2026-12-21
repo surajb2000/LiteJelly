@@ -280,11 +280,14 @@
     if (!seed) {
       try { seed = localStorage.getItem('litejelly_seed') || ''; } catch (e) {}
     }
+    html.classList.add('lj-theme-switching');
     if (theme) { html.setAttribute('data-theme', theme); }
     if (seed) { html.setAttribute('data-seed', seed); }
     if (accent && /^#[0-9a-fA-F]{6}$/.test(accent)) {
       html.style.setProperty('--accent', accent);
     }
+    void html.offsetWidth;
+    requestAnimationFrame(function () { html.classList.remove('lj-theme-switching'); });
   }
 
   function setTab(tab) {
@@ -520,7 +523,11 @@
     $('panel-albums').hidden = true;
     $('panel-artists').hidden = true;
     $('panel-tracks').hidden = true;
-    $('panel-album-detail').hidden = false;
+    var panel = $('panel-album-detail');
+    panel.hidden = false;
+    panel.classList.remove('lj-panel-enter');
+    void panel.offsetWidth;
+    panel.classList.add('lj-panel-enter');
   }
 
   function renderPlaylists() {
@@ -1162,8 +1169,43 @@
     });
   }
 
+  function wireNowPlayingDrag() {
+    var overlay = $('np-overlay');
+    if (!overlay) { return; }
+    var handle = overlay.querySelector('.np-topbar');
+    if (!handle) { return; }
+    var startY = null;
+    var dy = 0;
+    handle.addEventListener('pointerdown', function (e) {
+      if (e.target && e.target.closest && e.target.closest('button')) { return; }
+      startY = e.clientY;
+      dy = 0;
+      overlay.style.transition = 'none';
+      if (handle.setPointerCapture) { try { handle.setPointerCapture(e.pointerId); } catch (err) {} }
+    });
+    handle.addEventListener('pointermove', function (e) {
+      if (startY === null) { return; }
+      dy = Math.max(0, e.clientY - startY);
+      overlay.style.transform = 'translate3d(0,' + dy + 'px,0)';
+      overlay.style.opacity = String(Math.max(0.45, 1 - dy / 420));
+    });
+    function finish() {
+      if (startY === null) { return; }
+      var shouldClose = dy > 110;
+      startY = null;
+      overlay.style.transition = '';
+      overlay.style.transform = '';
+      overlay.style.opacity = '';
+      dy = 0;
+      if (shouldClose) { closeNowPlaying(); }
+    }
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     initHeader();
+    wireNowPlayingDrag();
     $('tab-albums').addEventListener('click', function () { setTab('albums'); });
     $('tab-artists').addEventListener('click', function () { setTab('artists'); });
     $('tab-tracks').addEventListener('click', function () { setTab('tracks'); });
