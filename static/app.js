@@ -2182,6 +2182,33 @@
   }
   }
 
+ function requestPhoneLandscape() {
+   if (state.profile !== 'phone') return;
+   if (!fullscreenElement() && el.player) {
+    const req = el.player.requestFullscreen || el.player.webkitRequestFullscreen;
+    if (req) {
+     try {
+      const p = req.call(el.player);
+      if (p && p.then) {
+       p.then(() => {
+        if (screen.orientation && screen.orientation.lock) {
+         screen.orientation.lock('landscape').catch(() => {});
+        }
+       }).catch(() => {});
+      }
+     } catch (err) { /* gesture or platform blocked */ }
+    }
+   } else if (screen.orientation && screen.orientation.lock) {
+    screen.orientation.lock('landscape').catch(() => {});
+   }
+  }
+
+ function releasePhoneLandscape() {
+   if (screen.orientation && screen.orientation.unlock) {
+    try { screen.orientation.unlock(); } catch (err) {}
+   }
+  }
+
  function showPlayerView(videoId, options) {
    const alreadyPlayer = state.view === 'PLAYER';
    const skipHistory = options && options.skipHistory;
@@ -2189,6 +2216,7 @@
    el.library.classList.add('hidden');
    el.player.classList.remove('hidden');
    document.body.classList.add('playing');
+   requestPhoneLandscape();
    if (!skipHistory && !alreadyPlayer && (!history.state || history.state.view !== 'PLAYER')) {
    state.canPopPlayer = true;
    syncUrl('push', { view: 'PLAYER', videoId: videoId });
@@ -2234,6 +2262,7 @@
    el.library.classList.remove('hidden');
    el.buffering.classList.add('hidden');
    document.body.classList.remove('playing');
+   releasePhoneLandscape();
    hideOSD();
    closeMenus();
    releaseWakeLock();
@@ -3974,6 +4003,8 @@
    }
    if (el.osd.classList.contains('hidden')) {
     showOSD();
+   } else if (state.profile === 'phone') {
+    hideOSD();
    } else {
     togglePlayPause();
     showOSD();

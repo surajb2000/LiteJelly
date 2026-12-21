@@ -13,6 +13,7 @@ Every page, responsive device profile (`desktop`, `phone`, `tv`), dropdown menu,
 4. [Video Player, Menus, Sync Adjuster & Diagnostics](#4-video-player-menus-sync-adjuster--diagnostics)
 5. [User Settings (`/user`)](#5-user-settings-user)
 6. [Admin Settings Panel (`/admin`)](#6-admin-settings-panel-admin)
+7. [Music, Books & Extensions Hubs](#7-music-books--extensions-hubs)
 
 ---
 
@@ -80,8 +81,23 @@ Every page, responsive device profile (`desktop`, `phone`, `tv`), dropdown menu,
 | **Admin Sign-In** | ![Admin Sign-in](21-admin-signin.png) | Dedicated server admin gate isolated from viewer browsing accounts. |
 | **General** | ![Admin General](22-admin-general.png) | Sticky left sidebar console with system status, server name & network port/bind settings, admin password rotation, and sticky Save/Discard bar. |
 | **Users** | ![Admin Users](23-admin-users.png) | Global `Require login` toggle, viewer account creation with per-folder and per-category access control, disable/delete actions, and local profiles. |
-| **Library** | ![Admin Library](24-admin-library.png) | Media directory management, folder browser, online metadata API keys (TMDb/OMDb), manual match fixes, and metadata cache controls. |
+| **Library** | ![Admin Library](24-admin-library.png) | Collapsible Media Directory cards with color-tinted content-type pills (`Shows`, `Music`, `Comics`), per-row Edit/Browse/Remove/Chevron icon actions, online metadata API keys, suggested edits queue, and metadata cache controls. |
+| **Directory Picker Modal** | ![Directory Picker](24b-admin-dir-picker.png) | Folder picker with `Roots` shortcut, direct path jump bar, empty/error status reporting, and `Use this directory`. |
 | **Integrations** | ![Admin Integrations](25-admin-integrations.png) | OpenSubtitles account configuration + server-wide AniList/MAL/Trakt developer Client IDs/Secrets and auto-scrobble percentage. |
 | **Playback (with HLS Cache)** | ![Admin Playback](26-admin-playback.png) | HEVC direct-play toggle, default transcode resolution, **Segmented HLS streaming + disk cache limit (MB) + live usage/Clear**, encoder benchmark, and trickplay previews. |
 | **Logs** | ![Admin Logs](27-admin-logs.png) | Live verbosity level (`info`/`debug`/`trace`), filterable rotating log tail, and log clearing. |
 | **Advanced** | ![Admin Advanced](28-admin-advanced.png) | FFmpeg preset/CRF/bitrates/concurrency, memory stream buffer, thumbnail cache budget, log rotation, custom FFmpeg paths, and settings export/import. |
+
+---
+
+## 7. Music, Books & Extensions Hubs
+
+| Screen | Preview | Notes |
+| :--- | :--- | :--- |
+| **Music — Songs (A–Z)** | ![Music Songs](31-music-songs.png) | Cinema Obsidian `/music` hub separated from video tabs (`Home \| Music · Books · Extensions`), default **Songs** A–Z view, format/`HI-RES` pills, **Play next**, `+` playlist button, and topbar Rescan. |
+| **Music — Full-Screen Player** | ![Music Full-Screen Player](32-music-fullscreen-player.png) | YouTube Music–inspired **Now playing** overlay with blurred album-art backdrop, seek bar, `-10`/`+10` skip, transport/volume controls, drag-to-dismiss handle, and tabbed **Up next** / **Lyrics** panel. |
+| **Music — Phone (`390×844`)** | ![Music Phone](33-music-phone.png) | Bottom tab bar stays anchored identically to Home/Extensions with the compact mini-player stacked cleanly above it (Shuffle/Repeat live in the full-screen view). |
+| **Books & Comics Hub** | ![Books Hub](34-books-hub.png) | `/books` hub with Continue Reading rail, All/Series tabs, progress bars, and Cinema Obsidian topbar/Rescan. |
+| **CBZ Manga/Comic Reader** | ![Books Reader](35-books-reader.png) | Full-screen `.cbz` reader with Single/Double/Webtoon modes, LTR/RTL toggle (auto-defaulting from `ComicInfo.xml` `Manga=Yes`), tap zones, and page slider. |
+| **Extensions Hub** | ![Extensions Hub](29-extensions-sources.png) | Browse enabled extension sources with unified `Home \| Music · Books · Extensions` nav bar. |
+| **Extensions Detail** | ![Extensions Detail](30-extensions-detail.png) | Source title detail, episodes, and tracker matching. |

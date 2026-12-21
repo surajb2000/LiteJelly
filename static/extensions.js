@@ -806,6 +806,12 @@
   }
 
   function init() {
+    apiGet('/api/config').then(function (cres) {
+      var cfg = (cres && cres.data) || {};
+      if ($('nav-music')) { $('nav-music').hidden = !cfg.has_music; }
+      if ($('nav-books')) { $('nav-books').hidden = !cfg.has_books; }
+      syncGliders(true);
+    }).catch(function () {});
     apiGet('/api/auth/session').then(function (sres) {
       var d = (sres && sres.data) || {};
       applyThemePrefs(d.preferences);
