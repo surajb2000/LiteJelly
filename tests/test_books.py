@@ -12,7 +12,7 @@ import unittest
 import zipfile
 
 from litejelly.auth import hash_password
-from litejelly.books import BookLibrary, inspect_cbz, read_cbz_page_bytes
+from litejelly.books import BookLibrary, inspect_cbz, inspect_epub, read_cbz_page_bytes, read_epub_chapter
 from litejelly.config import Config, MediaDir
 from litejelly.library import Library
 from litejelly.web import Application, create_server
@@ -37,6 +37,45 @@ def _write_cbz(path: Path, pages: dict[str, bytes], *, comic_info: str = "", ext
             if mode is not None:
                 info.external_attr = mode << 16
             zf.writestr(info, data)
+
+
+def _write_epub(path: Path, *, title: str = "Test Novel", author: str = "Grace", chapters: list[tuple[str, str]] | None = None, cover: bytes | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    chs = chapters or [
+        ("ch1.xhtml", "<html><head><title>One</title><style>body{color:red}</style></head><body><h1>Chapter One</h1><script>alert(1)</script><p>First paragraph.</p><blockquote>A quote.</blockquote></body></html>"),
+        ("ch2.xhtml", "<html><body><h2>Chapter Two</h2><p>Second paragraph.</p><hr/><p>After break.</p></body></html>"),
+    ]
+    manifest_items = [
+        f'<item id="c{i}" href="{name}" media-type="application/xhtml+xml"/>'
+        for i, (name, _html) in enumerate(chs, 1)
+    ]
+    spine_items = [f'<itemref idref="c{i}"/>' for i in range(1, len(chs) + 1)]
+    meta_cover = ""
+    if cover is not None:
+        manifest_items.append('<item id="cover-img" href="images/cover.png" media-type="image/png" properties="cover-image"/>')
+        meta_cover = '<meta name="cover" content="cover-img"/>'
+    opf = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+        f'<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator>{meta_cover}</metadata>'
+        f'<manifest>{"".join(manifest_items)}</manifest>'
+        f'<spine>{"".join(spine_items)}</spine>'
+        '</package>'
+    )
+    container = (
+        '<?xml version="1.0"?>'
+        '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+        '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>'
+        '</container>'
+    )
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as zf:
+        zf.writestr("mimetype", "application/epub+zip")
+        zf.writestr("META-INF/container.xml", container.encode("utf-8"))
+        zf.writestr("OEBPS/content.opf", opf.encode("utf-8"))
+        for name, body in chs:
+            zf.writestr(f"OEBPS/{name}", body.encode("utf-8"))
+        if cover is not None:
+            zf.writestr("OEBPS/images/cover.png", cover)
 
 
 class BooksScannerTests(unittest.TestCase):
@@ -114,6 +153,39 @@ class BooksScannerTests(unittest.TestCase):
             vlib = Library(dirs)
             self.assertEqual(vlib.scan(force=True), [])
 
+    def test_epub_inspection_strips_scripts_and_resolves_cover(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            epub = root / "books" / "SciFi" / "Orbit.epub"
+            _write_epub(epub, title="Orbit Zero", author="Grace Hopper", cover=_TINY_PNG)
+            chapters, meta = inspect_epub(epub)
+            self.assertEqual(len(chapters), 2)
+            self.assertEqual(meta["title"], "Orbit Zero")
+            self.assertEqual(meta["author"], "Grace Hopper")
+            self.assertEqual(meta["cover_member"], "OEBPS/images/cover.png")
+
+            ch1 = read_epub_chapter(epub, chapters[0])
+            self.assertIsNotNone(ch1)
+            self.assertEqual(ch1["title"], "One")
+            texts = " ".join(b["text"] for b in ch1["blocks"])
+            self.assertIn("First paragraph.", texts)
+            self.assertIn("A quote.", texts)
+            self.assertNotIn("alert(1)", texts)
+            self.assertNotIn("color:red", texts)
+
+            lib = BookLibrary([MediaDir(path=str(root / "books"), content_type="books")], cache_dir=root / "cache")
+            items = lib.scan()
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0].format, "epub")
+            self.assertEqual(items[0].kind, "book")
+            self.assertTrue(items[0].has_cover)
+            ch2 = lib.read_chapter(items[0], 2)
+            self.assertIsNotNone(ch2)
+            self.assertEqual(ch2["chapter"], 2)
+            self.assertEqual(ch2["total_chapters"], 2)
+            self.assertTrue(any(b["type"] == "hr" for b in ch2["blocks"]))
+            self.assertIsNone(lib.read_chapter(items[0], 3))
+
 
 class BooksHttpRoutesTests(unittest.TestCase):
     def setUp(self):
@@ -123,6 +195,17 @@ class BooksHttpRoutesTests(unittest.TestCase):
             root / "comics_a" / "Hero" / "Hero Ch 1.cbz",
             {"01.png": _TINY_PNG + b"A1", "02.png": _TINY_PNG + b"A2", "03.png": _TINY_PNG + b"A3"},
             comic_info="<ComicInfo><Title>Hero One</Title><Series>Hero</Series><Number>1</Number></ComicInfo>",
+        )
+        _write_cbz(
+            root / "comics_a" / "Hero" / "Hero Ch 2.cbz",
+            {"01.png": _TINY_PNG + b"C1"},
+            comic_info="<ComicInfo><Title>Hero Two</Title><Series>Hero</Series><Number>2</Number></ComicInfo>",
+        )
+        _write_epub(
+            root / "comics_a" / "Novels" / "Star Novel.epub",
+            title="Star Novel",
+            author="Ada",
+            cover=_TINY_PNG + b"EP",
         )
         _write_cbz(
             root / "comics_b" / "Secret" / "Secret Ch 1.cbz",
@@ -194,9 +277,26 @@ class BooksHttpRoutesTests(unittest.TestCase):
         st, _h, raw, _c = self._req("GET", "/api/books/library", headers=auth)
         self.assertEqual(st, 200)
         lib = json.loads(raw)
-        self.assertEqual([i["title"] for i in lib["items"]], ["Hero One"])
-        hero_id = lib["items"][0]["id"]
+        self.assertEqual([i["title"] for i in lib["items"]], ["Hero One", "Hero Two", "Star Novel"])
+        hero_item = lib["items"][0]
+        hero_two = lib["items"][1]
+        novel_item = lib["items"][2]
+        hero_id = hero_item["id"]
+        self.assertEqual(hero_item["next_id"], hero_two["id"])
+        self.assertEqual(hero_two["prev_id"], hero_id)
         secret_id = next(b.id for b in self.app.books.items if b.title == "Secret One")
+
+        # EPUB chapter & cover routes work safely
+        st, hdrs, raw, _c = self._req("GET", f"/api/books/cover?id={novel_item['id']}", headers=auth)
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("Content-Type"), "image/png")
+        st, _h, raw, _c = self._req("GET", f"/api/books/epub/chapter?id={novel_item['id']}&chapter=1", headers=auth)
+        self.assertEqual(st, 200)
+        ch = json.loads(raw)
+        self.assertEqual(ch["total_chapters"], 2)
+        self.assertFalse(any("alert(1)" in b["text"] for b in ch["blocks"]))
+        st, _h, _raw, _c = self._req("GET", f"/api/books/epub/chapter?id={hero_id}&chapter=1", headers=auth)
+        self.assertEqual(st, 404)
 
         # Disallowed book returns 404 across endpoints.
         for path in (

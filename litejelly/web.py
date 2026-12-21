@@ -526,6 +526,7 @@ class Application:
             ("GET", "/api/books/info"): BookRoutes.info,
             ("GET", "/api/books/cover"): BookRoutes.cover,
             ("GET", "/api/books/comic/page"): BookRoutes.comic_page,
+            ("GET", "/api/books/epub/chapter"): BookRoutes.epub_chapter,
             ("POST", "/api/books/progress"): BookRoutes.progress_post,
         }
 

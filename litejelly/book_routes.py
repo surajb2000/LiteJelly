@@ -21,6 +21,21 @@ def _viewer_allows_book(viewer: dict | None, book) -> bool:
     return bool(allowed) and book.root_path in allowed
 
 
+def _attach_series_links(items: list[dict]) -> None:
+    """Populate prev_id / next_id links across books sharing a series."""
+    by_series: dict[str, list[dict]] = {}
+    for data in items:
+        s_key = str(data.get("series") or "").strip().lower()
+        if s_key:
+            by_series.setdefault(s_key, []).append(data)
+    for group in by_series.values():
+        if len(group) < 2:
+            continue
+        for idx, data in enumerate(group):
+            data["prev_id"] = group[idx - 1]["id"] if idx > 0 else ""
+            data["next_id"] = group[idx + 1]["id"] if idx + 1 < len(group) else ""
+
+
 class BookRoutes:
     """Handlers for /books and /api/books/*."""
 
@@ -66,6 +81,7 @@ class BookRoutes:
                 series_map[s_key] = grp
             grp["count"] += 1
         continue_reading.sort(key=lambda d: (d.get("progress") or {}).get("updated_at") or 0, reverse=True)
+        _attach_series_links(items)
         series = sorted(series_map.values(), key=lambda s: s["name"].lower())
         h.send_json({
             "items": items,
@@ -89,6 +105,13 @@ class BookRoutes:
             return
         data = book.to_dict()
         data["progress"] = h.app.progress.get_book_progress(profile, book.id)
+        siblings = [
+            b for b in h.app.books.items
+            if _viewer_allows_book(viewer, b) and b.series.strip().lower() == book.series.strip().lower()
+        ]
+        idx = next((i for i, b in enumerate(siblings) if b.id == book.id), -1)
+        data["prev_id"] = siblings[idx - 1].id if idx > 0 else ""
+        data["next_id"] = siblings[idx + 1].id if 0 <= idx < len(siblings) - 1 else ""
         h.send_json(data)
 
     @staticmethod
@@ -98,7 +121,8 @@ class BookRoutes:
             return
         book_id = str(query.get("id", [""])[0] or "").strip()
         book = h.app.books.get(book_id)
-        if book is None or not _viewer_allows_book(viewer, book) or not book.pages:
+        cover_member = getattr(book, "cover_member", "") or (book.pages[0] if book and book.format == "cbz" and book.pages else "")
+        if book is None or not _viewer_allows_book(viewer, book) or not cover_member:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Cover not found")
             return
         cache_dir = h.app.config.cache_dir / "book_covers"
@@ -116,7 +140,7 @@ class BookRoutes:
             h.serve_static_file(cached_bin, cache_control="public, max-age=604800", content_type=mime)
             return
 
-        res = read_cbz_page_bytes(Path(book.path), book.pages[0])
+        res = read_cbz_page_bytes(Path(book.path), cover_member)
         if res is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Cover unavailable")
             return
@@ -151,6 +175,28 @@ class BookRoutes:
             return
         payload, mime = res
         h.send_bytes(payload, content_type=mime, cache_control="private, max-age=3600")
+
+    @staticmethod
+    def epub_chapter(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        book_id = str(query.get("id", [""])[0] or "").strip()
+        book = h.app.books.get(book_id)
+        if book is None or not _viewer_allows_book(viewer, book) or book.format != "epub":
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Book not found")
+            return
+        raw_ch = query.get("chapter", query.get("page", ["1"]))[0] or "1"
+        try:
+            chapter_num = int(raw_ch)
+        except ValueError:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Invalid chapter number")
+            return
+        chapter = h.app.books.read_chapter(book, chapter_num)
+        if chapter is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Chapter not found")
+            return
+        h.send_json(chapter)
 
     @staticmethod
     def progress_post(h, query):

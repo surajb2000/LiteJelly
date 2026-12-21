@@ -1,12 +1,14 @@
-"""Books, Manga, and Comics scanner with safe CBZ page extraction and ComicInfo.xml parsing."""
+"""Books, Manga, and Comics scanner with safe CBZ and EPUB extraction."""
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 import hashlib
+from html.parser import HTMLParser
 import logging
 import os
 from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import stat
 import threading
@@ -16,7 +18,9 @@ import zipfile
 
 log = logging.getLogger("litejelly.books")
 
-BOOK_EXTENSIONS = {".cbz"}
+BOOK_EXTENSIONS = {".cbz", ".epub"}
+EPUB_TEXT_EXTS = {".xhtml", ".html", ".htm", ".xml"}
+MAX_EPUB_CHAPTER_BYTES = 4 * 1024 * 1024
 IMAGE_EXT_MIMES = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
@@ -129,6 +133,225 @@ def read_cbz_page_bytes(path: Path, page_name: str) -> tuple[bytes, str] | None:
         return None
 
 
+def _local_tag(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower() if tag else ""
+
+
+def _resolve_zip_rel(base_file: str, href: str) -> str:
+    clean = str(href or "").split("#", 1)[0].split("?", 1)[0].replace("\\", "/")
+    base_dir = posixpath.dirname(base_file.replace("\\", "/"))
+    joined = posixpath.normpath(posixpath.join(base_dir, clean)) if base_dir else posixpath.normpath(clean)
+    return joined.lstrip("/")
+
+
+def _find_zip_member(zf: zipfile.ZipFile, target_path: str) -> zipfile.ZipInfo | None:
+    norm = target_path.replace("\\", "/").lstrip("/")
+    exact = None
+    low = norm.lower()
+    for info in zf.infolist():
+        if not _is_safe_zip_member(info):
+            continue
+        iname = info.filename.replace("\\", "/").lstrip("/")
+        if iname == norm:
+            exact = info
+            break
+        if iname.lower() == low and exact is None:
+            exact = info
+    return exact
+
+
+def inspect_epub(path: Path) -> tuple[list[str], dict[str, Any]]:
+    """Return ``(ordered_chapter_members, meta)`` for an EPUB archive."""
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            container_info = _find_zip_member(zf, "META-INF/container.xml")
+            if container_info is None or container_info.file_size > 256 * 1024:
+                return [], {}
+            c_root = ET.fromstring(zf.read(container_info))
+            opf_path = ""
+            for elem in c_root.iter():
+                if _local_tag(elem.tag) == "rootfile":
+                    cand = (elem.attrib.get("full-path") or "").strip()
+                    if cand:
+                        opf_path = cand
+                        break
+            if not opf_path:
+                return [], {}
+            opf_info = _find_zip_member(zf, opf_path)
+            if opf_info is None or opf_info.file_size > 2 * 1024 * 1024:
+                return [], {}
+            opf = ET.fromstring(zf.read(opf_info))
+
+            meta: dict[str, Any] = {
+                "title": "",
+                "series": "",
+                "author": "",
+                "description": "",
+                "cover_member": "",
+            }
+            cover_id = ""
+            manifest: dict[str, tuple[str, str, str]] = {}
+            spine_ids: list[str] = []
+
+            for elem in opf.iter():
+                tag = _local_tag(elem.tag)
+                if tag == "title" and not meta["title"] and elem.text:
+                    meta["title"] = elem.text.strip()[:300]
+                elif tag == "creator" and not meta["author"] and elem.text:
+                    meta["author"] = elem.text.strip()[:200]
+                elif tag == "description" and not meta["description"] and elem.text:
+                    meta["description"] = re.sub(r"<[^>]+>", " ", elem.text).strip()[:1200]
+                elif tag == "meta":
+                    if (elem.attrib.get("name") or "").lower() == "cover":
+                        cover_id = (elem.attrib.get("content") or "").strip()
+                    elif (elem.attrib.get("property") or "").lower() == "belongs-to-collection" and elem.text:
+                        meta["series"] = elem.text.strip()[:300]
+                elif tag == "item":
+                    item_id = (elem.attrib.get("id") or "").strip()
+                    href = (elem.attrib.get("href") or "").strip()
+                    mtype = (elem.attrib.get("media-type") or "").strip().lower()
+                    props = (elem.attrib.get("properties") or "").strip().lower()
+                    if item_id and href:
+                        manifest[item_id] = (_resolve_zip_rel(opf_info.filename, href), mtype, props)
+                elif tag == "itemref":
+                    idref = (elem.attrib.get("idref") or "").strip()
+                    if idref:
+                        spine_ids.append(idref)
+
+            chapters: list[str] = []
+            for sid in spine_ids:
+                entry = manifest.get(sid)
+                if not entry:
+                    continue
+                member_path, mtype, _props = entry
+                ext = os.path.splitext(member_path)[1].lower()
+                if mtype in ("application/xhtml+xml", "text/html") or ext in EPUB_TEXT_EXTS:
+                    info = _find_zip_member(zf, member_path)
+                    if info is not None:
+                        chapters.append(info.filename)
+
+            # Resolve cover image cleanly
+            cover_member = ""
+            if cover_id and cover_id in manifest:
+                cinfo = _find_zip_member(zf, manifest[cover_id][0])
+                if cinfo is not None:
+                    cover_member = cinfo.filename
+            if not cover_member:
+                for member_path, mtype, props in manifest.values():
+                    if "cover-image" in props.split() or (
+                        mtype.startswith("image/") and "cover" in PurePosixPath(member_path).stem.lower()
+                    ):
+                        cinfo = _find_zip_member(zf, member_path)
+                        if cinfo is not None:
+                            cover_member = cinfo.filename
+                            break
+            meta["cover_member"] = cover_member
+            return chapters, meta
+    except (OSError, KeyError, ET.ParseError, zipfile.BadZipFile, ValueError):
+        return [], {}
+
+
+class _EpubTextExtractor(HTMLParser):
+    """Extract clean, script-free blocks from an EPUB XHTML chapter."""
+
+    _SKIP = {"script", "style", "head", "noscript", "svg"}
+    _BLOCK_MAP = {
+        "h1": "h", "h2": "h", "h3": "h", "h4": "h", "h5": "h", "h6": "h",
+        "blockquote": "quote",
+        "p": "p", "li": "p", "div": "p",
+    }
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.title = ""
+        self.blocks: list[dict[str, str]] = []
+        self._skip_depth = 0
+        self._in_title = False
+        self._active_type: str | None = None
+        self._buf: list[str] = []
+
+    def _flush(self) -> None:
+        if not self._buf:
+            self._active_type = None
+            return
+        text = re.sub(r"\s+", " ", "".join(self._buf)).strip()
+        self._buf.clear()
+        if text:
+            btype = self._active_type or "p"
+            self.blocks.append({"type": btype, "text": text})
+            if btype == "h" and not self.title:
+                self.title = text[:200]
+        self._active_type = None
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        del attrs
+        t = tag.lower()
+        if t in self._SKIP:
+            self._skip_depth += 1
+            if t == "head":
+                return
+            return
+        if t == "title":
+            self._in_title = True
+            return
+        if self._skip_depth:
+            return
+        if t == "br":
+            self._buf.append("\n")
+        elif t == "hr":
+            self._flush()
+            self.blocks.append({"type": "hr", "text": ""})
+        elif t in self._BLOCK_MAP:
+            self._flush()
+            self._active_type = self._BLOCK_MAP[t]
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t == "title":
+            self._in_title = False
+            return
+        if t in self._SKIP and self._skip_depth > 0:
+            self._skip_depth -= 1
+            return
+        if self._skip_depth:
+            return
+        if t in self._BLOCK_MAP:
+            self._flush()
+
+    def handle_data(self, data: str) -> None:
+        if self._in_title:
+            clean = data.strip()
+            if clean and not self.title:
+                self.title = clean[:200]
+            return
+        if self._skip_depth:
+            return
+        self._buf.append(data)
+
+    def finalize(self) -> dict[str, Any]:
+        self._flush()
+        return {"title": self.title, "blocks": self.blocks}
+
+
+def read_epub_chapter(path: Path, chapter_name: str) -> dict[str, Any] | None:
+    """Safely parse one EPUB spine chapter into structured, script-free blocks."""
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            info = zf.getinfo(chapter_name)
+            if not _is_safe_zip_member(info) or info.file_size > MAX_EPUB_CHAPTER_BYTES:
+                return None
+            with zf.open(info, "r") as src:
+                raw = src.read(MAX_EPUB_CHAPTER_BYTES + 1)
+            if len(raw) > MAX_EPUB_CHAPTER_BYTES:
+                return None
+            parser = _EpubTextExtractor()
+            parser.feed(raw.decode("utf-8", errors="replace"))
+            parser.close()
+            return parser.finalize()
+    except (OSError, KeyError, zipfile.BadZipFile, ValueError):
+        return None
+
+
 def _fallback_series_and_title(rel_path: str) -> tuple[str, str, str]:
     p = Path(rel_path)
     stem = p.stem.replace("_", " ").strip()
@@ -163,16 +386,17 @@ class BookItem:
     manga_hint: bool = False
     has_cover: bool = False
     pages: tuple[str, ...] = ()
+    cover_member: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
-        for internal in ("path", "root_path", "pages"):
+        for internal in ("path", "root_path", "pages", "cover_member"):
             data.pop(internal, None)
         return data
 
 
 class BookLibrary:
-    """Thread-safe in-memory catalog for CBZ comics/manga (and future EPUB/PDF)."""
+    """Thread-safe in-memory catalog for CBZ comics/manga and EPUB books."""
 
     def __init__(self, media_dirs: list, *, cache_dir: Path | None = None) -> None:
         self._lock = threading.RLock()
@@ -225,11 +449,42 @@ class BookLibrary:
                             continue
                         if stat_info.st_size <= 0:
                             continue
+                        rel = full.relative_to(base).as_posix()
+                        fb_series, fb_title, fb_num = _fallback_series_and_title(rel)
+                        if ext == ".epub":
+                            chapters, meta = inspect_epub(full)
+                            if not chapters:
+                                continue
+                            series = meta.get("series") or fb_series
+                            title = meta.get("title") or fb_title
+                            cover_member = str(meta.get("cover_member") or "")
+                            found.append(BookItem(
+                                id=_make_id(root_key, rel),
+                                title=title,
+                                series=series,
+                                volume="",
+                                number=fb_num,
+                                author=meta.get("author") or "",
+                                description=meta.get("description") or "",
+                                format="epub",
+                                kind="book",
+                                page_count=len(chapters),
+                                size=stat_info.st_size,
+                                mtime=stat_info.st_mtime,
+                                folder=str(Path(rel).parent.as_posix()) if "/" in rel else "",
+                                dir_index=index,
+                                path=str(full),
+                                root_path=root_key,
+                                manga_hint=False,
+                                has_cover=bool(cover_member),
+                                pages=tuple(chapters),
+                                cover_member=cover_member,
+                            ))
+                            continue
+
                         pages, meta = inspect_cbz(full)
                         if not pages:
                             continue
-                        rel = full.relative_to(base).as_posix()
-                        fb_series, fb_title, fb_num = _fallback_series_and_title(rel)
                         series = meta.get("series") or fb_series
                         title = meta.get("title") or fb_title
                         number = meta.get("number") or fb_num
@@ -254,6 +509,7 @@ class BookLibrary:
                             manga_hint=manga_hint,
                             has_cover=True,
                             pages=tuple(pages),
+                            cover_member=pages[0],
                         ))
             except OSError as exc:
                 log.warning("Could not scan books directory %s: %s", entry.path, exc)
@@ -268,7 +524,26 @@ class BookLibrary:
 
     def read_page(self, book: BookItem, page_number: int) -> tuple[bytes, str] | None:
         """Read a 1-based page number from a CBZ item."""
+        if book.format != "cbz":
+            return None
         idx = int(page_number) - 1
         if idx < 0 or idx >= len(book.pages):
             return None
         return read_cbz_page_bytes(Path(book.path), book.pages[idx])
+
+    def read_chapter(self, book: BookItem, chapter_number: int) -> dict[str, Any] | None:
+        """Read a 1-based chapter from an EPUB item."""
+        if book.format != "epub":
+            return None
+        idx = int(chapter_number) - 1
+        if idx < 0 or idx >= len(book.pages):
+            return None
+        data = read_epub_chapter(Path(book.path), book.pages[idx])
+        if data is None:
+            return None
+        return {
+            "chapter": chapter_number,
+            "total_chapters": len(book.pages),
+            "title": data["title"] or f"Chapter {chapter_number}",
+            "blocks": data["blocks"],
+        }

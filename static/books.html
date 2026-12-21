@@ -63,7 +63,7 @@
 
     <div id="books-empty" class="books-panel books-empty" hidden>
       <h2>No books or comics found yet</h2>
-      <p class="books-muted">Add a folder with type <strong>Books</strong> or <strong>Comics</strong> containing <code>.cbz</code> files in Admin panel → Library, then rescan.</p>
+      <p class="books-muted">Add a folder with type <strong>Books</strong> or <strong>Comics</strong> containing <code>.cbz</code> or <code>.epub</code> files in Admin panel → Library, then rescan.</p>
       <a class="books-btn" href="/admin">Open Admin settings</a>
     </div>
 
@@ -73,6 +73,10 @@
     </section>
 
     <section id="panel-all">
+      <div id="series-banner" class="series-banner" hidden>
+        <button type="button" class="books-btn" id="series-back-btn">&#8249; All series</button>
+        <strong id="series-banner-name"></strong>
+      </div>
       <div id="books-grid" class="books-grid" role="list"></div>
     </section>
 
@@ -94,6 +98,13 @@
           <option value="double">Double</option>
           <option value="webtoon">Webtoon</option>
         </select>
+        <select id="reader-fit" class="reader-select" aria-label="Page fit mode">
+          <option value="screen">Fit screen</option>
+          <option value="width">Fit width</option>
+          <option value="orig">Original</option>
+        </select>
+        <button type="button" class="books-btn reader-compact-btn" id="reader-font-dec" aria-label="Decrease font size" hidden>A-</button>
+        <button type="button" class="books-btn reader-compact-btn" id="reader-font-inc" aria-label="Increase font size" hidden>A+</button>
         <button type="button" class="books-btn" id="reader-dir" aria-label="Toggle reading direction">LTR</button>
       </div>
     </div>
@@ -106,9 +117,11 @@
     </div>
 
     <div class="reader-bar reader-bottom" id="reader-bottom">
+      <button type="button" class="books-btn reader-compact-btn" id="reader-prev-book" aria-label="Previous chapter" hidden>&#171; Prev</button>
       <button type="button" class="icon-btn" id="reader-prev" aria-label="Previous page">&#8249;</button>
       <input type="range" id="reader-slider" class="reader-slider" min="1" max="1" value="1" aria-label="Page slider">
       <button type="button" class="icon-btn" id="reader-next" aria-label="Next page">&#8250;</button>
+      <button type="button" class="books-btn primary reader-compact-btn" id="reader-next-book" aria-label="Next chapter" hidden>Next &#187;</button>
     </div>
   </div>
 

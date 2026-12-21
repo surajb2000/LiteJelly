@@ -12,9 +12,18 @@
     book: null,
     page: 1,
     mode: 'single', // single | double | webtoon
+    fit: 'screen', // screen | width | orig
+    fontSize: 18,
     direction: 'ltr' // ltr | rtl
   };
   var saveTimer = null;
+
+  try {
+    var savedFit = localStorage.getItem('litejelly_reader_fit');
+    if (savedFit === 'screen' || savedFit === 'width' || savedFit === 'orig') { state.fit = savedFit; }
+    var savedFs = parseInt(localStorage.getItem('litejelly_reader_fs') || '18', 10);
+    if (savedFs >= 13 && savedFs <= 30) { state.fontSize = savedFs; }
+  } catch (e) {}
 
   function $(id) { return document.getElementById(id); }
 
@@ -119,7 +128,7 @@
     return String(text || '').toLowerCase().indexOf(state.query) !== -1;
   }
 
-  function buildCover(bookId, title, progress) {
+  function buildCover(bookId, title, progress, format) {
     var box = document.createElement('div');
     box.className = 'book-cover';
     var img = document.createElement('img');
@@ -129,8 +138,20 @@
     img.onerror = function () {
       clear(box);
       box.appendChild(document.createTextNode((title || '?').charAt(0).toUpperCase()));
+      if (format === 'epub') {
+        var fmt = document.createElement('span');
+        fmt.className = 'book-fmt-badge';
+        fmt.appendChild(document.createTextNode('EPUB'));
+        box.appendChild(fmt);
+      }
     };
     box.appendChild(img);
+    if (format === 'epub') {
+      var fmtTag = document.createElement('span');
+      fmtTag.className = 'book-fmt-badge';
+      fmtTag.appendChild(document.createTextNode('EPUB'));
+      box.appendChild(fmtTag);
+    }
     if (progress && progress.finished) {
       var badge = document.createElement('span');
       badge.className = 'book-badge';
@@ -153,17 +174,19 @@
     card.type = 'button';
     card.className = 'book-card';
     card.setAttribute('role', 'listitem');
-    card.appendChild(buildCover(book.id, book.title, book.progress));
+    card.appendChild(buildCover(book.id, book.title, book.progress, book.format));
     var title = document.createElement('div');
     title.className = 'book-title';
     title.appendChild(document.createTextNode(book.title));
     var sub = document.createElement('div');
     sub.className = 'book-sub';
     var prog = book.progress;
+    var unit = book.format === 'epub' ? 'Ch' : 'Page';
+    var unitPlural = book.format === 'epub' ? ' chapters' : ' pages';
     sub.appendChild(document.createTextNode(
       prog && prog.page_number > 0
-        ? ('Page ' + prog.page_number + ' / ' + book.page_count)
-        : (book.page_count + ' pages')
+        ? (unit + ' ' + prog.page_number + ' / ' + book.page_count)
+        : (book.page_count + unitPlural)
     ));
     card.appendChild(title);
     card.appendChild(sub);
@@ -178,6 +201,14 @@
     $('continue-section').hidden = !showCont;
     if (showCont) {
       state.continueReading.forEach(function (b) { cont.appendChild(renderBookCard(b)); });
+    }
+
+    var banner = $('series-banner');
+    if (banner) {
+      banner.hidden = !state.activeSeries;
+      if (state.activeSeries && $('series-banner-name')) {
+        $('series-banner-name').textContent = state.activeSeries;
+      }
     }
 
     var grid = $('books-grid');
@@ -236,6 +267,34 @@
     }
   }
 
+  function persistProgress(book, page, mode, direction) {
+    if (!book) { return Promise.resolve(); }
+    return fetch('/api/books/progress', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
+      body: JSON.stringify({
+        book_id: book.id,
+        page_number: page,
+        reading_mode: mode,
+        direction: direction
+      })
+    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+      if (data && data.progress) {
+        book.progress = data.progress;
+      }
+    }).catch(function () {});
+  }
+
+  function flushSaveProgress() {
+    if (!saveTimer) { return; }
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (state.book) {
+      persistProgress(state.book, state.page, state.mode, state.direction);
+    }
+  }
+
   function scheduleSaveProgress() {
     if (!state.book) { return; }
     if (saveTimer) { clearTimeout(saveTimer); }
@@ -245,41 +304,101 @@
     var direction = state.direction;
     saveTimer = setTimeout(function () {
       saveTimer = null;
-      fetch('/api/books/progress', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
-        body: JSON.stringify({
-          book_id: book.id,
-          page_number: page,
-          reading_mode: mode,
-          direction: direction
-        })
-      }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
-        if (data && data.progress) {
-          book.progress = data.progress;
-        }
-      }).catch(function () {});
+      persistProgress(book, page, mode, direction);
     }, 350);
+  }
+
+  function findBookById(bookId) {
+    if (!bookId) { return null; }
+    for (var i = 0; i < state.items.length; i++) {
+      if (state.items[i].id === bookId) { return state.items[i]; }
+    }
+    return null;
+  }
+
+  function renderEpubChapter(book, chapterNum, container) {
+    var article = document.createElement('article');
+    article.className = 'reader-epub-body';
+    article.style.fontSize = state.fontSize + 'px';
+    var loading = document.createElement('p');
+    loading.className = 'books-muted';
+    loading.appendChild(document.createTextNode('Loading chapter\u2026'));
+    article.appendChild(loading);
+    container.appendChild(article);
+
+    fetch('/api/books/epub/chapter?id=' + encodeURIComponent(book.id) + '&chapter=' + encodeURIComponent(chapterNum), {
+      credentials: 'same-origin'
+    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+      if (!state.book || state.book.id !== book.id || state.page !== chapterNum) { return; }
+      clear(article);
+      if (!data || !data.blocks || !data.blocks.length) {
+        var empty = document.createElement('p');
+        empty.className = 'books-muted';
+        empty.appendChild(document.createTextNode('Empty chapter.'));
+        article.appendChild(empty);
+        return;
+      }
+      data.blocks.forEach(function (block) {
+        var el;
+        if (block.type === 'hr') {
+          el = document.createElement('hr');
+        } else if (block.type === 'h') {
+          el = document.createElement('h2');
+          el.appendChild(document.createTextNode(block.text || ''));
+        } else if (block.type === 'quote') {
+          el = document.createElement('blockquote');
+          el.appendChild(document.createTextNode(block.text || ''));
+        } else {
+          el = document.createElement('p');
+          el.appendChild(document.createTextNode(block.text || ''));
+        }
+        article.appendChild(el);
+      });
+      $('reader-stage').scrollTop = 0;
+    }).catch(function () {
+      clear(article);
+      var err = document.createElement('p');
+      err.className = 'books-muted';
+      err.appendChild(document.createTextNode('Could not load chapter.'));
+      article.appendChild(err);
+    });
   }
 
   function renderReader() {
     var book = state.book;
     if (!book) { return; }
+    var isEpub = book.format === 'epub';
     var reader = $('reader');
-    reader.classList.toggle('mode-double', state.mode === 'double');
-    reader.classList.toggle('mode-webtoon', state.mode === 'webtoon');
+    reader.classList.toggle('is-epub', isEpub);
+    reader.classList.toggle('mode-double', !isEpub && state.mode === 'double');
+    reader.classList.toggle('mode-webtoon', !isEpub && state.mode === 'webtoon');
+    reader.classList.toggle('fit-width', !isEpub && state.fit === 'width');
+    reader.classList.toggle('fit-orig', !isEpub && state.fit === 'orig');
     $('reader-title').textContent = book.title;
-    $('reader-page-label').textContent = 'Page ' + state.page + ' / ' + book.page_count;
+    $('reader-page-label').textContent = (isEpub ? 'Chapter ' : 'Page ') + state.page + ' / ' + book.page_count;
+    $('reader-mode').hidden = isEpub;
+    $('reader-dir').hidden = isEpub;
+    if ($('reader-fit')) {
+      $('reader-fit').hidden = isEpub || state.mode === 'webtoon';
+      $('reader-fit').value = state.fit;
+    }
+    if ($('reader-font-dec')) { $('reader-font-dec').hidden = !isEpub; }
+    if ($('reader-font-inc')) { $('reader-font-inc').hidden = !isEpub; }
     $('reader-mode').value = state.mode;
     $('reader-dir').textContent = state.direction.toUpperCase();
     var slider = $('reader-slider');
     slider.max = String(book.page_count);
     slider.value = String(state.page);
+    if ($('reader-prev-book')) { $('reader-prev-book').hidden = !book.prev_id; }
+    if ($('reader-next-book')) {
+      $('reader-next-book').hidden = !(book.next_id && state.page >= book.page_count);
+    }
 
     var container = $('reader-pages');
     clear(container);
-    if (state.mode === 'webtoon') {
+    if (isEpub) {
+      renderEpubChapter(book, state.page, container);
+    } else if (state.mode === 'webtoon') {
       for (var p = 1; p <= book.page_count; p++) {
         var wi = document.createElement('img');
         wi.src = pageUrl(book.id, p);
@@ -314,14 +433,24 @@
 
   function stepPage(delta) {
     if (!state.book) { return; }
-    var mult = state.mode === 'double' ? 2 : 1;
-    var next = Math.max(1, Math.min(state.book.page_count, state.page + delta * mult));
+    var mult = (state.book.format !== 'epub' && state.mode === 'double') ? 2 : 1;
+    var raw = state.page + delta * mult;
+    if (raw > state.book.page_count && state.book.next_id) {
+      var nextBook = findBookById(state.book.next_id);
+      if (nextBook) { openReader(nextBook); return; }
+    }
+    if (raw < 1 && state.book.prev_id) {
+      var prevBook = findBookById(state.book.prev_id);
+      if (prevBook) { openReader(prevBook); return; }
+    }
+    var next = Math.max(1, Math.min(state.book.page_count, raw));
     if (next === state.page) { return; }
     state.page = next;
     renderReader();
   }
 
   function openReader(book) {
+    if (state.book && state.book.id !== book.id) { flushSaveProgress(); }
     state.book = book;
     var prog = book.progress;
     state.page = prog && prog.page_number > 0 ? Math.min(book.page_count, prog.page_number) : 1;
@@ -333,6 +462,7 @@
   }
 
   function closeReader() {
+    flushSaveProgress();
     $('reader').hidden = true;
     state.book = null;
     loadLibrary();
@@ -422,6 +552,9 @@
     initHeader();
     $('tab-all').addEventListener('click', function () { state.activeSeries = ''; setTab('all'); });
     $('tab-series').addEventListener('click', function () { setTab('series'); });
+    if ($('series-back-btn')) {
+      $('series-back-btn').addEventListener('click', function () { state.activeSeries = ''; setTab('series'); });
+    }
     if ($('books-rescan-btn')) { $('books-rescan-btn').addEventListener('click', rescanBooks); }
     $('books-search-form').addEventListener('submit', function (e) { e.preventDefault(); });
     $('books-search-input').addEventListener('input', function () {
@@ -440,6 +573,41 @@
       state.mode = this.value;
       renderReader();
     });
+    if ($('reader-fit')) {
+      $('reader-fit').addEventListener('change', function () {
+        state.fit = this.value;
+        try { localStorage.setItem('litejelly_reader_fit', state.fit); } catch (e) {}
+        renderReader();
+      });
+    }
+    if ($('reader-font-dec')) {
+      $('reader-font-dec').addEventListener('click', function () {
+        state.fontSize = Math.max(13, state.fontSize - 2);
+        try { localStorage.setItem('litejelly_reader_fs', String(state.fontSize)); } catch (e) {}
+        var body = document.querySelector('.reader-epub-body');
+        if (body) { body.style.fontSize = state.fontSize + 'px'; }
+      });
+    }
+    if ($('reader-font-inc')) {
+      $('reader-font-inc').addEventListener('click', function () {
+        state.fontSize = Math.min(30, state.fontSize + 2);
+        try { localStorage.setItem('litejelly_reader_fs', String(state.fontSize)); } catch (e) {}
+        var body = document.querySelector('.reader-epub-body');
+        if (body) { body.style.fontSize = state.fontSize + 'px'; }
+      });
+    }
+    if ($('reader-prev-book')) {
+      $('reader-prev-book').addEventListener('click', function () {
+        var b = state.book && findBookById(state.book.prev_id);
+        if (b) { openReader(b); }
+      });
+    }
+    if ($('reader-next-book')) {
+      $('reader-next-book').addEventListener('click', function () {
+        var b = state.book && findBookById(state.book.next_id);
+        if (b) { openReader(b); }
+      });
+    }
     $('reader-dir').addEventListener('click', function () {
       state.direction = state.direction === 'rtl' ? 'ltr' : 'rtl';
       renderReader();
