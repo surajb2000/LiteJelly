@@ -353,7 +353,9 @@ class Application:
         self.images = ImageService(config.cache_dir, max_cache_bytes=image_bytes)
         self.static_dir = config.static_dir.resolve()
 
-        self.sessions = admin_accounts.SessionStore()
+        self.sessions = admin_accounts.SessionStore(
+            store_path=config.app_dir / "admin_sessions.json"
+        )
         self.throttle = admin_accounts.LoginThrottle()
         self.viewer_throttle = admin_accounts.LoginThrottle()
         self.quick_connect = admin_accounts.QuickConnectStore()
@@ -466,6 +468,7 @@ class Application:
             ("POST", "/api/admin/metadata/clear"): AdminRoutes.admin_metadata_clear,
             ("POST", "/api/admin/metadata/forget"): AdminRoutes.admin_metadata_forget,
             ("POST", "/api/admin/metadata/test"): AdminRoutes.admin_metadata_test,
+            ("POST", "/api/admin/providers/check"): AdminRoutes.admin_provider_check,
             ("POST", "/api/admin/hls/clear"): AdminRoutes.admin_hls_clear,
             ("POST", "/api/admin/images/clear"): AdminRoutes.admin_images_clear,
             ("GET", "/api/admin/library/items"): AdminRoutes.admin_library_items,

@@ -801,8 +801,10 @@ input[readonly] { color: var(--muted); }
 
 .provider {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
   background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -810,14 +812,89 @@ input[readonly] { color: var(--muted); }
   margin-bottom: var(--space-2);
 }
 
+.provider-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px var(--space-3);
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
 .provider-name { font-weight: 600; }
 
 .provider-role {
   color: var(--muted);
-  font-size: 14px;
-  margin-left: var(--space-3);
-  flex: 1 1 auto;
+  font-size: 13.5px;
   min-width: 0;
+}
+
+.provider-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+}
+
+.btn-compact {
+  padding: 5px 12px;
+  font-size: 12.5px;
+  min-height: 30px;
+}
+
+.provider-check-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+}
+.provider-check-btn:disabled { opacity: 0.5; cursor: default; }
+@keyframes lj-prov-spin { to { transform: rotate(360deg); } }
+.provider-check-btn.is-spinning svg { animation: lj-prov-spin var(--duration-spin) var(--ease-linear) infinite; }
+
+.provider-note {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.provider-key-drawer {
+  margin: -4px 0 var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--accent-glow);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  animation: lj-panel-enter var(--duration-normal) var(--ease-smooth-out);
+}
+.provider-key-drawer label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.provider-key-drawer input {
+  width: 100%;
+}
+.provider-key-drawer .actions {
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+.provider-key-drawer .hint {
+  margin: 0;
+}
+
+@media (hover: hover) {
+  .provider-check-btn:hover { color: var(--text); border-color: var(--text-muted); background: var(--hover-bg); }
 }
 
 .pill {

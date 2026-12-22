@@ -1064,7 +1064,7 @@
         const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: operation.signal });
         if (!session.current(operation)) return;
         if (response.status === 401 || response.status === 403) {
-          el.searchStatus.textContent = 'Sign in on the admin page to search.';
+          el.searchStatus.textContent = 'Admin sign-in required to search OpenSubtitles — sign in at /admin.';
           return;
         }
         body = await response.json();

@@ -295,6 +295,13 @@ class MetadataCache:
 
 
 KEY_PROVIDERS = {"tmdb": "TMDb", "omdb": "OMDb"}
+ALL_PROVIDERS = {
+    "tvmaze": "TVmaze",
+    "theintrodb": "TheIntroDB",
+    "anilist": "AniList",
+    "aniskip": "AniSkip",
+    **KEY_PROVIDERS,
+}
 
 
 def check_key(provider: str, key: str, fetcher: RateLimitedFetcher | None = None) -> dict:
@@ -310,8 +317,11 @@ def check_key(provider: str, key: str, fetcher: RateLimitedFetcher | None = None
     try:
         payload = (fetcher or RateLimitedFetcher(interval=0)).fetch_json(url, strict=True)
     except ProviderError as exc:
-        return {"ok": False, "state": "rejected" if exc.rejected else "failed",
-                "detail": f"{label}: {exc}"}
+        if exc.rejected:
+            return {"ok": False, "state": "rejected",
+                    "detail": f"{label}: key is incorrect or rejected ({exc})"}
+        return {"ok": False, "state": "failed",
+                "detail": f"{label} server unreachable ({exc})"}
     if payload is None:
         return {"ok": False, "state": "failed", "detail": f"{label} gave no usable answer"}
     if provider == "omdb" and str(payload.get("Response")).lower() == "false":
@@ -320,6 +330,45 @@ def check_key(provider: str, key: str, fetcher: RateLimitedFetcher | None = None
         return {"ok": False, "state": "rejected" if refused else "failed",
                 "detail": f"{label}: {message}"}
     return {"ok": True, "state": "valid", "detail": ""}
+
+
+def check_provider(provider: str, *, key: str = "", fetcher: RateLimitedFetcher | None = None) -> dict:
+    """Check reachability (and API key validity when keyed) for any provider."""
+    clean = str(provider or "").strip().lower()
+    if clean not in ALL_PROVIDERS:
+        raise ValueError(f"Unknown provider: {provider}")
+    if clean in KEY_PROVIDERS:
+        cleaned_key = str(key or "").strip()
+        if not cleaned_key:
+            return {"ok": False, "provider": clean, "state": "empty", "detail": "No API key set."}
+        result = check_key(clean, cleaned_key, fetcher=fetcher)
+        result["provider"] = clean
+        return result
+
+    label = ALL_PROVIDERS[clean]
+    probe_fetcher = fetcher or RateLimitedFetcher(interval=0)
+    try:
+        if clean == "tvmaze":
+            url = f"{TVMAZE_ROOT}/shows/1"
+            ok_data = probe_fetcher.fetch_json(url, strict=True)
+        elif clean == "theintrodb":
+            url = f"{INTRODB_ROOT}/media?imdb_id=tt0944947&season=1&episode=1"
+            ok_data = probe_fetcher.fetch_json(url, strict=True)
+        elif clean == "anilist":
+            body = json.dumps({"query": "{ Media(id: 1) { id } }"}).encode("utf-8")
+            ok_data = probe_fetcher.fetch_json(ANILIST_URL, body, "application/json", strict=True)
+        elif clean == "aniskip":
+            url = f"{ANISKIP_ROOT}/v2/skip-times/1/1?types=op&episodeLength=1400"
+            ok_data = probe_fetcher.fetch_json(url, strict=True)
+        else:
+            ok_data = None
+    except ProviderError as exc:
+        return {"ok": False, "provider": clean, "state": "failed",
+                "detail": f"{label} server unreachable ({exc})"}
+    if ok_data is None and clean not in ("aniskip", "theintrodb"):
+        return {"ok": False, "provider": clean, "state": "failed",
+                "detail": f"{label} server returned no response."}
+    return {"ok": True, "provider": clean, "state": "valid", "detail": f"{label} is reachable."}
 
 
 class MetadataProviders:

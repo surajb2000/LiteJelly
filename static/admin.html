@@ -524,88 +524,168 @@
         <div id="providers">
           <div class="provider-group" data-provider-category="tv">
             <h3 class="provider-group-title">TV</h3>
-            <div class="provider">
-              <span class="provider-name">TVmaze</span>
-              <span class="provider-role">Episode names, plots, ratings, posters, cast</span>
-              <span class="pill ready">Ready</span>
+            <div class="provider" data-provider-row="tvmaze">
+              <div class="provider-main">
+                <span class="provider-name">TVmaze</span>
+                <span class="provider-role">Episode names, plots, ratings, posters, cast</span>
+              </div>
+              <div class="provider-actions">
+                <button type="button" class="icon-btn provider-check-btn" data-check-provider="tvmaze" title="Check TVmaze connectivity" aria-label="Check TVmaze connectivity">
+                  <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+                <span class="pill ready" data-provider-pill="tvmaze">Ready</span>
+              </div>
+              <span class="provider-note save-status" data-provider-note="tvmaze" role="status" hidden></span>
             </div>
-            <div class="provider">
-              <span class="provider-name">TheIntroDB</span>
-              <span class="provider-role">Intro, recap and credit times</span>
-              <span class="pill ready">Ready</span>
+            <div class="provider" data-provider-row="theintrodb">
+              <div class="provider-main">
+                <span class="provider-name">TheIntroDB</span>
+                <span class="provider-role">Intro, recap and credit times</span>
+              </div>
+              <div class="provider-actions">
+                <button type="button" class="icon-btn provider-check-btn" data-check-provider="theintrodb" title="Check TheIntroDB connectivity" aria-label="Check TheIntroDB connectivity">
+                  <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+                <span class="pill ready" data-provider-pill="theintrodb">Ready</span>
+              </div>
+              <span class="provider-note save-status" data-provider-note="theintrodb" role="status" hidden></span>
             </div>
-            <div class="provider">
-              <span class="provider-name">TMDb</span>
-              <span class="provider-role">Shows TVmaze does not have</span>
-              <span class="pill needs-key" data-provider-pill="tmdb">Needs key</span>
+            <div class="provider" data-provider-row="tmdb">
+              <div class="provider-main">
+                <span class="provider-name">TMDb</span>
+                <span class="provider-role">Shows TVmaze does not have</span>
+              </div>
+              <div class="provider-actions">
+                <button type="button" class="btn btn-compact provider-key-btn" data-key-toggle="tmdb">Add key</button>
+                <button type="button" class="icon-btn provider-check-btn" data-check-provider="tmdb" title="Check TMDb connectivity" aria-label="Check TMDb connectivity">
+                  <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+                <span class="pill needs-key" data-provider-pill="tmdb">Needs key</span>
+              </div>
+              <span class="provider-note save-status" data-provider-note="tmdb" role="status" hidden></span>
             </div>
-            <div class="provider">
-              <span class="provider-name">OMDb</span>
-              <span class="provider-role">IMDb ratings</span>
-              <span class="pill needs-key" data-provider-pill="omdb">Needs key</span>
+            <div class="provider" data-provider-row="omdb">
+              <div class="provider-main">
+                <span class="provider-name">OMDb</span>
+                <span class="provider-role">IMDb ratings</span>
+              </div>
+              <div class="provider-actions">
+                <button type="button" class="btn btn-compact provider-key-btn" data-key-toggle="omdb">Add key</button>
+                <button type="button" class="icon-btn provider-check-btn" data-check-provider="omdb" title="Check OMDb connectivity" aria-label="Check OMDb connectivity">
+                  <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+                <span class="pill needs-key" data-provider-pill="omdb">Needs key</span>
+              </div>
+              <span class="provider-note save-status" data-provider-note="omdb" role="status" hidden></span>
             </div>
           </div>
 
           <div class="provider-group" data-provider-category="movies">
             <h3 class="provider-group-title">Film</h3>
-            <div class="provider">
-              <span class="provider-name">TMDb</span>
-              <span class="provider-role">Film posters, plots, cast and ratings</span>
-              <span class="pill needs-key" id="tmdb-status" data-provider-pill="tmdb">Needs key</span>
+            <div class="provider" data-provider-row="tmdb">
+              <div class="provider-main">
+                <span class="provider-name">TMDb</span>
+                <span class="provider-role">Film posters, plots, cast and ratings</span>
+              </div>
+              <div class="provider-actions">
+                <button type="button" class="btn btn-compact provider-key-btn" data-key-toggle="tmdb">Add key</button>
+                <button type="button" class="icon-btn provider-check-btn" data-check-provider="tmdb" title="Check TMDb connectivity" aria-label="Check TMDb connectivity">
+                  <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+                <span class="pill needs-key" id="tmdb-status" data-provider-pill="tmdb">Needs key</span>
+              </div>
+              <span class="provider-note save-status" data-provider-note="tmdb" role="status" hidden></span>
             </div>
-            <div class="provider">
-              <span class="provider-name">OMDb</span>
-              <span class="provider-role">IMDb ratings</span>
-              <span class="pill needs-key" id="omdb-status" data-provider-pill="omdb">Needs key</span>
+            <div class="provider" data-provider-row="omdb">
+              <div class="provider-main">
+                <span class="provider-name">OMDb</span>
+                <span class="provider-role">IMDb ratings</span>
+              </div>
+              <div class="provider-actions">
+                <button type="button" class="btn btn-compact provider-key-btn" data-key-toggle="omdb">Add key</button>
+                <button type="button" class="icon-btn provider-check-btn" data-check-provider="omdb" title="Check OMDb connectivity" aria-label="Check OMDb connectivity">
+                  <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+                <span class="pill needs-key" id="omdb-status" data-provider-pill="omdb">Needs key</span>
+              </div>
+              <span class="provider-note save-status" data-provider-note="omdb" role="status" hidden></span>
             </div>
-            <div class="provider">
-              <span class="provider-name">TheIntroDB</span>
-              <span class="provider-role">Credit skip times</span>
-              <span class="pill ready">Ready</span>
+            <div class="provider" data-provider-row="theintrodb">
+              <div class="provider-main">
+                <span class="provider-name">TheIntroDB</span>
+                <span class="provider-role">Credit skip times</span>
+              </div>
+              <div class="provider-actions">
+                <button type="button" class="icon-btn provider-check-btn" data-check-provider="theintrodb" title="Check TheIntroDB connectivity" aria-label="Check TheIntroDB connectivity">
+                  <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+                <span class="pill ready" data-provider-pill="theintrodb">Ready</span>
+              </div>
+              <span class="provider-note save-status" data-provider-note="theintrodb" role="status" hidden></span>
             </div>
           </div>
 
           <div class="provider-group" data-provider-category="anime">
             <h3 class="provider-group-title">Anime</h3>
-            <div class="provider">
-              <span class="provider-name">AniList</span>
-              <span class="provider-role">Anime titles, scores, cover art</span>
-              <span class="pill ready">Ready</span>
+            <div class="provider" data-provider-row="anilist">
+              <div class="provider-main">
+                <span class="provider-name">AniList</span>
+                <span class="provider-role">Anime titles, scores, cover art</span>
+              </div>
+              <div class="provider-actions">
+                <button type="button" class="icon-btn provider-check-btn" data-check-provider="anilist" title="Check AniList connectivity" aria-label="Check AniList connectivity">
+                  <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+                <span class="pill ready" data-provider-pill="anilist">Ready</span>
+              </div>
+              <span class="provider-note save-status" data-provider-note="anilist" role="status" hidden></span>
             </div>
-            <div class="provider">
-              <span class="provider-name">AniSkip</span>
-              <span class="provider-role">Anime opening and ending times</span>
-              <span class="pill ready">Ready</span>
+            <div class="provider" data-provider-row="aniskip">
+              <div class="provider-main">
+                <span class="provider-name">AniSkip</span>
+                <span class="provider-role">Anime opening and ending times</span>
+              </div>
+              <div class="provider-actions">
+                <button type="button" class="icon-btn provider-check-btn" data-check-provider="aniskip" title="Check AniSkip connectivity" aria-label="Check AniSkip connectivity">
+                  <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+                <span class="pill ready" data-provider-pill="aniskip">Ready</span>
+              </div>
+              <span class="provider-note save-status" data-provider-note="aniskip" role="status" hidden></span>
             </div>
           </div>
         </div>
 
-        <h3 class="provider-group-title">API keys</h3>
-
-        <div class="field">
-          <label for="tmdb_api_key">TMDb API key (optional)</label>
+        <!-- Inline collapsible key drawers (moved directly beneath the clicked provider row). -->
+        <div class="provider-key-drawer" id="tmdb-drawer" hidden>
+          <label for="tmdb_api_key">TMDb API key</label>
           <input type="text" id="tmdb_api_key" name="tmdb_api_key" spellcheck="false"
-                 autocomplete="off" placeholder="Leave empty to skip films">
+                 autocomplete="off" placeholder="Paste your free themoviedb.org API key">
           <div class="actions">
-            <button type="button" class="btn" id="tmdb-test">Test key</button>
+            <button type="button" class="btn primary" id="tmdb-test">Add key</button>
+            <button type="button" class="btn" id="tmdb-remove" hidden>Remove</button>
+            <button type="button" class="btn" id="tmdb-cancel">Cancel</button>
             <span id="tmdb-check" class="save-status" role="status"></span>
           </div>
           <p class="hint">
-            Films have no source that works without an account. A free key from
-            themoviedb.org adds posters, plots and ratings for them.
+            Verified with TMDb before saving. A free key from themoviedb.org adds
+            film posters, plots and ratings.
           </p>
         </div>
-        <div class="field">
-          <label for="omdb_api_key">OMDb API key (optional)</label>
+
+        <div class="provider-key-drawer" id="omdb-drawer" hidden>
+          <label for="omdb_api_key">OMDb API key</label>
           <input type="text" id="omdb_api_key" name="omdb_api_key" spellcheck="false"
-                 autocomplete="off" placeholder="Leave empty for no IMDb scores">
+                 autocomplete="off" placeholder="Paste your free omdbapi.com API key">
           <div class="actions">
-            <button type="button" class="btn" id="omdb-test">Test key</button>
+            <button type="button" class="btn primary" id="omdb-test">Add key</button>
+            <button type="button" class="btn" id="omdb-remove" hidden>Remove</button>
+            <button type="button" class="btn" id="omdb-cancel">Cancel</button>
             <span id="omdb-check" class="save-status" role="status"></span>
           </div>
           <p class="hint">
-            The only free route to the actual IMDb rating. A free key is
-            emailed by omdbapi.com.
+            Verified with OMDb before saving. Adds actual IMDb ratings via a free key
+            from omdbapi.com.
           </p>
         </div>
       </section>

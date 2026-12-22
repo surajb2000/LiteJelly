@@ -58,6 +58,7 @@ class AdminKeyTests(unittest.TestCase):
         self.page = self.context.new_page()
         self.page.set_default_timeout(5000)
         self.key_checks = []
+        self.provider_checks = []
         self.sign_in_ok = True
         self.account = {"configured": True, "username": "viewer", "has_key": True,
                         "has_password": True, "verified": False, "error": ""}
@@ -116,6 +117,16 @@ class AdminKeyTests(unittest.TestCase):
                 data = browse_map[req_path]
             else:
                 data = {"path": "", "parent": None, "entries": [{"name": "media", "path": "/media"}]}
+        elif parsed.path == "/api/admin/providers/check":
+            body = json.loads(route.request.post_data or "{}")
+            provider = body.get("provider")
+            self.provider_checks.append(provider)
+            if provider == "aniskip":
+                data = {"ok": False, "provider": provider, "state": "failed",
+                        "detail": "AniSkip server unreachable"}
+            else:
+                data = {"ok": True, "provider": provider, "state": "valid",
+                        "detail": f"{provider} is reachable."}
         elif parsed.path == "/api/admin/metadata/test":
             body = json.loads(route.request.post_data or "{}")
             self.key_checks.append((body.get("provider"), body.get("key")))
@@ -224,6 +235,7 @@ class AdminKeyTests(unittest.TestCase):
 
     def test_typing_a_key_is_not_called_ready(self):
         self.open_admin()
+        self.page.locator('[data-provider-row="tmdb"] [data-key-toggle="tmdb"]').last.click()
         field = self.page.locator("#tmdb_api_key")
         pill = self.page.locator("#tmdb-status")
         expect(pill).to_have_text("Needs key")
@@ -233,27 +245,40 @@ class AdminKeyTests(unittest.TestCase):
 
     def test_only_the_providers_answer_decides(self):
         self.open_admin()
+        self.page.locator('[data-provider-row="tmdb"] [data-key-toggle="tmdb"]').last.click()
         field = self.page.locator("#tmdb_api_key")
         pill = self.page.locator("#tmdb-status")
-        for key, shown in (("good", "Ready"), ("wrong", "Rejected"), ("offline", "Couldn\u2019t check")):
+        for key, shown in (("wrong", "Rejected"), ("offline", "Couldn\u2019t check"), ("good", "Ready")):
             with self.subTest(key=key):
                 field.fill(key)
-                field.press("Tab")
+                self.page.locator("#tmdb-test").click()
                 expect(pill).to_have_text(shown)
-        expect(self.page.locator("#tmdb-check")).to_contain_text("Could not reach")
+                if key == "offline":
+                    expect(self.page.locator("#tmdb-check")).to_contain_text("Could not reach")
+        expect(self.page.locator("#tmdb-drawer")).to_be_hidden()
 
     def test_a_saved_key_is_checked_when_the_page_opens(self):
         self.open_admin()
         expect(self.page.locator("#omdb-status")).to_have_text("Rejected")
-        expect(self.page.locator("#omdb-check")).to_contain_text("Invalid API key")
+        expect(self.page.locator('[data-provider-note="omdb"]').last).to_contain_text("Invalid API key")
         self.assertIn(("omdb", "saved-but-wrong"), self.key_checks)
         self.assertNotIn("tmdb", [provider for provider, _key in self.key_checks])
 
     def test_test_button_rechecks_the_same_key(self):
         self.open_admin()
+        self.page.locator('[data-provider-row="omdb"] [data-key-toggle="omdb"]').last.click()
         self.page.locator("#omdb-test").click()
         expect(self.page.locator("#omdb-status")).to_have_text("Rejected")
         self.assertEqual(self.key_checks.count(("omdb", "saved-but-wrong")), 2)
+
+    def test_provider_reachability_check_buttons(self):
+        self.open_admin()
+        self.page.locator('[data-check-provider="tvmaze"]').click()
+        expect(self.page.locator('[data-provider-note="tvmaze"]')).to_contain_text("reachable")
+        self.page.locator('[data-check-provider="aniskip"]').click()
+        expect(self.page.locator('[data-provider-pill="aniskip"]')).to_have_text("Unreachable")
+        expect(self.page.locator('[data-provider-note="aniskip"]')).to_contain_text("unreachable")
+        self.assertEqual(self.provider_checks, ["tvmaze", "aniskip"])
 
     def test_opensubtitles_is_ready_only_after_signing_in(self):
         self.open_admin()
@@ -330,12 +355,14 @@ class AdminKeyTests(unittest.TestCase):
         expect(anime_group).to_contain_text("AniSkip")
         expect(anime_group).not_to_contain_text("TVmaze")
 
+        self.page.locator('[data-provider-row="tmdb"] [data-key-toggle="tmdb"]').last.click()
         self.page.locator("#tmdb_api_key").fill("good")
         self.page.locator("#tmdb-test").click()
         tmdb_pills = self.page.locator('[data-provider-pill="tmdb"]')
         expect(tmdb_pills).to_have_count(2)
         expect(tmdb_pills.nth(0)).to_have_text("Ready")
         expect(tmdb_pills.nth(1)).to_have_text("Ready")
+        expect(self.page.locator("#tmdb-drawer")).to_be_hidden()
 
         self.page.locator('.tab[data-panel="panel-library"]').click()
         allow_box = self.page.locator("#allow_viewer_identify")

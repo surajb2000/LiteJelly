@@ -37,7 +37,7 @@ from .metadata import (
 )
 from .opensubtitles import Account as OpenSubtitlesAccount, OpenSubtitlesError
 from .paths import resolve_media_dir
-from .providers import check_key, download_local_artwork
+from .providers import ALL_PROVIDERS, KEY_PROVIDERS, check_key, check_provider, download_local_artwork
 from .store import ALL_USER_CATEGORIES, ProfileError, UnknownProfile
 
 log = logging.getLogger("litejelly.admin")
@@ -903,6 +903,27 @@ class AdminRoutes:
             h.send_api_error(HTTPStatus.BAD_REQUEST, "That does not look like an API key")
             return
         h.send_json(check_key(provider, key))
+
+    @staticmethod
+    def admin_provider_check(h, query):
+        """Check reachability (and API key validity when keyed) for any provider."""
+        if not h.require_admin(query, write=True):
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        provider = str(body.get("provider") or "").strip().lower()
+        if provider not in ALL_PROVIDERS:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Unknown provider")
+            return
+        key = str(body.get("key") or "").strip()
+        if not key and provider in KEY_PROVIDERS:
+            cfg = h.app.config
+            key = str(getattr(cfg, f"{provider}_api_key", "") or "").strip()
+        if key and (len(key) > 128 or any(ch.isspace() for ch in key)):
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "That does not look like an API key")
+            return
+        h.send_json(check_provider(provider, key=key))
 
     @staticmethod
     def admin_library_items(h, query):

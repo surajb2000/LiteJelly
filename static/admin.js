@@ -156,12 +156,32 @@
     showPanel(remembered && $(remembered) ? remembered : 'panel-general');
   }
 
-  // -- provider keys -------------------------------------------------------
+  // -- provider keys & reachability ----------------------------------------
 
-  // Only the provider's own answer may call a key ready; typing proves nothing.
+  // Only the provider's own answer may call a key or endpoint ready; typing proves nothing.
   var KEY_FIELDS = {
-    tmdb: { input: 'tmdb_api_key', pill: 'tmdb-status', note: 'tmdb-check', button: 'tmdb-test' },
-    omdb: { input: 'omdb_api_key', pill: 'omdb-status', note: 'omdb-check', button: 'omdb-test' }
+    tmdb: {
+      label: 'TMDb',
+      setting: 'tmdb_api_key',
+      input: 'tmdb_api_key',
+      drawer: 'tmdb-drawer',
+      pill: 'tmdb-status',
+      note: 'tmdb-check',
+      button: 'tmdb-test',
+      remove: 'tmdb-remove',
+      cancel: 'tmdb-cancel'
+    },
+    omdb: {
+      label: 'OMDb',
+      setting: 'omdb_api_key',
+      input: 'omdb_api_key',
+      drawer: 'omdb-drawer',
+      pill: 'omdb-status',
+      note: 'omdb-check',
+      button: 'omdb-test',
+      remove: 'omdb-remove',
+      cancel: 'omdb-cancel'
+    }
   };
   var KEY_LOOKS = {
     empty: ['Needs key', 'needs-key'],
@@ -171,6 +191,57 @@
     rejected: ['Rejected', 'rejected'],
     failed: ['Couldn\u2019t check', 'needs-key']
   };
+  var providerChecks = {};
+
+  function setProviderPills(provider, look) {
+    var pills = document.querySelectorAll('[data-provider-pill="' + provider + '"]');
+    for (var i = 0; i < pills.length; i++) {
+      pills[i].className = 'pill ' + look[1];
+      text(pills[i], look[0]);
+    }
+  }
+
+  function setProviderRowNotes(provider, msg, kind) {
+    var notes = document.querySelectorAll('[data-provider-note="' + provider + '"]');
+    for (var i = 0; i < notes.length; i++) {
+      notes[i].hidden = !msg;
+      notes[i].className = 'provider-note save-status' + (kind ? ' ' + kind : '');
+      text(notes[i], msg || '');
+    }
+  }
+
+  function setKeyButtonsLabel(provider, hasKey) {
+    var btns = document.querySelectorAll('[data-key-toggle="' + provider + '"]');
+    for (var i = 0; i < btns.length; i++) {
+      text(btns[i], hasKey ? 'Edit key' : 'Add key');
+    }
+  }
+
+  function toggleKeyDrawer(provider, triggerBtn, forceOpen) {
+    var field = KEY_FIELDS[provider];
+    var drawer = field && $(field.drawer);
+    if (!drawer) { return; }
+    var willOpen = typeof forceOpen === 'boolean' ? forceOpen : drawer.hidden;
+    // Close any other open key drawer so only one stays expanded at a time.
+    Object.keys(KEY_FIELDS).forEach(function (other) {
+      if (other !== provider && $(KEY_FIELDS[other].drawer)) {
+        $(KEY_FIELDS[other].drawer).hidden = true;
+      }
+    });
+    if (!willOpen) {
+      drawer.hidden = true;
+      return;
+    }
+    if (triggerBtn && triggerBtn.closest) {
+      var row = triggerBtn.closest('.provider');
+      if (row && row.parentNode) {
+        row.parentNode.insertBefore(drawer, row.nextSibling);
+      }
+    }
+    drawer.hidden = false;
+    var input = $(field.input);
+    if (input) { input.focus(); }
+  }
 
   function renderKey(provider) {
     var field = KEY_FIELDS[provider];
@@ -179,23 +250,16 @@
     var known = check && check.key === value;
     var current = !value ? 'empty' : (known ? check.state : 'unchecked');
     var look = KEY_LOOKS[current];
-    var pills = document.querySelectorAll('[data-provider-pill="' + provider + '"]');
-    if (pills && pills.length) {
-      for (var i = 0; i < pills.length; i++) {
-        pills[i].className = 'pill ' + look[1];
-        text(pills[i], look[0]);
-      }
-    } else {
-      var pill = $(field.pill);
-      if (pill) {
-        pill.className = 'pill ' + look[1];
-        text(pill, look[0]);
-      }
-    }
+    setProviderPills(provider, look);
+    setKeyButtonsLabel(provider, !!value);
+    if ($(field.remove)) { $(field.remove).hidden = !value; }
     var kind = current === 'valid' ? 'ok'
       : (current === 'rejected' || current === 'failed') ? 'error' : '';
-    showStatus(field.note, current === 'valid' ? 'Accepted by the provider.'
-      : (known ? check.detail : ''), kind);
+    var detail = current === 'valid' ? 'Accepted by ' + field.label + '.'
+      : (known ? check.detail : '');
+    showStatus(field.note, detail, kind);
+    setProviderRowNotes(provider, current === 'valid' ? '' : detail, kind);
+    text($(field.button), current === 'checking' ? 'Checking\u2026' : (value && known && check.saved ? 'Update key' : 'Add key'));
     $(field.button).disabled = !value || current === 'checking';
   }
 
@@ -203,35 +267,126 @@
     Object.keys(KEY_FIELDS).forEach(renderKey);
   }
 
-  function checkKey(provider, force) {
-    var value = $(KEY_FIELDS[provider].input).value.trim();
+  function updateSavedSnapshotKey(settingKey, value) {
+    if (!state.savedSnapshot) { return; }
+    try {
+      var snap = JSON.parse(state.savedSnapshot);
+      snap[settingKey] = value;
+      state.savedSnapshot = JSON.stringify(snap);
+    } catch (e) {}
+  }
+
+  function checkKey(provider, force, options) {
+    var field = KEY_FIELDS[provider];
+    var value = $(field.input).value.trim();
+    var saveOnValid = options && options.saveOnValid;
     var previous = state.keyChecks[provider];
     if (!value || (!force && previous && previous.key === value)) {
       renderKey(provider);
       return;
     }
-    var pending = { key: value, state: 'checking', detail: '' };
+    var pending = { key: value, state: 'checking', detail: '', saved: false };
     state.keyChecks[provider] = pending;
     renderKey(provider);
-    function settle(outcome, detail) {
+    var checkBtns = document.querySelectorAll('[data-check-provider="' + provider + '"]');
+    for (var i = 0; i < checkBtns.length; i++) {
+      checkBtns[i].disabled = true;
+      checkBtns[i].classList.add('is-spinning');
+    }
+    function stopSpin() {
+      for (var j = 0; j < checkBtns.length; j++) {
+        checkBtns[j].disabled = false;
+        checkBtns[j].classList.remove('is-spinning');
+      }
+    }
+    function settle(outcome, detail, saved) {
+      stopSpin();
       // A newer check for this provider owns the result.
       if (state.keyChecks[provider] !== pending) { return; }
-      state.keyChecks[provider] = { key: value, state: outcome, detail: detail };
+      state.keyChecks[provider] = { key: value, state: outcome, detail: detail, saved: !!saved };
       renderKey(provider);
     }
     request('POST', '/api/admin/metadata/test', { provider: provider, key: value })
       .then(function (result) {
         if (result.networkError) {
-          settle('failed', 'The check could not be sent.');
+          settle('failed', field.label + ' server is unreachable right now.', false);
           return;
         }
         var data = result.data || {};
-        if (result.ok && KEY_LOOKS[data.state]) {
-          settle(data.state, data.detail || '');
+        if (result.ok && data.state === 'valid') {
+          if (saveOnValid) {
+            var patch = {};
+            patch[field.setting] = value;
+            return request('POST', '/api/admin/settings', patch).then(function (savedRes) {
+              if (savedRes.ok) {
+                updateSavedSnapshotKey(field.setting, value);
+                settle('valid', '', true);
+                if ($(field.drawer)) { $(field.drawer).hidden = true; }
+                setProviderRowNotes(provider, field.label + ' key verified and saved.', 'ok');
+                syncDirtyState();
+              } else {
+                settle('failed', errorText(savedRes, 'Verified, but could not save key.'), false);
+              }
+            });
+          }
+          settle('valid', '', true);
+        } else if (result.ok && KEY_LOOKS[data.state]) {
+          settle(data.state, data.detail || '', false);
         } else {
-          settle('failed', errorText(result, 'The check failed.'));
+          settle('failed', errorText(result, field.label + ' server could not be checked.'), false);
         }
       });
+  }
+
+  function removeProviderKey(provider) {
+    var field = KEY_FIELDS[provider];
+    var patch = {};
+    patch[field.setting] = '';
+    request('POST', '/api/admin/settings', patch).then(function (res) {
+      if (!res.ok) {
+        showStatus(field.note, errorText(res, 'Could not remove key.'), 'error');
+        return;
+      }
+      $(field.input).value = '';
+      updateSavedSnapshotKey(field.setting, '');
+      delete state.keyChecks[provider];
+      if ($(field.drawer)) { $(field.drawer).hidden = true; }
+      renderKey(provider);
+      setProviderRowNotes(provider, '', '');
+      syncDirtyState();
+    });
+  }
+
+  function checkProviderReachability(provider) {
+    if (KEY_FIELDS[provider]) {
+      checkKey(provider, true, { saveOnValid: false });
+      return;
+    }
+    var token = (providerChecks[provider] || 0) + 1;
+    providerChecks[provider] = token;
+    var btns = document.querySelectorAll('[data-check-provider="' + provider + '"]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].disabled = true;
+      btns[i].classList.add('is-spinning');
+    }
+    setProviderPills(provider, ['Checking\u2026', 'unchecked']);
+    setProviderRowNotes(provider, '', '');
+    request('POST', '/api/admin/providers/check', { provider: provider }).then(function (result) {
+      for (var j = 0; j < btns.length; j++) {
+        btns[j].disabled = false;
+        btns[j].classList.remove('is-spinning');
+      }
+      if (providerChecks[provider] !== token) { return; }
+      var data = result.data || {};
+      if (!result.networkError && result.ok && data.ok) {
+        setProviderPills(provider, ['Ready', 'ready']);
+        setProviderRowNotes(provider, data.detail || 'Reachable.', 'ok');
+      } else {
+        setProviderPills(provider, ['Unreachable', 'rejected']);
+        var msg = result.networkError ? 'Could not reach server.' : (data.detail || errorText(result, 'Server unreachable.'));
+        setProviderRowNotes(provider, msg, 'error');
+      }
+    });
   }
 
   function checkSavedKeys() {
@@ -1938,8 +2093,25 @@
     $('omdb_api_key').addEventListener('input', syncProviderStatus);
     Object.keys(KEY_FIELDS).forEach(function (provider) {
       var field = KEY_FIELDS[provider];
-      $(field.input).addEventListener('change', function () { checkKey(provider, false); });
-      $(field.button).addEventListener('click', function () { checkKey(provider, true); });
+      $(field.button).addEventListener('click', function () { checkKey(provider, true, { saveOnValid: true }); });
+      if ($(field.remove)) {
+        $(field.remove).addEventListener('click', function () { removeProviderKey(provider); });
+      }
+      if ($(field.cancel)) {
+        $(field.cancel).addEventListener('click', function () {
+          if ($(field.drawer)) { $(field.drawer).hidden = true; }
+        });
+      }
+    });
+    document.querySelectorAll('[data-key-toggle]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        toggleKeyDrawer(btn.getAttribute('data-key-toggle'), btn);
+      });
+    });
+    document.querySelectorAll('[data-check-provider]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        checkProviderReachability(btn.getAttribute('data-check-provider'));
+      });
     });
     $('id-scope').addEventListener('change', fillIdentifyTargets);
     $('id-target').addEventListener('change', applyIdentifyDefaults);
