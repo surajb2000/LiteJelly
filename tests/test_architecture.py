@@ -103,12 +103,9 @@ AUTH_ENTRY_ROUTES = {
 
 SENSITIVE_ADMIN_WRITE_ROUTES = {
     "/api/subtitles/upload",
-    "/api/subtitles/fetch",
 }
 
-SENSITIVE_ADMIN_READ_ROUTES = {
-    "/api/subtitles/search",
-}
+SENSITIVE_ADMIN_READ_ROUTES = set()
 
 # Realistic anti-bloat ceiling for the TV/Library client payload
 # (index.html + stylesheets + scripts, excluding self-hosted fonts and /admin).

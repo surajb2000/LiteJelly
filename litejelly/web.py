@@ -353,9 +353,7 @@ class Application:
         self.images = ImageService(config.cache_dir, max_cache_bytes=image_bytes)
         self.static_dir = config.static_dir.resolve()
 
-        self.sessions = admin_accounts.SessionStore(
-            store_path=config.app_dir / "admin_sessions.json"
-        )
+        self.sessions = admin_accounts.SessionStore()
         self.throttle = admin_accounts.LoginThrottle()
         self.viewer_throttle = admin_accounts.LoginThrottle()
         self.quick_connect = admin_accounts.QuickConnectStore()
@@ -1909,16 +1907,33 @@ class Routes:
         Routes._save_subtitle_response(h, video, path, data, language, "added")
 
     @staticmethod
-    def subtitle_search(h, query):
-        """Ask OpenSubtitles what it has for this file.
+    def _authorize_subtitle_remote(h, *, download: bool) -> tuple[bool, dict | None]:
+        """Allow signed-in admins OR authorized viewers to use server-configured OpenSubtitles."""
+        if download and h.cross_site_write():
+            return False, None
+        is_admin = bool(
+            h.app.credentials is not None
+            and h.app.sessions.validate(admin_auth.session_token(h.headers))
+        )
+        viewer = h.current_viewer()
+        if is_admin:
+            return True, viewer
+        if h.app.viewer_auth_required() and viewer is None:
+            h.send_api_error(HTTPStatus.UNAUTHORIZED, "Sign in to search OpenSubtitles.")
+            return False, None
+        if download and viewer is not None and not viewer.get("can_download_subtitles", True):
+            h.send_api_error(HTTPStatus.FORBIDDEN,
+                             "OpenSubtitles downloads are disabled for your account.")
+            return False, None
+        return True, viewer
 
-        Admin-only like the upload, because the result of picking one is a
-        file written into a media folder, and because searching spends the
-        account's own rate limit.
-        """
-        if not h.require_admin(query, write=False):
+    @staticmethod
+    def subtitle_search(h, query):
+        """Ask OpenSubtitles what it has for this file using the server account."""
+        ok, viewer = Routes._authorize_subtitle_remote(h, download=False)
+        if not ok:
             return
-        video, path = h.app.resolve_video(query)
+        video, path = h.app.resolve_video(query, viewer=viewer)
         if video is None or path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return
@@ -1942,12 +1957,14 @@ class Routes:
     @staticmethod
     def subtitle_fetch(h, query):
         """Download one of those results and keep it beside the video."""
-        if not h.require_admin(query, write=True):
+        del query
+        ok, viewer = Routes._authorize_subtitle_remote(h, download=True)
+        if not ok:
             return
         body = h.read_json_body()
         if body is None:
             return
-        video, path = h.app.resolve_video({"id": [str(body.get("id") or "")]})
+        video, path = h.app.resolve_video({"id": [str(body.get("id") or "")]}, viewer=viewer)
         if path is None:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Video not found")
             return

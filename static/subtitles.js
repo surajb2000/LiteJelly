@@ -1063,8 +1063,12 @@
       try {
         const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: operation.signal });
         if (!session.current(operation)) return;
-        if (response.status === 401 || response.status === 403) {
-          el.searchStatus.textContent = 'Admin sign-in required to search OpenSubtitles — sign in at /admin.';
+        if (response.status === 401) {
+          el.searchStatus.textContent = 'Sign in to search OpenSubtitles.';
+          return;
+        }
+        if (response.status === 403) {
+          el.searchStatus.textContent = 'OpenSubtitles downloads are disabled for your account.';
           return;
         }
         body = await response.json();

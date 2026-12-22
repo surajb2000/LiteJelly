@@ -148,6 +148,7 @@ class ProgressStore:
                 allow_all_dirs          INTEGER NOT NULL DEFAULT 1,
                 allowed_roots_json      TEXT NOT NULL DEFAULT '[]',
                 allowed_categories_json TEXT NOT NULL DEFAULT '["movies","shows","anime","unrecognized"]',
+                can_download_subtitles  INTEGER NOT NULL DEFAULT 1,
                 disabled                INTEGER NOT NULL DEFAULT 0,
                 created_at              REAL NOT NULL,
                 updated_at              REAL NOT NULL
@@ -322,6 +323,9 @@ class ProgressStore:
                 updated_at   REAL NOT NULL
             )
         """)
+        user_cols = {row[1] for row in self._conn.execute("PRAGMA table_info(users)")}
+        if "can_download_subtitles" not in user_cols:
+            self._conn.execute("ALTER TABLE users ADD COLUMN can_download_subtitles INTEGER NOT NULL DEFAULT 1")
         ext_inst_cols = {row[1] for row in self._conn.execute("PRAGMA table_info(ext_installed)")}
         if "strict_hosts" not in ext_inst_cols:
             self._conn.execute("ALTER TABLE ext_installed ADD COLUMN strict_hosts INTEGER NOT NULL DEFAULT 0")
@@ -725,6 +729,7 @@ class ProgressStore:
             "allow_all_dirs": bool(row["allow_all_dirs"]),
             "allowed_roots": roots if isinstance(roots, list) else [],
             "allowed_categories": cats if isinstance(cats, list) else list(ALL_USER_CATEGORIES),
+            "can_download_subtitles": bool(row["can_download_subtitles"]) if "can_download_subtitles" in row.keys() else True,
             "disabled": bool(row["disabled"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
@@ -770,6 +775,7 @@ class ProgressStore:
         allow_all_dirs: bool = True,
         allowed_roots=(),
         allowed_categories=ALL_USER_CATEGORIES,
+        can_download_subtitles: bool = True,
     ) -> dict:
         uname = " ".join(str(username or "").split())
         if not uname or len(uname) < 2 or len(uname) > 32 or any(c.isspace() for c in uname):
@@ -807,13 +813,13 @@ class ProgressStore:
                 INSERT INTO users (
                     username, display_name, profile_id, role, password_hash,
                     allow_all_dirs, allowed_roots_json, allowed_categories_json,
-                    disabled, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                    can_download_subtitles, disabled, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
                 """,
                 (
                     uname, clean_display, profile_id, clean_role, password_hash,
                     1 if allow_all_dirs else 0, json.dumps(roots), json.dumps(cats),
-                    now, now,
+                    1 if can_download_subtitles else 0, now, now,
                 ),
             )
             row = self._conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -829,6 +835,7 @@ class ProgressStore:
         allow_all_dirs: bool | None = None,
         allowed_roots=None,
         allowed_categories=None,
+        can_download_subtitles: bool | None = None,
         disabled: bool | None = None,
     ) -> dict:
         now = time.time()
@@ -847,6 +854,7 @@ class ProgressStore:
             next_all = existing["allow_all_dirs"] if allow_all_dirs is None else (1 if allow_all_dirs else 0)
             next_roots = existing["allowed_roots_json"] if allowed_roots is None else json.dumps(self._clean_roots(allowed_roots))
             next_cats = existing["allowed_categories_json"] if allowed_categories is None else json.dumps(self._clean_categories(allowed_categories))
+            next_subs = existing["can_download_subtitles"] if can_download_subtitles is None else (1 if can_download_subtitles else 0)
             next_disabled = existing["disabled"] if disabled is None else (1 if disabled else 0)
 
             self._conn.execute(
@@ -854,11 +862,12 @@ class ProgressStore:
                 UPDATE users SET
                     display_name = ?, role = ?, password_hash = ?,
                     allow_all_dirs = ?, allowed_roots_json = ?,
-                    allowed_categories_json = ?, disabled = ?, updated_at = ?
+                    allowed_categories_json = ?, can_download_subtitles = ?,
+                    disabled = ?, updated_at = ?
                 WHERE id = ?
                 """,
                 (next_display, next_role, next_hash, next_all, next_roots,
-                 next_cats, next_disabled, now, user_id),
+                 next_cats, next_subs, next_disabled, now, user_id),
             )
             if password_hash or next_disabled:
                 self._conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
@@ -953,6 +962,7 @@ class ProgressStore:
                     "allow_all_dirs": True,
                     "allowed_roots": [],
                     "allowed_categories": list(ALL_USER_CATEGORIES),
+                    "can_download_subtitles": True,
                     "disabled": False,
                 }
 

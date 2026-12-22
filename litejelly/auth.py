@@ -177,77 +177,19 @@ def save_credentials(app_dir: Path, credentials: Credentials) -> None:
 
 # -- sessions -------------------------------------------------------------
 
-def _hash_session_token(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
 class SessionStore:
-    """Admin session store, optionally persisted as SHA-256 token hashes."""
+    """In-memory sessions. A restart signs everyone out, which is fine."""
 
-    def __init__(self, lifetime: float = SESSION_LIFETIME, store_path: Path | None = None):
+    def __init__(self, lifetime: float = SESSION_LIFETIME):
         self.lifetime = lifetime
-        self.store_path = Path(store_path) if store_path else None
         self._sessions: dict[str, tuple[str, float]] = {}
         self._lock = threading.Lock()
         self._last_sweep = time.time()
-        self._load()
-
-    def _load(self) -> None:
-        if self.store_path is None or not self.store_path.is_file():
-            return
-        try:
-            raw = json.loads(self.store_path.read_text(encoding="utf-8-sig"))
-        except (OSError, json.JSONDecodeError) as exc:
-            log.warning("Could not read %s: %s", self.store_path.name, exc)
-            return
-        if not isinstance(raw, dict):
-            return
-        now = time.time()
-        for key, value in raw.items():
-            if not isinstance(key, str) or not isinstance(value, (list, tuple)) or len(value) != 2:
-                continue
-            username, expires = value[0], value[1]
-            try:
-                exp = float(expires)
-            except (TypeError, ValueError):
-                continue
-            if isinstance(username, str) and username and exp > now:
-                self._sessions[key] = (username, exp)
-
-    def _save_locked(self) -> None:
-        if self.store_path is None:
-            return
-        if not self._sessions:
-            try:
-                self.store_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-            return
-        self.store_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.store_path.with_name(self.store_path.name + ".tmp")
-        payload = json.dumps({k: [u, exp] for k, (u, exp) in self._sessions.items()}, indent=2)
-        try:
-            handle = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(handle, "w", encoding="utf-8") as stream:
-                stream.write(payload)
-            os.replace(tmp, self.store_path)
-            try:
-                os.chmod(self.store_path, 0o600)
-            except OSError:
-                pass
-        except OSError as exc:
-            tmp.unlink(missing_ok=True)
-            log.warning("Could not persist %s: %s", self.store_path.name, exc)
-
-    def _lookup_key(self, token: str) -> str:
-        return _hash_session_token(token) if self.store_path is not None else token
 
     def create(self, username: str) -> str:
         token = secrets.token_urlsafe(32)
-        key = self._lookup_key(token)
         with self._lock:
-            self._sessions[key] = (username, time.time() + self.lifetime)
-            self._save_locked()
+            self._sessions[token] = (username, time.time() + self.lifetime)
         return token
 
     def validate(self, token: str | None) -> str | None:
@@ -255,32 +197,27 @@ class SessionStore:
             return None
         self._maybe_sweep()
         now = time.time()
-        key = self._lookup_key(token)
         with self._lock:
-            entry = self._sessions.get(key)
+            entry = self._sessions.get(token)
             if entry is None:
                 return None
             username, expires = entry
             if expires < now:
-                self._sessions.pop(key, None)
-                self._save_locked()
+                self._sessions.pop(token, None)
                 return None
             # Sliding expiry: active use keeps a session alive.
-            self._sessions[key] = (username, now + self.lifetime)
+            self._sessions[token] = (username, now + self.lifetime)
             return username
 
     def revoke(self, token: str | None) -> None:
         if not token:
             return
-        key = self._lookup_key(token)
         with self._lock:
-            if self._sessions.pop(key, None) is not None:
-                self._save_locked()
+            self._sessions.pop(token, None)
 
     def revoke_all(self) -> None:
         with self._lock:
             self._sessions.clear()
-            self._save_locked()
 
     def count(self) -> int:
         with self._lock:
@@ -293,10 +230,8 @@ class SessionStore:
                 return
             self._last_sweep = now
             expired = [key for key, (_, exp) in self._sessions.items() if exp < now]
-            if expired:
-                for key in expired:
-                    self._sessions.pop(key, None)
-                self._save_locked()
+            for key in expired:
+                self._sessions.pop(key, None)
 
 
 # -- brute force protection ----------------------------------------------

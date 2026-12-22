@@ -1214,6 +1214,7 @@ class AdminRoutes:
                 allow_all_dirs=bool(body.get("allow_all_dirs", True)),
                 allowed_roots=body.get("allowed_roots") or (),
                 allowed_categories=body.get("allowed_categories") or ALL_USER_CATEGORIES,
+                can_download_subtitles=bool(body.get("can_download_subtitles", True)),
             )
         except ProfileError as exc:
             h.send_api_error(HTTPStatus.BAD_REQUEST, str(exc))
@@ -1254,6 +1255,7 @@ class AdminRoutes:
                 allow_all_dirs=bool(body["allow_all_dirs"]) if "allow_all_dirs" in body else None,
                 allowed_roots=body.get("allowed_roots") if "allowed_roots" in body else None,
                 allowed_categories=body.get("allowed_categories") if "allowed_categories" in body else None,
+                can_download_subtitles=bool(body["can_download_subtitles"]) if "can_download_subtitles" in body else None,
                 disabled=bool(body["disabled"]) if "disabled" in body else None,
             )
         except UnknownProfile:

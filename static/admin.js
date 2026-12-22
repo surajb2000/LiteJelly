@@ -1273,8 +1273,27 @@
     var scope = user.allow_all_dirs ? 'all folders' : ((user.allowed_roots || []).length + ' folder(s)');
     var cats = (user.allowed_categories || []).join(', ');
     var stateText = user.disabled ? ' [disabled]' : '';
+    var subText = user.can_download_subtitles === false ? 'no subtitles' : 'subtitles';
     info.textContent = user.display_name + ' (@' + user.username + ') — ' +
-      user.role + ', ' + scope + ' [' + cats + ']' + stateText;
+      user.role + ', ' + scope + ', ' + subText + ' [' + cats + ']' + stateText;
+    var subToggle = document.createElement('button');
+    subToggle.type = 'button';
+    subToggle.className = 'btn';
+    var subsAllowed = user.can_download_subtitles !== false;
+    subToggle.textContent = subsAllowed ? 'Subtitles: On' : 'Subtitles: Off';
+    subToggle.addEventListener('click', function () {
+      request('POST', '/api/admin/users/update', {
+        id: user.id,
+        can_download_subtitles: !subsAllowed
+      }).then(function (result) {
+        if (!result.ok) {
+          showStatus('user-status', errorText(result, 'Update failed'), 'error');
+          return;
+        }
+        loadUsers();
+        showStatus('user-status', (subsAllowed ? 'Disabled' : 'Enabled') + ' OpenSubtitles for ' + user.username, 'ok');
+      });
+    });
     var toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.className = 'btn';
@@ -1311,6 +1330,7 @@
       });
     });
     row.appendChild(info);
+    row.appendChild(subToggle);
     row.appendChild(toggle);
     row.appendChild(remove);
     return row;
@@ -1369,7 +1389,8 @@
         role: $('user-new-role').value,
         allow_all_dirs: allowAll,
         allowed_roots: allowAll ? [] : roots,
-        allowed_categories: cats
+        allowed_categories: cats,
+        can_download_subtitles: !$('user-new-subtitles') || $('user-new-subtitles').checked
       }).then(function (result) {
         if (!result.ok) {
           showStatus('user-status', errorText(result, 'Could not create user'), 'error');

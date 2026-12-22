@@ -360,16 +360,19 @@ class RouteTests(unittest.TestCase):
         self.web = (package / "web.py").read_text(encoding="utf-8")
         self.admin = (package / "admin_routes.py").read_text(encoding="utf-8")
 
-    def test_fetching_requires_an_admin_session(self):
+    def test_fetching_gates_viewer_or_admin_with_permission(self):
         handler = self.web[self.web.index("def subtitle_fetch"):]
-        self.assertIn("h.require_admin(query, write=True)",
+        self.assertIn("Routes._authorize_subtitle_remote(h, download=True)",
                       handler[:handler.index("read_json_body")])
+        auth_helper = self.web[self.web.index("def _authorize_subtitle_remote"):self.web.index("def subtitle_search")]
+        self.assertIn("h.cross_site_write()", auth_helper)
+        self.assertIn("can_download_subtitles", auth_helper)
 
-    def test_searching_requires_an_admin_session(self):
-        # Picking a result writes a file, and searching spends the account's
-        # own rate limit.
+    def test_searching_uses_viewer_or_admin_authorization(self):
         handler = self.web[self.web.index("def subtitle_search"):]
-        self.assertIn("h.require_admin(query", handler[:handler.index("resolve_video")])
+        self.assertIn("Routes._authorize_subtitle_remote(h, download=False)",
+                      handler[:handler.index("resolve_video")])
+        self.assertIn("viewer=viewer", handler[:handler.index("if video is None")])
 
     def test_a_downloaded_file_is_saved_through_save_sidecar(self):
         handler = self.web[self.web.index("def subtitle_fetch"):]

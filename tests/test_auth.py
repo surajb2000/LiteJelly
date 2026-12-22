@@ -193,22 +193,6 @@ class SessionTests(unittest.TestCase):
         time.sleep(0.1)
         self.assertIsNone(store.validate(token))
 
-    def test_persisted_sessions_survive_restart_and_hash_tokens(self):
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "admin_sessions.json"
-            store = auth.SessionStore(lifetime=60, store_path=path)
-            token = store.create("admin")
-            self.assertTrue(path.is_file())
-            self.assertNotIn(token, path.read_text(encoding="utf-8"))
-
-            reloaded = auth.SessionStore(lifetime=60, store_path=path)
-            self.assertEqual(reloaded.validate(token), "admin")
-
-            reloaded.revoke_all()
-            self.assertIsNone(auth.SessionStore(lifetime=60, store_path=path).validate(token))
-
     def test_use_extends_the_session(self):
         store = auth.SessionStore(lifetime=0.3)
         token = store.create("admin")

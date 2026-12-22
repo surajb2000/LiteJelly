@@ -560,3 +560,74 @@ class UserAuthHttpTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(ok_body["user"]["display_name"], "Alice W.")
 
+    def test_viewer_opensubtitles_permission_and_no_admin_session_file(self):
+        from litejelly.opensubtitles import Candidate
+        from unittest import mock
+
+        admin_cookie = self._admin_login()
+        self.assertFalse((self.app.config.app_dir / "admin_sessions.json").exists())
+
+        # Enable User Mode and create viewer with OpenSubtitles download disabled.
+        st, _, _ = self._req("POST", "/api/admin/settings", {"require_viewer_login": True},
+                             cookie=admin_cookie, extra=WRITE_HEADERS)
+        self.assertEqual(st, 200)
+        st, created, _ = self._req(
+            "POST", "/api/admin/users",
+            {
+                "username": "subuser",
+                "password": "sub-password-1",
+                "can_download_subtitles": False,
+            },
+            cookie=admin_cookie, extra=WRITE_HEADERS,
+        )
+        self.assertEqual(st, 200)
+        user_id = created["user"]["id"]
+        self.assertFalse(created["user"]["can_download_subtitles"])
+
+        _, _, set_cookie = self._req(
+            "POST", "/api/auth/login",
+            {"username": "subuser", "password": "sub-password-1"},
+        )
+        viewer_cookie = set_cookie.split(";")[0]
+
+        # Unauthenticated search is rejected.
+        st, _, _ = self._req("GET", f"/api/subtitles/search?id={self.anime_video.id}&q=test")
+        self.assertEqual(st, 401)
+
+        # Signed-in viewer (NO admin cookie) can search, even with downloads disabled.
+        fake_results = [Candidate(42, "en", "Test.Release", 100, False, True, "up")]
+        with mock.patch.object(self.app.opensubtitles, "search", return_value=fake_results):
+            st, body, _ = self._req(
+                "GET", f"/api/subtitles/search?id={self.anime_video.id}&q=test",
+                cookie=viewer_cookie,
+            )
+            self.assertEqual(st, 200)
+            self.assertEqual(body["results"][0]["file_id"], 42)
+
+        # Download is blocked while can_download_subtitles is False.
+        st, _, _ = self._req(
+            "POST", "/api/subtitles/fetch",
+            {"id": self.anime_video.id, "file_id": 42, "language": "en"},
+            cookie=viewer_cookie,
+        )
+        self.assertEqual(st, 403)
+
+        # Admin enables OpenSubtitles downloads -> viewer fetch succeeds without admin login.
+        st, _, _ = self._req(
+            "POST", "/api/admin/users/update",
+            {"id": user_id, "can_download_subtitles": True},
+            cookie=admin_cookie, extra=WRITE_HEADERS,
+        )
+        self.assertEqual(st, 200)
+        with mock.patch.object(
+            self.app.opensubtitles, "download",
+            return_value=(b"1\n00:00:01,000 --> 00:00:02,000\nHello\n", "test.srt"),
+        ):
+            st, body, _ = self._req(
+                "POST", "/api/subtitles/fetch",
+                {"id": self.anime_video.id, "file_id": 42, "language": "en"},
+                cookie=viewer_cookie,
+            )
+            self.assertEqual(st, 200)
+            self.assertTrue(body["ok"])
+
