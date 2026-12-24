@@ -269,7 +269,7 @@
       bytes: 0, throughputBps: 0, streamTtfbMs: null,
       reconnects: 0, lastReconnectAt: 0,
       stallChecks: 0, lastStallCheckAt: 0, lastTimeJumpSec: 0,
-      lastFallback: '', sampleAt: 0, sampleBytes: 0,
+      lastFallback: '', hlsWarnCount: 0, hlsLastWarn: '', sampleAt: 0, sampleBytes: 0,
       appliedOffset: null, timelineBias: 0,
       videoStartPts: null, audioStartPts: null, avDeltaMs: null
     };
@@ -293,6 +293,8 @@
       metrics.lastStallCheckAt = 0;
       metrics.lastTimeJumpSec = 0;
       metrics.lastFallback = '';
+      metrics.hlsWarnCount = 0;
+      metrics.hlsLastWarn = '';
       metrics.sampleAt = 0;
       metrics.sampleBytes = 0;
       resetClockMetrics();
@@ -971,6 +973,8 @@
         bufferedRanges: allBufferedRanges(),
         lastDataAgeMs: mse.lastData ? Math.max(0, Date.now() - mse.lastData) : null,
         lastFallback: metrics.lastFallback,
+        hlsWarnCount: metrics.hlsWarnCount,
+        hlsLastWarn: metrics.hlsLastWarn,
         appliedOffset: metrics.appliedOffset,
         timelineBias: metrics.timelineBias,
         videoStartPts: metrics.videoStartPts,

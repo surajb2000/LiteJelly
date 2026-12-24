@@ -379,6 +379,7 @@
         reconnects: 0, lastReconnectAt: 0, stallChecks: 0, lastStallCheckAt: 0,
         queueDepth: 0, bufferAhead: 0, bufferedRange: null, bufferedRanges: [],
         lastDataAgeMs: null, lastFallback: '',
+        hlsWarnCount: 0, hlsLastWarn: '',
         appliedOffset: null, videoStartPts: null, audioStartPts: null, avDeltaMs: null
       };
       const quality = readPlaybackQuality(video);
@@ -508,8 +509,13 @@
       const droppedTotal = quality.total
         ? quality.dropped + '/' + quality.total + ' dropped'
         : '0 dropped';
-      addRow(grid, 'Stability', droppedTotal + ' · ' + counters.waitingCount + ' rebuffers · ' +
-        net.reconnects + ' reconnects');
+      let stabilityText = droppedTotal + ' · ' + counters.waitingCount + ' rebuffers · ' +
+        net.reconnects + ' reconnects';
+      if (net.hlsWarnCount > 0) {
+        stabilityText += ' · ' + net.hlsWarnCount + ' HLS warn' +
+          (net.hlsLastWarn ? ' (' + net.hlsLastWarn + ')' : '');
+      }
+      addRow(grid, 'Stability', stabilityText);
     }
 
     return {

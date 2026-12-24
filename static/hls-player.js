@@ -211,7 +211,13 @@
         hls.sessionRecoveries = 0;
       });
       inst.on(Hls.Events.ERROR, (ev, data) => {
-        if (serial !== hls.serial || !data || !data.fatal) return;
+        if (serial !== hls.serial || !data) return;
+        if (!data.fatal) {
+          const detail = data.details || data.type || 'warning';
+          metrics.hlsWarnCount = (metrics.hlsWarnCount || 0) + 1;
+          metrics.hlsLastWarn = String(detail);
+          return;
+        }
         const status = data.response && data.response.code;
         if (plan.ext_hls_vod && status >= 400) {
           if (ctx.showBuffering) ctx.showBuffering(false);
