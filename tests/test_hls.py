@@ -156,7 +156,71 @@ class HlsUnitTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("-f") + 1], "hls")
         self.assertEqual(cmd[cmd.index("-hls_segment_type") + 1], "fmp4")
         self.assertEqual(cmd[cmd.index("-hls_fmp4_init_filename") + 1], "init.mp4")
+        self.assertEqual(cmd[cmd.index("-hls_segment_options") + 1], "movflags=+skip_sidx")
         self.assertIn("temp_file", cmd[cmd.index("-hls_flags") + 1])
+
+    def test_build_hls_command_preserves_monotonic_pts_on_open_gop_segments(self):
+        import shutil
+        import subprocess
+
+        tools = FFmpegTools(ROOT)
+        if not tools.available or not shutil.which("ffprobe"):
+            self.skipTest("ffmpeg/ffprobe not available")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "open_gop.mkv"
+            probe_enc = subprocess.run(
+                [
+                    tools.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                    "-f", "lavfi", "-i", "testsrc=size=160x90:rate=24000/1001:duration=10",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=10",
+                    "-c:v", "libx264", "-preset", "veryfast",
+                    "-x264-params", "open-gop=1:bframes=3:b-pyramid=normal:keyint=96:min-keyint=48",
+                    "-c:a", "aac", "-b:a", "96k",
+                    str(src),
+                ],
+                capture_output=True, text=True,
+            )
+            if probe_enc.returncode != 0:
+                self.skipTest(f"libx264 encoder unavailable: {probe_enc.stderr.strip()}")
+            out_dir = root / "hls"
+            out_dir.mkdir()
+            plan = PlaybackPlan(
+                mode="remux", video_action="copy", audio_action="copy",
+                reason="remux", seekable=True,
+            )
+            info = MediaInfo(
+                duration=10.0, container="matroska", video_codec="h264",
+                audio_codec="aac", has_b_frames=3, fps=24000 / 1001, probed=True,
+            )
+            cmd = tools.build_hls_command(
+                src, plan, TranscodeSettings(), out_dir,
+                start=0.0, info=info, segment_seconds=4,
+            )
+            subprocess.run(cmd, check=True)
+            segs = sorted(out_dir.glob("seg_*.m4s"))
+            self.assertGreaterEqual(len(segs), 2)
+            combined = root / "combined.mp4"
+            combined.write_bytes(
+                (out_dir / "init.mp4").read_bytes()
+                + b"".join(seg.read_bytes() for seg in segs)
+            )
+            out = subprocess.check_output(
+                [
+                    "ffprobe", "-v", "error", "-select_streams", "v:0",
+                    "-show_entries", "frame=pts_time", "-of", "json", str(combined),
+                ],
+                text=True,
+            )
+            pts = [float(f["pts_time"]) for f in json.loads(out)["frames"] if "pts_time" in f]
+            self.assertGreater(len(pts), 200)
+            frame_dur = 1001 / 24000
+            bad = [
+                (i, round((pts[i] - pts[i - 1]) * 1000, 1))
+                for i in range(1, len(pts))
+                if abs((pts[i] - pts[i - 1]) - frame_dur) > 0.008
+            ]
+            self.assertEqual(bad, [], f"Non-uniform frame PTS across HLS segments: {bad}")
 
     def test_hls_manager_evicts_inactive_lru_and_behind_playhead_segments(self):
         with tempfile.TemporaryDirectory() as td:

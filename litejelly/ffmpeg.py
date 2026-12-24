@@ -653,6 +653,10 @@ class FFmpegTools:
             "-hls_playlist_type", "event",
             "-hls_segment_type", "fmp4",
             "-hls_fmp4_init_filename", "init.mp4",
+            # FFmpeg's fMP4 HLS muxer overwrites Sample 0's trun CTS offset at
+            # open-GOP segment boundaries when writing per-segment sidx boxes,
+            # causing out-of-order frame flashes. HLS playlists do not use sidx.
+            "-hls_segment_options", "movflags=+skip_sidx",
             "-hls_flags", "independent_segments+temp_file",
             "-hls_segment_filename", str(output_dir / "seg_%05d.m4s"),
             str(output_dir / "stream.m3u8"),
