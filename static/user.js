@@ -64,6 +64,9 @@
     trackerAppForm: $('#tracker-app-form'),
     trackerAppHeading: $('#tracker-app-heading'),
     trackerAppHint: $('#tracker-app-hint'),
+    trackerCbWrap: $('#tracker-cb-wrap'),
+    trackerAppCb: $('#tracker-app-cb'),
+    trackerAppCopyCb: $('#tracker-app-copy-cb'),
     trackerAppId: $('#tracker-app-id'),
     trackerAppSecretWrap: $('#tracker-app-secret-wrap'),
     trackerAppSecret: $('#tracker-app-secret'),
@@ -297,14 +300,38 @@
     if (el.trackerAppHeading) el.trackerAppHeading.textContent = labels[provider] || 'API credentials';
     const cbUrl = window.location.origin + '/api/trackers/callback?provider=' + provider;
     if (el.trackerAppHint) {
+      el.trackerAppHint.replaceChildren();
+      const addLink = (href, text) => {
+        const a = document.createElement('a');
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = text;
+        return a;
+      };
       if (provider === 'trakt') {
-        el.trackerAppHint.textContent = 'Create your own app on trakt.tv/oauth/applications and paste its Client ID & Client Secret here.';
+        el.trackerAppHint.append(
+          '1. Open ',
+          addLink('https://trakt.tv/oauth/applications', 'trakt.tv/oauth/applications'),
+          ' and create an app (redirect URI is optional for TV/device sign-in). 2. Paste its Client ID & Client Secret below.'
+        );
       } else if (provider === 'anilist') {
-        el.trackerAppHint.textContent = 'Set redirect URI to https://anilist.co/api/v2/oauth/pin (no LAN IP or secret needed for token copy) or ' + cbUrl + ' for popup OAuth.';
+        el.trackerAppHint.append(
+          '1. Open ',
+          addLink('https://anilist.co/settings/developer', 'anilist.co/settings/developer'),
+          ' and set redirect URI to https://anilist.co/api/v2/oauth/pin (no LAN IP needed) or the URL below for popup OAuth.'
+        );
       } else {
-        el.trackerAppHint.textContent = 'When registering your app on myanimelist.net/apiconfig, set its App Redirect URL to: ' + cbUrl;
+        el.trackerAppHint.append(
+          '1. Open ',
+          addLink('https://myanimelist.net/apiconfig', 'myanimelist.net/apiconfig'),
+          ' and create an app with the App Redirect URL below. Keep it in sync if your LAN IP changes (prefer litejelly.local).'
+        );
       }
     }
+    if (el.trackerCbWrap) el.trackerCbWrap.hidden = (provider === 'trakt');
+    if (el.trackerAppCb) el.trackerAppCb.textContent = cbUrl;
+    if (el.trackerAppCopyCb) el.trackerAppCopyCb.textContent = 'Copy';
     if (el.trackerAppSecretWrap) el.trackerAppSecretWrap.hidden = (provider === 'mal');
     if (el.trackerAppId) el.trackerAppId.value = cap.custom_client_id || '';
     if (el.trackerAppSecret) {
@@ -636,6 +663,19 @@
     });
   }
 
+  if (el.trackerAppCopyCb) {
+    el.trackerAppCopyCb.addEventListener('click', () => {
+      const txt = el.trackerAppCb ? el.trackerAppCb.textContent.trim() : '';
+      if (!txt) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => {
+          el.trackerAppCopyCb.textContent = 'Copied!';
+          setTimeout(() => { el.trackerAppCopyCb.textContent = 'Copy'; }, 1600);
+        }).catch(() => {});
+      }
+    });
+  }
+
   if (el.trackerAppForm) {
     el.trackerAppForm.addEventListener('submit', async event => {
       event.preventDefault();
@@ -657,6 +697,7 @@
         if (el.trackerAppSecret) el.trackerAppSecret.value = '';
         el.trackerAppForm.hidden = true;
         await loadTrackers();
+        setStatus(el.trackerQueueNote, 'Saved API credentials. Click Connect to sign in.', false);
       } else {
         setStatus(el.trackerQueueNote, (data && data.error) || 'Failed to save API credentials', true);
       }

@@ -173,6 +173,13 @@
     <form id="tracker-app-form" class="user-subform token-box" hidden>
       <h3 id="tracker-app-heading">API credentials</h3>
       <p class="hint" id="tracker-app-hint"></p>
+      <div class="tracker-cb-wrap" id="tracker-cb-wrap" hidden>
+        <span class="field-label">Redirect URL</span>
+        <div class="tracker-cb-row">
+          <code id="tracker-app-cb" class="tracker-cb-code"></code>
+          <button type="button" class="btn" id="tracker-app-copy-cb">Copy</button>
+        </div>
+      </div>
       <div class="field">
         <label for="tracker-app-id">Client ID</label>
         <input type="text" id="tracker-app-id" autocomplete="off" spellcheck="false" required>

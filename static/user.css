@@ -105,6 +105,18 @@
   flex-wrap: wrap;
   margin-top: var(--space-3);
 }
+.tracker-cb-wrap { margin-bottom: var(--space-3); }
+.tracker-cb-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.tracker-cb-code {
+  flex: 1 1 220px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 0.8rem;
+  word-break: break-all;
+}
 
 .chip-group {
   display: flex;
