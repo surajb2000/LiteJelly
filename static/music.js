@@ -240,6 +240,31 @@
     renderQueue();
   }
 
+  function appendToQueue(tracks, label) {
+    if (!tracks || !tracks.length) { return; }
+    if (!state.queue.length || state.queueIndex < 0) {
+      startQueue(tracks, 0, false);
+      return;
+    }
+    state.queue = state.queue.concat(tracks);
+    renderQueue();
+    showToast('Added ' + tracks.length + (tracks.length === 1 ? ' track' : ' tracks') + (label ? ' from ' + label : '') + ' to queue');
+  }
+
+  function clearQueue() {
+    if (!state.queue.length) { return; }
+    var cur = state.queue[state.queueIndex];
+    if (cur) {
+      state.queue = [cur];
+      state.queueIndex = 0;
+    } else {
+      state.queue = [];
+      state.queueIndex = -1;
+    }
+    renderQueue();
+    showToast('Queue cleared');
+  }
+
   function initHeader() {
     var cats = [];
     try { cats = JSON.parse(sessionStorage.getItem('lj_nav') || '[]') || []; } catch (e) { cats = []; }
@@ -373,6 +398,13 @@
       meta.appendChild(document.createTextNode(' '));
       meta.appendChild(pill);
     }
+    if (track.needs_transcode) {
+      var tc = document.createElement('span');
+      tc.className = 'quality-pill is-transcode';
+      tc.appendChild(document.createTextNode('Transcode'));
+      meta.appendChild(document.createTextNode(' '));
+      meta.appendChild(tc);
+    }
     dur.appendChild(document.createTextNode(track.duration > 0 ? formatTime(track.duration) : '—'));
 
     row.appendChild(num);
@@ -429,6 +461,13 @@
   }
 
   function renderAlbums() {
+    var banner = $('artist-banner');
+    if (banner) {
+      banner.hidden = !state.activeArtistName;
+      if (state.activeArtistName && $('artist-banner-name')) {
+        $('artist-banner-name').textContent = state.activeArtistName;
+      }
+    }
     var grid = $('albums-grid');
     clear(grid);
     var items = state.albums.filter(function (alb) {
@@ -520,6 +559,7 @@
     tracks.forEach(function (t, idx) { list.appendChild(buildTrackRow(t, idx, tracks)); });
     $('album-play-all').onclick = function () { startQueue(tracks, 0, false); };
     $('album-shuffle').onclick = function () { startQueue(tracks, 0, true); };
+    if ($('album-queue-add')) { $('album-queue-add').onclick = function () { appendToQueue(tracks, album.title); }; }
     $('panel-albums').hidden = true;
     $('panel-artists').hidden = true;
     $('panel-tracks').hidden = true;
@@ -581,6 +621,7 @@
     });
     $('pl-play-all').onclick = function () { startQueue(tracks, 0, false); };
     $('pl-shuffle').onclick = function () { startQueue(tracks, 0, true); };
+    if ($('pl-queue-add')) { $('pl-queue-add').onclick = function () { appendToQueue(tracks, pl.name); }; }
     $('pl-delete').onclick = function () {
       apiPost('/api/music/playlists', { action: 'delete', id: pl.id }).then(function (res) {
         if (res.ok) {
@@ -835,10 +876,19 @@
     if ($('np-artist')) { $('np-artist').textContent = track.artist + ' \u00b7 ' + track.album; }
     if ($('np-quality')) {
       var q = $('np-quality');
+      var audioEl = $('music-audio');
+      var isTranscoded = !!(track.needs_transcode || (audioEl && audioEl.dataset.transcoded));
+      var parts = [];
       if (track.quality_badge) {
+        parts.push(track.hi_res ? ('HI-RES \u00b7 ' + track.quality_badge) : track.quality_badge);
+      }
+      if (isTranscoded) {
+        parts.push('Transcoded (' + preferredTranscode(track).toUpperCase() + ')');
+      }
+      if (parts.length) {
         q.hidden = false;
-        q.className = 'quality-pill' + (track.hi_res ? ' is-hires' : '');
-        q.textContent = track.hi_res ? ('HI-RES \u00b7 ' + track.quality_badge) : track.quality_badge;
+        q.className = 'quality-pill' + (isTranscoded ? ' is-transcode' : (track.hi_res ? ' is-hires' : ''));
+        q.textContent = parts.join(' \u00b7 ');
       } else {
         q.hidden = true;
       }
@@ -1035,6 +1085,14 @@
       $('queue-drawer').hidden = true;
       $('mp-queue-btn').setAttribute('aria-expanded', 'false');
     });
+    if ($('queue-clear')) { $('queue-clear').addEventListener('click', clearQueue); }
+    if ($('np-queue-clear')) { $('np-queue-clear').addEventListener('click', clearQueue); }
+    if ($('artist-back-btn')) {
+      $('artist-back-btn').addEventListener('click', function () {
+        state.activeArtistName = '';
+        setTab('artists');
+      });
+    }
 
     audio.addEventListener('play', function () { syncPlayButtons(true); });
     audio.addEventListener('pause', function () { syncPlayButtons(false); scheduleSaveState(); });
@@ -1044,6 +1102,7 @@
       if (cur && !audio.dataset.transcoded) {
         state.seekOffset = isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : 0;
         audio.dataset.transcoded = '1';
+        syncNowPlayingMeta(cur);
         audio.src = streamUrl(cur.id, preferredTranscode(cur), state.seekOffset);
         if (state.wantPlay) {
           audio.play().catch(function () {});

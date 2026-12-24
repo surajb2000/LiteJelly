@@ -79,6 +79,7 @@
           <div class="album-actions">
             <button type="button" class="music-btn primary" id="album-play-all">Play all</button>
             <button type="button" class="music-btn" id="album-shuffle">Shuffle</button>
+            <button type="button" class="music-btn" id="album-queue-add">+ Queue</button>
           </div>
         </div>
       </div>
@@ -90,6 +91,10 @@
     </section>
 
     <section id="panel-albums" hidden>
+      <div id="artist-banner" class="artist-banner" hidden>
+        <button type="button" class="music-btn" id="artist-back-btn">&#8249; All artists</button>
+        <strong id="artist-banner-name"></strong>
+      </div>
       <div id="albums-grid" class="music-grid" role="list"></div>
     </section>
 
@@ -116,6 +121,7 @@
           <div class="album-actions">
             <button type="button" class="music-btn primary" id="pl-play-all">Play all</button>
             <button type="button" class="music-btn" id="pl-shuffle">Shuffle</button>
+            <button type="button" class="music-btn" id="pl-queue-add">+ Queue</button>
             <button type="button" class="music-btn danger" id="pl-delete">Delete</button>
           </div>
         </div>
@@ -146,7 +152,10 @@
   <aside id="queue-drawer" class="queue-drawer" aria-label="Up next queue" hidden>
     <div class="queue-head">
       <h2>Up next</h2>
-      <button type="button" class="icon-btn" id="queue-close" aria-label="Close queue">&#10005;</button>
+      <div class="queue-head-actions">
+        <button type="button" class="music-btn queue-clear-btn" id="queue-clear">Clear</button>
+        <button type="button" class="icon-btn" id="queue-close" aria-label="Close queue">&#10005;</button>
+      </div>
     </div>
     <div id="queue-list" class="queue-list" role="list"></div>
   </aside>
@@ -214,6 +223,9 @@
             <button type="button" class="music-tab" role="tab" id="np-tab-lyrics" aria-selected="false">Lyrics</button>
           </div>
           <div id="np-queue-panel" class="np-panel">
+            <div class="np-queue-bar">
+              <button type="button" class="music-btn queue-clear-btn" id="np-queue-clear">Clear queue</button>
+            </div>
             <div id="np-queue-list" class="queue-list" role="list"></div>
           </div>
           <div id="np-lyrics-panel" class="np-panel" hidden>

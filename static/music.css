@@ -142,6 +142,12 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
 @media (hover: hover) { .lyric-line.is-seekable:hover { color: var(--text-primary); background: var(--hover-bg); } }
 .quality-pill { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: var(--radius-pill); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.02em; background: var(--surface-low); border: 1px solid var(--card-border); color: var(--text-secondary); white-space: nowrap; }
 .quality-pill.is-hires { background: var(--accent-tint); border-color: var(--accent); color: var(--accent); }
+.quality-pill.is-transcode { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: #fbbf24; }
+.artist-banner { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.artist-banner strong { font-family: var(--font-display); font-size: 1.05rem; }
+.queue-head-actions { display: flex; align-items: center; gap: 8px; }
+.queue-clear-btn { min-height: 32px; padding: 4px 12px; font-size: var(--fs-meta); }
+.np-queue-bar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
 .mp-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .queue-row-wrap { display: flex; align-items: center; gap: 4px; }
 .queue-row-wrap .track-row { flex: 1; min-width: 0; }
