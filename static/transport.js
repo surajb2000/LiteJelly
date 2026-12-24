@@ -552,6 +552,25 @@
       if (serial !== mse.serial || !active()) return false;
       try {
         buffer.abort();
+      } catch (err) {
+        fallback('SourceBuffer reset failed: ' + err.name, target);
+        return false;
+      }
+      // Trim stale buffered frames that overlap the incoming reconnect segment
+      // without touching data currently playing under the playhead.
+      const buf = buffer.buffered;
+      if (buf && buf.length) {
+        const maxEnd = buf.end(buf.length - 1);
+        const removeStart = Math.max(anchor, (video.currentTime || 0) + 0.25);
+        if (maxEnd > removeStart + 0.02) {
+          try {
+            buffer.remove(removeStart, maxEnd);
+            await idle(buffer, operation);
+            if (serial !== mse.serial || !active()) return false;
+          } catch (err) { /* ignore remove failure; append proceeds */ }
+        }
+      }
+      try {
         buffer.timestampOffset = anchor;
       } catch (err) {
         fallback('SourceBuffer reset failed: ' + err.name, target);
