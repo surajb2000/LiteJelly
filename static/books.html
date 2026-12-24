@@ -63,7 +63,7 @@
 
     <div id="books-empty" class="books-panel books-empty" hidden>
       <h2>No books or comics found yet</h2>
-      <p class="books-muted">Add a folder with type <strong>Books</strong> or <strong>Comics</strong> containing <code>.cbz</code> or <code>.epub</code> files in Admin panel → Library, then rescan.</p>
+      <p class="books-muted">Add a folder with type <strong>Books</strong> or <strong>Comics</strong> containing <code>.cbz</code>, <code>.epub</code>, or <code>.pdf</code> files in Admin panel → Library, then rescan.</p>
       <a class="books-btn" href="/admin">Open Admin settings</a>
     </div>
 
@@ -105,9 +105,24 @@
         </select>
         <button type="button" class="books-btn reader-compact-btn" id="reader-font-dec" aria-label="Decrease font size" hidden>A-</button>
         <button type="button" class="books-btn reader-compact-btn" id="reader-font-inc" aria-label="Increase font size" hidden>A+</button>
-        <button type="button" class="books-btn" id="reader-dir" aria-label="Toggle reading direction">LTR</button>
+        <button type="button" class="books-btn reader-compact-btn" id="reader-cover-offset" aria-label="Toggle solo cover in double-page mode" aria-pressed="false" hidden>Cover</button>
+        <button type="button" class="books-btn reader-compact-btn" id="reader-dir" aria-label="Toggle reading direction">LTR</button>
+        <button type="button" class="books-btn reader-compact-btn" id="reader-bookmark-btn" aria-label="Bookmark current page" aria-pressed="false" title="Bookmark">&#9734;</button>
+        <button type="button" class="books-btn reader-compact-btn" id="reader-drawer-btn" aria-label="Contents and bookmarks" aria-expanded="false">List</button>
       </div>
     </div>
+
+    <aside id="reader-drawer" class="reader-drawer" aria-label="Contents and bookmarks" hidden>
+      <div class="reader-drawer-head">
+        <div class="books-seg reader-drawer-tabs" role="tablist">
+          <button type="button" class="books-tab active" role="tab" id="drawer-tab-bookmarks" aria-selected="true">Bookmarks</button>
+          <button type="button" class="books-tab" role="tab" id="drawer-tab-toc" aria-selected="false">Chapters</button>
+        </div>
+        <button type="button" class="icon-btn" id="reader-drawer-close" aria-label="Close list">&#10005;</button>
+      </div>
+      <div id="reader-drawer-bookmarks" class="reader-drawer-list"></div>
+      <div id="reader-drawer-toc" class="reader-drawer-list" hidden></div>
+    </aside>
 
     <div class="reader-stage" id="reader-stage">
       <button type="button" class="tap-zone tap-left" id="tap-left" aria-label="Previous or next page"></button>

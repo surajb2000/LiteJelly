@@ -18,7 +18,7 @@ import zipfile
 
 log = logging.getLogger("litejelly.books")
 
-BOOK_EXTENSIONS = {".cbz", ".epub"}
+BOOK_EXTENSIONS = {".cbz", ".epub", ".pdf"}
 EPUB_TEXT_EXTS = {".xhtml", ".html", ".htm", ".xml"}
 MAX_EPUB_CHAPTER_BYTES = 4 * 1024 * 1024
 IMAGE_EXT_MIMES = {
@@ -246,6 +246,13 @@ def inspect_epub(path: Path) -> tuple[list[str], dict[str, Any]]:
                             cover_member = cinfo.filename
                             break
             meta["cover_member"] = cover_member
+            # Derive readable chapter labels from spine href stems (e.g. nav/ncx not required).
+            ch_titles = []
+            for idx, ch_path in enumerate(chapters, 1):
+                stem = PurePosixPath(ch_path).stem.replace("_", " ").replace("-", " ").strip()
+                clean = stem.title() if stem and not stem.isdigit() else f"Chapter {idx}"
+                ch_titles.append(clean[:120])
+            meta["chapter_titles"] = ch_titles
             return chapters, meta
     except (OSError, KeyError, ET.ParseError, zipfile.BadZipFile, ValueError):
         return [], {}
@@ -387,10 +394,11 @@ class BookItem:
     has_cover: bool = False
     pages: tuple[str, ...] = ()
     cover_member: str = ""
+    chapter_titles: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
-        for internal in ("path", "root_path", "pages", "cover_member"):
+        for internal in ("path", "root_path", "pages", "cover_member", "chapter_titles"):
             data.pop(internal, None)
         return data
 
@@ -451,6 +459,31 @@ class BookLibrary:
                             continue
                         rel = full.relative_to(base).as_posix()
                         fb_series, fb_title, fb_num = _fallback_series_and_title(rel)
+                        if ext == ".pdf":
+                            found.append(BookItem(
+                                id=_make_id(root_key, rel),
+                                title=fb_title,
+                                series=fb_series,
+                                volume="",
+                                number=fb_num,
+                                author="",
+                                description="",
+                                format="pdf",
+                                kind="book",
+                                page_count=1,
+                                size=stat_info.st_size,
+                                mtime=stat_info.st_mtime,
+                                folder=str(Path(rel).parent.as_posix()) if "/" in rel else "",
+                                dir_index=index,
+                                path=str(full),
+                                root_path=root_key,
+                                manga_hint=False,
+                                has_cover=False,
+                                pages=(),
+                                cover_member="",
+                            ))
+                            continue
+
                         if ext == ".epub":
                             chapters, meta = inspect_epub(full)
                             if not chapters:
@@ -458,6 +491,7 @@ class BookLibrary:
                             series = meta.get("series") or fb_series
                             title = meta.get("title") or fb_title
                             cover_member = str(meta.get("cover_member") or "")
+                            ch_titles = tuple(meta.get("chapter_titles") or ())
                             found.append(BookItem(
                                 id=_make_id(root_key, rel),
                                 title=title,
@@ -479,6 +513,7 @@ class BookLibrary:
                                 has_cover=bool(cover_member),
                                 pages=tuple(chapters),
                                 cover_member=cover_member,
+                                chapter_titles=ch_titles,
                             ))
                             continue
 

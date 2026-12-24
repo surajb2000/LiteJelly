@@ -528,6 +528,9 @@ class Application:
             ("GET", "/api/books/cover"): BookRoutes.cover,
             ("GET", "/api/books/comic/page"): BookRoutes.comic_page,
             ("GET", "/api/books/epub/chapter"): BookRoutes.epub_chapter,
+            ("GET", "/api/books/bookmarks"): BookRoutes.bookmarks_get,
+            ("GET", "/media/book/file"): BookRoutes.file,
+            ("POST", "/api/books/bookmarks"): BookRoutes.bookmarks_post,
             ("POST", "/api/books/progress"): BookRoutes.progress_post,
         }
 

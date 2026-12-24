@@ -428,6 +428,19 @@ class ProgressStore:
                 PRIMARY KEY (profile_id, book_id)
             )
         """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS book_bookmarks (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                profile_id  INTEGER NOT NULL,
+                book_id     TEXT NOT NULL,
+                page_number INTEGER NOT NULL DEFAULT 1,
+                label       TEXT NOT NULL DEFAULT '',
+                created_at  REAL NOT NULL
+            )
+        """)
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_book_bookmarks_lookup ON book_bookmarks(profile_id, book_id, page_number)"
+        )
         self._conn.commit()
 
     def _prepare_profiles(self) -> None:
@@ -555,7 +568,7 @@ class ProgressStore:
                 "tracker_state", "tracker_links", "user_preferences",
                 "ext_user_access", "ext_library", "ext_progress",
                 "ext_stream_preferences", "identify_suggestions",
-                "music_playlists", "music_state", "book_progress",
+                "music_playlists", "music_state", "book_progress", "book_bookmarks",
             ):
                 self._conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))
             self._conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
@@ -2519,3 +2532,67 @@ class ProgressStore:
             "finished": eff_finished,
             "updated_at": now,
         }
+
+    # --- Books & Comics Per-Viewer Bookmarks ---------------------------
+    def list_book_bookmarks(self, profile_id: int, book_id: str) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id, profile_id, book_id, page_number, label, created_at
+                FROM book_bookmarks
+                WHERE profile_id = ? AND book_id = ?
+                ORDER BY page_number ASC, id ASC
+                """,
+                (int(profile_id), str(book_id or "")),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_book_bookmark(
+        self,
+        profile_id: int,
+        book_id: str,
+        page_number: int,
+        label: str = "",
+    ) -> dict:
+        clean_page = max(1, int(page_number or 1))
+        clean_label = str(label or "").strip()[:120]
+        now = time.time()
+        with self._lock, self._conn:
+            pid = self._profile_or_default(profile_id)
+            existing = self._conn.execute(
+                "SELECT id FROM book_bookmarks WHERE profile_id = ? AND book_id = ? AND page_number = ?",
+                (pid, str(book_id or ""), clean_page),
+            ).fetchone()
+            if existing is not None:
+                bm_id = int(existing["id"])
+                if clean_label:
+                    self._conn.execute(
+                        "UPDATE book_bookmarks SET label = ? WHERE id = ?",
+                        (clean_label, bm_id),
+                    )
+            else:
+                cur = self._conn.execute(
+                    """
+                    INSERT INTO book_bookmarks (profile_id, book_id, page_number, label, created_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (pid, str(book_id or ""), clean_page, clean_label, now),
+                )
+                bm_id = int(cur.lastrowid)
+        return {
+            "id": bm_id,
+            "profile_id": pid,
+            "book_id": str(book_id or ""),
+            "page_number": clean_page,
+            "label": clean_label,
+            "created_at": now,
+        }
+
+    def delete_book_bookmark(self, profile_id: int, bookmark_id: int) -> bool:
+        with self._lock, self._conn:
+            pid = self._profile_or_default(profile_id)
+            cur = self._conn.execute(
+                "DELETE FROM book_bookmarks WHERE id = ? AND profile_id = ?",
+                (int(bookmark_id), pid),
+            )
+            return cur.rowcount > 0

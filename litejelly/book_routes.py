@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .books import read_cbz_page_bytes
 from .paths import prune_cache_bytes, resolve_within
+from .streaming import serve_file_range
 
 BOOK_COVER_CACHE_BYTES = 128 * 1024 * 1024
 
@@ -105,6 +106,13 @@ class BookRoutes:
             return
         data = book.to_dict()
         data["progress"] = h.app.progress.get_book_progress(profile, book.id)
+        data["bookmarks"] = h.app.progress.list_book_bookmarks(profile, book.id)
+        if book.format == "epub":
+            titles = list(getattr(book, "chapter_titles", ()) or ())
+            data["toc"] = [
+                {"chapter": idx, "title": titles[idx - 1] if idx - 1 < len(titles) else f"Chapter {idx}"}
+                for idx in range(1, book.page_count + 1)
+            ]
         siblings = [
             b for b in h.app.books.items
             if _viewer_allows_book(viewer, b) and b.series.strip().lower() == book.series.strip().lower()
@@ -232,3 +240,73 @@ class BookRoutes:
             finished=finished,
         )
         h.send_json({"ok": True, "progress": saved})
+
+    @staticmethod
+    def file(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        book_id = str(query.get("id", [""])[0] or "").strip()
+        book = h.app.books.get(book_id)
+        if book is None or not _viewer_allows_book(viewer, book) or book.format != "pdf":
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Book not found")
+            return
+        target = Path(book.path)
+        if not target.is_file():
+            h.send_api_error(HTTPStatus.NOT_FOUND, "File missing")
+            return
+        serve_file_range(h, target, content_type="application/pdf")
+
+    @staticmethod
+    def bookmarks_get(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
+        if profile is None:
+            return
+        book_id = str(query.get("id", [""])[0] or "").strip()
+        book = h.app.books.get(book_id)
+        if book is None or not _viewer_allows_book(viewer, book):
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Book not found")
+            return
+        h.send_json({"bookmarks": h.app.progress.list_book_bookmarks(profile, book.id)})
+
+    @staticmethod
+    def bookmarks_post(h, query):
+        del query
+        if h.cross_site_write():
+            return
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        profile = h.resolve_profile(body.get("profile"), viewer=viewer)
+        if profile is None:
+            return
+        action = str(body.get("action") or "add").strip().lower()
+        if action == "delete":
+            try:
+                bm_id = int(body.get("id"))
+            except (TypeError, ValueError):
+                h.send_api_error(HTTPStatus.BAD_REQUEST, "Valid bookmark id is required")
+                return
+            deleted = h.app.progress.delete_book_bookmark(profile, bm_id)
+            h.send_json({"ok": deleted})
+            return
+        book_id = str(body.get("book_id") or body.get("id") or "").strip()
+        book = h.app.books.get(book_id)
+        if book is None or not _viewer_allows_book(viewer, book):
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Book not found")
+            return
+        try:
+            page_num = int(body.get("page_number") or 1)
+        except (TypeError, ValueError):
+            page_num = 1
+        page_num = max(1, min(page_num, max(1, book.page_count)))
+        bm = h.app.progress.add_book_bookmark(
+            profile, book.id, page_num, str(body.get("label") or ""),
+        )
+        h.send_json({"ok": True, "bookmark": bm, "bookmarks": h.app.progress.list_book_bookmarks(profile, book.id)})

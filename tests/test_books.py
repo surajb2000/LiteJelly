@@ -207,6 +207,9 @@ class BooksHttpRoutesTests(unittest.TestCase):
             author="Ada",
             cover=_TINY_PNG + b"EP",
         )
+        pdf_path = root / "comics_a" / "Guides" / "Manual.pdf"
+        pdf_path.parent.mkdir(parents=True, exist_ok=True)
+        pdf_path.write_bytes(b"%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n")
         _write_cbz(
             root / "comics_b" / "Secret" / "Secret Ch 1.cbz",
             {"01.png": _TINY_PNG + b"B1"},
@@ -277,10 +280,49 @@ class BooksHttpRoutesTests(unittest.TestCase):
         st, _h, raw, _c = self._req("GET", "/api/books/library", headers=auth)
         self.assertEqual(st, 200)
         lib = json.loads(raw)
-        self.assertEqual([i["title"] for i in lib["items"]], ["Hero One", "Hero Two", "Star Novel"])
-        hero_item = lib["items"][0]
-        hero_two = lib["items"][1]
-        novel_item = lib["items"][2]
+        self.assertEqual([i["title"] for i in lib["items"]], ["Manual", "Hero One", "Hero Two", "Star Novel"])
+        pdf_item = lib["items"][0]
+        hero_item = lib["items"][1]
+        hero_two = lib["items"][2]
+        novel_item = lib["items"][3]
+        self.assertEqual(pdf_item["format"], "pdf")
+        # PDF streams with Range support
+        st, hdrs, raw, _c = self._req(
+            "GET", f"/media/book/file?id={pdf_item['id']}",
+            headers={**auth, "Range": "bytes=0-7"},
+        )
+        self.assertEqual(st, 206)
+        self.assertEqual(hdrs.get("Content-Type"), "application/pdf")
+        self.assertEqual(raw, b"%PDF-1.4")
+        # Non-PDF rejected from /media/book/file
+        st, _h, _raw, _c = self._req("GET", f"/media/book/file?id={hero_item['id']}", headers=auth)
+        self.assertEqual(st, 404)
+        # EPUB info includes TOC and bookmarks work with add/list/delete
+        st, _h, raw, _c = self._req("GET", f"/api/books/info?id={novel_item['id']}", headers=auth)
+        self.assertEqual(st, 200)
+        info = json.loads(raw)
+        self.assertEqual(len(info["toc"]), 2)
+        st, _h, raw, _c = self._req(
+            "POST", "/api/books/bookmarks",
+            body=json.dumps({"action": "add", "book_id": novel_item["id"], "page_number": 2, "label": "Ch Two"}),
+            headers={**auth, "Content-Type": "application/json", "Origin": origin},
+        )
+        self.assertEqual(st, 200)
+        bm_data = json.loads(raw)
+        self.assertEqual(len(bm_data["bookmarks"]), 1)
+        bm_id = bm_data["bookmarks"][0]["id"]
+        st, _h, raw, _c = self._req("GET", f"/api/books/bookmarks?id={novel_item['id']}", headers=auth)
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["bookmarks"][0]["label"], "Ch Two")
+        st, _h, raw, _c = self._req(
+            "POST", "/api/books/bookmarks",
+            body=json.dumps({"action": "delete", "id": bm_id}),
+            headers={**auth, "Content-Type": "application/json", "Origin": origin},
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(json.loads(raw)["ok"])
+        st, _h, raw, _c = self._req("GET", f"/api/books/bookmarks?id={novel_item['id']}", headers=auth)
+        self.assertEqual(json.loads(raw)["bookmarks"], [])
         hero_id = hero_item["id"]
         self.assertEqual(hero_item["next_id"], hero_two["id"])
         self.assertEqual(hero_two["prev_id"], hero_id)
