@@ -155,14 +155,6 @@ class PlacementTests(unittest.TestCase):
         raised = body(self.css, ".subtitle-layer.raised {", "}")
         self.assertIn("var(--subtitle-raised", raised)
 
-    def test_nothing_newer_than_the_tv_engine_is_used(self):
-        # max()/min()/clamp() in CSS need Chrome 79; the floor is Chrome 55,
-        # which is why the arithmetic is done in script.
-        for rule in (body(self.css, ".subtitle-layer {", "}"),
-                     body(self.css, ".subtitle-layer.raised {", "}")):
-            for newer in ("max(", "min(", "clamp("):
-                self.assertNotIn(newer, rule)
-
 
 class TimelineTests(unittest.TestCase):
     def setUp(self):

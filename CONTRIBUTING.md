@@ -132,7 +132,7 @@ This document outlines the architectural standards, code quality conventions, an
 
 ### 1. JavaScript Conventions (`app.js`)
 - Enclose all client code inside an Immediately Invoked Function Expression (IIFE) with `'use strict';` to prevent polluting the global window scope.
-- Maintain legacy Android TV browser compatibility (Chromium 60–80 era). Include polyfills if using newer Web APIs (`replaceChildren`, `padStart`, `Element.remove`).
+- Target modern evergreen browsers (Chrome/Edge 90+, Firefox 90+, Safari 15+). Legacy Chrome 55–80 TV browsers are no longer a hard floor.
 - Use `requestAnimationFrame` for DOM measurement and grid column layout calculations.
 - Debounce window resize events and search input queries.
 

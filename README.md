@@ -71,7 +71,7 @@ graph TD
 ### Tech Stack
 - **Backend**: Python 3.10+ Standard Library (`http.server`, `sqlite3`, `subprocess`, `threading`, `dataclasses`, `pathlib`).
 - **Media Engine**: FFmpeg & FFprobe (auto-detected in app folder or on system `PATH`).
-- **Frontend**: Vanilla ES6+ JavaScript (IIFE, template cloning, polyfills for older Android TV browsers), semantic HTML5, and responsive CSS3 glassmorphism.
+- **Frontend**: Vanilla ES6+ JavaScript (IIFE, template cloning, modern evergreen browsers), semantic HTML5, and responsive CSS3 glassmorphism.
 - **Database**: SQLite with WAL (Write-Ahead Logging) enabled.
 
 ### Playback ownership
@@ -418,7 +418,27 @@ Use the F-Droid / GitHub build of [Termux](https://termux.dev) rather than the d
   python server.py --host 0.0.0.0 --port 8000
   ```
 
-### 5. CLI Options & First-Run Setup
+### 5. Recommended Launcher (`start.py`), Updates & CLI Options
+The easiest way to run LiteJelly is **`start.py`**. On first run it detects your OS (`debian`, `fedora`, `arch`, `macos`, `termux`, `windows`), checks **mandatory** (`ffmpeg`) and **optional** packages (`Pillow`, `beautifulsoup4`, `cryptography`, `mutagen`), and asks `y/N` before running each install command. On every start it checks git for updates and asks for confirmation before running `git pull --ff-only` and restarting.
+
+```bash
+# Recommended interactive launcher (first-run dep wizard + update check + start)
+python3 start.py
+
+# Re-run the interactive dependency installer at any time
+python3 start.py --setup
+
+# Skip the git update check for this launch
+python3 start.py --no-update-check
+
+# Forward any server.py flags through start.py
+python3 start.py --port 8096 --local
+python3 start.py --dir "/path/to/Movies" --dir "/path/to/Anime"
+```
+
+You can also check whether updates are available anytime from **Admin → General → Updates → Check for updates** (read-only check; run `python3 start.py` or `git pull` and restart to apply).
+
+`server.py` continues to work directly for services and automated scripts:
 ```bash
 # Default start using saved config.json / settings.json
 python3 server.py

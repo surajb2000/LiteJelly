@@ -1,13 +1,7 @@
 """Checks on the browser code, which no other test touches.
 
-There is no build step and no runtime here, so nothing catches a renamed
-element or a method the target browser does not have until it fails on the
-television. A call to a function that does not exist once reached production
-this way, and so did a lookup for an id that had been renamed.
-
-These are deliberately blunt textual checks. They cannot prove the code
-works; they only catch the mistakes that have actually happened, and the
-ones the browser floor makes easy.
+There is no build step here, so textual checks catch renamed element IDs,
+remote asset leaks, missing credentials flags, and layout contracts.
 
 Run with:  python -m unittest discover -s tests
 """
@@ -446,55 +440,6 @@ def _supports_ranges(css: str):
             i += 1
         spans.append((match.start(), i))
     return spans
-
-
-class BrowserFloorTests(unittest.TestCase):
-    """The television runs a browser from 2016.
-
-    Anything newer has to be behind a feature query or a fallback, because it
-    fails silently there and works everywhere we develop.
-    """
-
-    def test_no_modern_javascript_syntax(self):
-        code = "".join(strip_js(read(name)) for name in (
-            "app.js", "admin.js", "player-session.js", "transport.js",
-            "hls-player.js", "player-menus.js", "subtitles.js", "library-view.js",
-            "player-stats.js", "ext-controls.js", "ext-home.js", "identify.js", "tracker-sheet.js"
-        ))
-        self.assertNotIn("?.", code, "optional chaining needs Chrome 80")
-        self.assertNotIn("??", code, "nullish coalescing needs Chrome 80")
-        self.assertNotRegex(code, r"\.flatMap\(", "flatMap needs Chrome 69")
-        self.assertNotRegex(code, r"Object\.fromEntries",
-                            "Object.fromEntries needs Chrome 73")
-        self.assertNotRegex(code, r"\.at\(", "Array.at needs Chrome 92")
-
-    def test_replace_children_has_a_fallback(self):
-        """replaceChildren is Chrome 86 and used throughout, so the polyfill
-        has to be present or the whole interface renders nothing."""
-        code = read("app.js")
-        self.assertIn("replaceChildren", code)
-        self.assertRegex(
-            code, r"replaceChildren\s*(?:=|\]\s*=)|prototype\.replaceChildren",
-            "replaceChildren is used but never polyfilled")
-
-    def test_modern_css_is_behind_a_feature_query(self):
-        """Each of these silently does nothing on the floor browser."""
-        css = read("style.css")
-        guarded = _supports_ranges(css)
-        for prop in ("aspect-ratio:", "content-visibility:", "inset:"):
-            for match in re.finditer(re.escape(prop), css):
-                where = match.start()
-                self.assertTrue(
-                    any(start <= where < end for start, end in guarded),
-                    f"{prop} at offset {where} is not inside an @supports block")
-
-    def test_flex_gap_has_a_margin_fallback(self):
-        """gap in flexbox is Chrome 84. Where it is used there must also be a
-        sibling-margin rule, or rows collapse together."""
-        css = read("style.css")
-        if re.search(r"^\s*gap:", css, re.MULTILINE):
-            self.assertRegex(css, r"\>\s*\*\s*\+\s*\*",
-                             "flex gap is used with no margin fallback")
 
 
 class NoRemoteAssetTests(unittest.TestCase):

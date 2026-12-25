@@ -480,6 +480,7 @@ class Application:
             ("POST", "/api/admin/settings/import"): AdminRoutes.admin_settings_import,
             ("GET", "/api/admin/backup/export"): AdminRoutes.admin_backup_export,
             ("POST", "/api/admin/backup/import"): AdminRoutes.admin_backup_import,
+            ("GET", "/api/admin/updates"): AdminRoutes.admin_updates,
             ("POST", "/api/admin/metadata/clear"): AdminRoutes.admin_metadata_clear,
             ("POST", "/api/admin/metadata/forget"): AdminRoutes.admin_metadata_forget,
             ("POST", "/api/admin/metadata/test"): AdminRoutes.admin_metadata_test,

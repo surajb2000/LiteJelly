@@ -304,6 +304,19 @@
       </section>
 
       <section class="card">
+        <h2>Updates</h2>
+        <p class="hint">
+          Check if a newer version of LiteJelly is available on the configured git remote.
+          To apply updates, run <code>python3 start.py</code> (or <code>git pull</code>) and restart the server.
+        </p>
+        <div class="actions">
+          <button type="button" class="btn" id="updates-check">Check for updates</button>
+          <span id="updates-status" class="save-status" role="status"></span>
+        </div>
+        <div id="updates-detail" class="hint" hidden></div>
+      </section>
+
+      <section class="card">
         <h2>Status</h2>
         <dl class="status">
           <dt>Version</dt><dd id="stat-version">—</dd>

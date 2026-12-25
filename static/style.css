@@ -125,6 +125,8 @@ a,button,input,select{font:inherit;touch-action:manipulation;-webkit-tap-highlig
 /* Card Info */
 .card-info{display:block;padding:14px var(--space-4);min-width:0;}
 .card-title{display:block;font-size:var(--fs-card);font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px;}
+.card-title.continue-series-link{display:inline-block;max-width:100%;cursor:pointer;transition:color var(--duration-fast) var(--ease-standard);}
+@media (hover:hover){.card-title.continue-series-link:hover{color:var(--accent);text-decoration:underline;}}
 .card-subtitle{display:block;font-size:var(--fs-card-sub);font-weight:600;color:var(--accent);letter-spacing:0.03em;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .series-card .card-play-overlay{display:none;}
 .series-back{display:inline-flex;align-items:center;gap:6px;margin-bottom:var(--space-2);padding:6px 14px 6px 10px;border:1px solid var(--card-border);border-radius:var(--radius-pill);background:var(--hover-bg);color:var(--text-primary);font-size:0.85rem;font-weight:600;cursor:pointer;transition:border-color var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard);}

@@ -2259,16 +2259,30 @@
  function showPlayerView(videoId, options) {
    const alreadyPlayer = state.view === 'PLAYER';
    const skipHistory = options && options.skipHistory;
+   const video = state.videos.find(item => item.id === videoId);
+   const enteredFromHome = !!(video && video.series_id && state.seriesId !== video.series_id);
+   if (enteredFromHome) {
+    state.seriesId = video.series_id;
+    state.season = 'all';
+    state.detailId = null;
+    state.playerNeedsSeriesRender = true;
+   }
    state.view = 'PLAYER';
    el.library.classList.add('hidden');
    el.player.classList.remove('hidden');
    document.body.classList.add('playing');
    requestPhoneLandscape();
    if (!skipHistory && !alreadyPlayer && (!history.state || history.state.view !== 'PLAYER')) {
+   if (enteredFromHome && window.history && history.pushState) {
+    history.pushState({ view: 'SERIES', seriesId: state.seriesId, pushed: true }, '',
+     window.location.pathname + '?series=' + encodeURIComponent(state.seriesId));
+   }
    state.canPopPlayer = true;
-   syncUrl('push', { view: 'PLAYER', videoId: videoId });
+   const ps = state.seriesId ? { view: 'PLAYER', videoId: videoId, seriesId: state.seriesId } : { view: 'PLAYER', videoId: videoId };
+   syncUrl('push', ps);
    } else {
-   syncUrl('replace', { view: 'PLAYER', videoId: videoId });
+   const ps = state.seriesId ? { view: 'PLAYER', videoId: videoId, seriesId: state.seriesId } : { view: 'PLAYER', videoId: videoId };
+   syncUrl('replace', ps);
   }
    if (playerStats) playerStats.syncVisibility();
   }
@@ -2313,7 +2327,13 @@
    hideOSD();
    closeMenus();
    releaseWakeLock();
-   renderGrid();
+   if (state.playerNeedsSeriesRender && state.seriesId && libraryView && libraryView.openSeries) {
+    state.playerNeedsSeriesRender = false;
+    libraryView.openSeries(state.seriesId, true, state.season);
+   } else {
+    state.playerNeedsSeriesRender = false;
+    renderGrid();
+   }
    // The resume rail is built server-side, so refresh it rather than guessing.
    loadLibrary({ silent: true });
 
@@ -3711,12 +3731,25 @@
     window.location.href = card.dataset.extHref;
     return;
    }
+   if (card.dataset.extSeriesHref) {
+    if (event.target.closest('.card-title')) {
+     window.location.href = card.dataset.extSeriesHref;
+     return;
+    }
+    state.returnUrl = card.dataset.extSeriesHref;
+    openVideo(card.dataset.id);
+    return;
+   }
    if (card.dataset.seriesId) {
     openSeries(card.dataset.seriesId);
     return;
    }
    if (!card.dataset.id) return;
    if (event.target.closest('#continue-row')) {
+    if (event.target.closest('.card-title') && card.dataset.continueSeriesId) {
+     openSeries(card.dataset.continueSeriesId);
+     return;
+    }
     openVideo(card.dataset.id);
     return;
    }

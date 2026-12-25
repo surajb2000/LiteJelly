@@ -1507,6 +1507,59 @@
     reader.readAsArrayBuffer(file);
   }
 
+  function checkForUpdates() {
+    var btn = $('updates-check');
+    var detail = $('updates-detail');
+    if (btn) { btn.disabled = true; }
+    showStatus('updates-status', 'Checking…');
+    request('GET', '/api/admin/updates?refresh=1').then(function (result) {
+      if (btn) { btn.disabled = false; }
+      if (!result.ok) {
+        showStatus('updates-status', errorText(result, 'Could not check for updates'), 'error');
+        if (detail) { detail.hidden = true; }
+        return;
+      }
+      var data = result.data || {};
+      if (data.error) {
+        showStatus('updates-status', data.error, 'error');
+        if (detail) { detail.hidden = true; }
+        return;
+      }
+      if (!data.update_available) {
+        var ver = data.version ? ('v' + data.version) : 'LiteJelly';
+        var cur = data.current_commit ? (' (' + data.current_commit + ')') : '';
+        showStatus('updates-status', ver + cur + ' is up to date.', 'ok');
+        if (detail) { detail.hidden = true; clear(detail); }
+        return;
+      }
+      var n = data.behind_count || 1;
+      showStatus(
+        'updates-status',
+        n + ' update' + (n === 1 ? '' : 's') + ' available (' +
+          (data.current_commit || '?') + ' → ' + (data.remote_commit || '?') + ').',
+        'ok'
+      );
+      if (detail) {
+        clear(detail);
+        var ul = document.createElement('ul');
+        ul.style.margin = '8px 0 6px';
+        ul.style.paddingLeft = '20px';
+        var commits = data.commits || [];
+        for (var i = 0; i < commits.length; i++) {
+          var li = document.createElement('li');
+          text(li, commits[i]);
+          ul.appendChild(li);
+        }
+        if (commits.length) { detail.appendChild(ul); }
+        var note = document.createElement('p');
+        note.style.margin = '6px 0 0';
+        text(note, 'Restart with python3 start.py (or run git pull and restart) to update.');
+        detail.appendChild(note);
+        detail.hidden = false;
+      }
+    });
+  }
+
   // -- logs ----------------------------------------------------------------
 
   var logTimer = null;
@@ -2230,6 +2283,7 @@
       importDbBackup(this.files && this.files[0]);
       this.value = '';
     });
+    if ($('updates-check')) { $('updates-check').addEventListener('click', checkForUpdates); }
     $('log-lines').addEventListener('change', loadLogs);
     $('log-auto').addEventListener('change', function () {
       setAutoRefresh(this.checked && !$('panel-logs').hidden);

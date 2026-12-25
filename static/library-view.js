@@ -1943,8 +1943,14 @@
     const img = $('.thumb-img', card);
     img.dataset.src = artworkUrl(item.video, 'still');
     const code = episodeCode(item.video);
+    const titleEl = $('.card-title', card);
     if (code) {
-     $('.card-title', card).textContent = item.video.title || item.video.name || '';
+     titleEl.textContent = item.video.title || item.video.name || '';
+    }
+    if (item.video.series_id) {
+     card.dataset.continueSeriesId = item.video.series_id;
+     titleEl.classList.add('continue-series-link');
+     titleEl.title = 'Open series';
     }
     const meta = $('.card-meta', card);
     const label = document.createElement('span');

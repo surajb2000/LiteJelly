@@ -102,8 +102,16 @@
           poster: entry.poster_url,
           progress: progress
         });
-        // The library click handler plays any card carrying a video id.
         card.dataset.id = entry.video_id;
+        if (entry.ext_id && entry.item_id) {
+          card.dataset.extSeriesHref = '/extensions?ext=' + encodeURIComponent(entry.ext_id) +
+            '&item=' + encodeURIComponent(entry.item_id);
+          const titleEl = card.querySelector('.card-title');
+          if (titleEl) {
+            titleEl.classList.add('continue-series-link');
+            titleEl.title = 'Open series';
+          }
+        }
         return card;
       });
     }

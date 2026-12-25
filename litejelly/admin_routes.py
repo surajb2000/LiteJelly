@@ -821,6 +821,17 @@ class AdminRoutes:
         )
 
     @staticmethod
+    def admin_updates(h, query):
+        """Check-only git update status for the Admin panel."""
+        if not h.require_admin(query):
+            return
+        from . import updater
+        force = str(query.get("refresh", [""])[0] or "").strip().lower() in ("1", "true", "yes")
+        repo_dir = Path(__file__).resolve().parent.parent
+        status = updater.check_for_updates(repo_dir, force=force)
+        h.send_json(status)
+
+    @staticmethod
     def admin_backup_import(h, query):
         """Validate and restore an uploaded SQLite backup into the live store."""
         if not h.require_admin(query, write=True):

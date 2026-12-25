@@ -21,6 +21,7 @@ credentials.json
 # OpenSubtitles API key and account, kept out of settings.json so that
 # exporting settings never carries a third-party password with it
 opensubtitles.json
+.litejelly-setup-done
 
 # Rotating log files
 logs/
