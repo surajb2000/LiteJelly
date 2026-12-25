@@ -21,6 +21,8 @@ def _audio_delay_ms(info, plan, query: dict) -> float:
         delay = float(query.get("adelay", ["0"])[0])
     except (TypeError, ValueError):
         delay = 0.0
+    if not math.isfinite(delay):
+        return 0.0
     return max(-5000.0, min(5000.0, delay))
 
 

@@ -1905,10 +1905,23 @@ class Routes:
             profile = Routes._profile(h, query.get("profile", [""])[0], viewer=viewer)
             if profile is None:
                 return
-            payload = playback.build_extension_payload(
-                h.app.extensions, profile, raw_id, query, h.app.progress,
-            )
-            h.send_json({"id": raw_id, "subtitles": payload["subtitles"]})
+            try:
+                payload = playback.build_extension_payload(
+                    h.app.extensions, profile, raw_id, query, h.app.progress,
+                )
+                h.send_json({"id": raw_id, "subtitles": payload["subtitles"]})
+            except ExtensionAccessError as exc:
+                h.send_api_error(HTTPStatus.FORBIDDEN, str(exc))
+            except ExtensionDependencyError as exc:
+                h.send_api_error(
+                    HTTPStatus.FAILED_DEPENDENCY,
+                    str(exc),
+                    extra={"package": exc.package, "install_hint": exc.install_hint},
+                )
+            except KeyError as exc:
+                h.send_api_error(HTTPStatus.NOT_FOUND, str(exc).strip("'"))
+            except Exception as exc:
+                h.send_api_error(HTTPStatus.BAD_GATEWAY, str(exc))
             return
         video, path = h.app.resolve_video(query, viewer=viewer)
         if path is None:

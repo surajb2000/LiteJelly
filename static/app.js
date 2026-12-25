@@ -2614,6 +2614,7 @@
  // --- Timing ----------------------------------------------------------
  const STEP_SIZES = [1, 10, 50, 250, 1000];
  const TIMING_LIMIT = 60000;
+ const AUDIO_TIMING_LIMIT = 5000;
  // ffmpeg has to be restarted to change the audio delay, so wait until the
  // nudging has stopped rather than restarting on every press.
  const AUDIO_APPLY_DELAY = 900;
@@ -2656,9 +2657,9 @@
   }
 
  function nudgeTiming(kind, direction) {
+   const limit = kind === 'audio' ? AUDIO_TIMING_LIMIT : TIMING_LIMIT;
    const amount = direction * state.timingStep[kind];
-   const value = Math.max(-TIMING_LIMIT,
-   Math.min(TIMING_LIMIT, timingValue(kind) + amount));
+   const value = Math.max(-limit, Math.min(limit, timingValue(kind) + amount));
    setTiming(kind, value);
   }
 

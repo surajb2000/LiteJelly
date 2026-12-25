@@ -8,6 +8,7 @@ import mimetypes
 import socket
 import subprocess
 import threading
+import urllib.parse
 from email.utils import formatdate
 from http import HTTPStatus
 from pathlib import Path
@@ -54,6 +55,20 @@ class ResponseSink(Protocol):
     def write_body(self, data: bytes) -> bool: ...
     def send_bytes(self, payload: bytes, content_type: str, *args, **kwargs) -> None: ...
     def send_api_error(self, status, message: str, extra: dict | None = None) -> None: ...
+
+
+def content_disposition_attachment(filename: str) -> str:
+    """Build an RFC 5987-safe Content-Disposition attachment header.
+
+    Uses an ASCII fallback in ``filename=`` so ``http.server`` (latin-1 header
+    encoding) never crashes on non-Latin filenames, plus UTF-8 ``filename*=``.
+    """
+    cleaned = str(filename or "download").replace('"', "").replace("\r", "").replace("\n", "")
+    ascii_fallback = cleaned.encode("ascii", "ignore").decode("ascii").strip() or "download"
+    if ascii_fallback == cleaned:
+        return f'attachment; filename="{ascii_fallback}"'
+    encoded = urllib.parse.quote(cleaned, safe="")
+    return f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{encoded}'
 
 
 def parse_range(header: str | None, file_size: int) -> tuple[int, int] | str | None:

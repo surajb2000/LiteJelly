@@ -1271,15 +1271,16 @@ class ExtensionNetworkPolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Config(app_dir=Path(tmp))
             store = ProgressStore(cfg.db_path)
-            mgr = ExtensionManager(store, cfg)
-            pid = store.default_profile()
+            try:
+                mgr = ExtensionManager(store, cfg)
+                pid = store.default_profile()
 
-            calls = {"details": 0, "episodes": 0}
-            ep_count = {"n": 2}
-            gate = threading.Event()
-            gate.set()
+                calls = {"details": 0, "episodes": 0}
+                ep_count = {"n": 2}
+                gate = threading.Event()
+                gate.set()
 
-            src_py = """
+                src_py = """
 from litejelly.ext_sdk import AnimeSource, PageResult, RemoteAnime, RemoteEpisode
 
 class CacheTestSource(AnimeSource):
@@ -1303,74 +1304,77 @@ class CacheTestSource(AnimeSource):
     def video_links(self, episode_id):
         return []
 """
-            manifest = {
-                "id": "cache_src", "name": "Cache Test", "version": "1.0.0",
-                "lang": "en", "entry": "source.py", "class_name": "CacheTestSource",
-            }
-            bundle = _make_zip_bytes({
-                "manifest.json": json.dumps(manifest).encode("utf-8"),
-                "source.py": src_py.encode("utf-8"),
-            })
-            mgr.install_zip_bytes(bundle)
+                manifest = {
+                    "id": "cache_src", "name": "Cache Test", "version": "1.0.0",
+                    "lang": "en", "entry": "source.py", "class_name": "CacheTestSource",
+                }
+                bundle = _make_zip_bytes({
+                    "manifest.json": json.dumps(manifest).encode("utf-8"),
+                    "source.py": src_py.encode("utf-8"),
+                })
+                mgr.install_zip_bytes(bundle)
 
-            src = mgr._get_source("cache_src")
-            orig_details = src.details
+                src = mgr._get_source("cache_src")
+                orig_details = src.details
 
-            def fake_details(anime_id):
-                calls["details"] += 1
-                gate.wait(timeout=3.0)
-                return orig_details(anime_id)
+                def fake_details(anime_id):
+                    calls["details"] += 1
+                    gate.wait(timeout=3.0)
+                    return orig_details(anime_id)
 
-            def fake_episodes(anime_id):
-                calls["episodes"] += 1
-                gate.wait(timeout=3.0)
-                return [
-                    ext_sdk.RemoteEpisode(id=f"ep_{i}", title=f"Episode {i}", episode_number=float(i))
-                    for i in range(1, ep_count["n"] + 1)
-                ]
+                def fake_episodes(anime_id):
+                    calls["episodes"] += 1
+                    gate.wait(timeout=3.0)
+                    return [
+                        ext_sdk.RemoteEpisode(id=f"ep_{i}", title=f"Episode {i}", episode_number=float(i))
+                        for i in range(1, ep_count["n"] + 1)
+                    ]
 
-            src.details = fake_details
-            src.episodes = fake_episodes
+                src.details = fake_details
+                src.episodes = fake_episodes
 
-            # 1. Cold open fetches live and writes SQLite cache
-            first = mgr.details(pid, "cache_src", "show_1")
-            self.assertFalse(first["cached"])
-            self.assertFalse(first["refreshing"])
-            self.assertEqual(first["total_episodes"], 2)
-            self.assertEqual(calls["episodes"], 1)
+                # 1. Cold open fetches live and writes SQLite cache
+                first = mgr.details(pid, "cache_src", "show_1")
+                self.assertFalse(first["cached"])
+                self.assertFalse(first["refreshing"])
+                self.assertEqual(first["total_episodes"], 2)
+                self.assertEqual(calls["episodes"], 1)
 
-            # 2. Simulate cooldown elapsed and slow upstream; cached open returns immediately
-            ikey = ext_item_key("cache_src", "show_1")
-            mgr._details_last_refresh[ikey] = 0.0
-            ep_count["n"] = 3
-            gate.clear()
-            t0 = _time.monotonic()
-            second = mgr.details(pid, "cache_src", "show_1")
-            elapsed = _time.monotonic() - t0
-            self.assertLess(elapsed, 0.5)
-            self.assertTrue(second["cached"])
-            self.assertTrue(second["refreshing"])
-            self.assertEqual(second["total_episodes"], 2)
+                # 2. Simulate cooldown elapsed and slow upstream; cached open returns immediately
+                ikey = ext_item_key("cache_src", "show_1")
+                mgr._details_last_refresh[ikey] = 0.0
+                ep_count["n"] = 3
+                gate.clear()
+                t0 = _time.monotonic()
+                second = mgr.details(pid, "cache_src", "show_1")
+                elapsed = _time.monotonic() - t0
+                self.assertLess(elapsed, 0.5)
+                self.assertTrue(second["cached"])
+                self.assertTrue(second["refreshing"])
+                self.assertEqual(second["total_episodes"], 2)
 
-            # Release background worker and confirm cache updates to 3 episodes
-            gate.set()
-            deadline = _time.monotonic() + 3.0
-            while _time.monotonic() < deadline:
-                cached = store.get_ext_details_cache(ikey)
-                if cached and cached["episode_count"] == 3:
-                    break
-                _time.sleep(0.05)
-            self.assertEqual(store.get_ext_details_cache(ikey)["episode_count"], 3)
+                # Release background worker and confirm cache updates to 3 episodes
+                gate.set()
+                deadline = _time.monotonic() + 3.0
+                while _time.monotonic() < deadline:
+                    cached = store.get_ext_details_cache(ikey)
+                    if cached and cached["episode_count"] == 3:
+                        break
+                    _time.sleep(0.05)
+                self.assertEqual(store.get_ext_details_cache(ikey)["episode_count"], 3)
 
-            # 3. Manual refresh=True bypasses cache/cooldown immediately
-            ep_count["n"] = 4
-            refreshed = mgr.details(pid, "cache_src", "show_1", refresh=True)
-            self.assertFalse(refreshed["cached"])
-            self.assertEqual(refreshed["total_episodes"], 4)
+                # 3. Manual refresh=True bypasses cache/cooldown immediately
+                ep_count["n"] = 4
+                refreshed = mgr.details(pid, "cache_src", "show_1", refresh=True)
+                self.assertFalse(refreshed["cached"])
+                self.assertEqual(refreshed["total_episodes"], 4)
 
-            # 4. Uninstall clears ext_details_cache
-            mgr.uninstall_extension("cache_src")
-            self.assertIsNone(store.get_ext_details_cache(ikey))
+                # 4. Uninstall clears ext_details_cache
+                mgr.uninstall_extension("cache_src")
+                self.assertIsNone(store.get_ext_details_cache(ikey))
+            finally:
+                gate.set()
+                store.close()
 
     def test_continue_watching_advances_to_next_episode_and_reports_watched_counts(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1538,6 +1542,7 @@ class CacheTestSource(AnimeSource):
                 server.shutdown()
                 server.server_close()
                 thread.join(timeout=2)
+                app.shutdown()
 
     def test_migrate_moves_library_progress_and_tracker_links_and_enriches_metadata(self):
         from litejelly.ext_routes import _enrich_extension_details
@@ -1547,10 +1552,11 @@ class CacheTestSource(AnimeSource):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Config(app_dir=Path(tmp))
             store = ProgressStore(cfg.db_path)
-            mgr = ExtensionManager(store, cfg)
-            pid = store.default_profile()
+            try:
+                mgr = ExtensionManager(store, cfg)
+                pid = store.default_profile()
 
-            src_py = """
+                src_py = """
 from litejelly.ext_sdk import AnimeSource, PageResult, RemoteAnime, RemoteEpisode
 
 class MismatchSource(AnimeSource):
@@ -1577,94 +1583,96 @@ class MismatchSource(AnimeSource):
     def video_links(self, episode_id):
         return []
 """
-            manifest = {
-                "id": "src_a", "name": "Source A", "version": "1.0.0",
-                "lang": "en", "entry": "source.py", "class_name": "MismatchSource",
-            }
-            mgr.install_zip_bytes(_make_zip_bytes({
-                "manifest.json": json.dumps(manifest).encode("utf-8"),
-                "source.py": src_py.encode("utf-8"),
-            }))
+                manifest = {
+                    "id": "src_a", "name": "Source A", "version": "1.0.0",
+                    "lang": "en", "entry": "source.py", "class_name": "MismatchSource",
+                }
+                mgr.install_zip_bytes(_make_zip_bytes({
+                    "manifest.json": json.dumps(manifest).encode("utf-8"),
+                    "source.py": src_py.encode("utf-8"),
+                }))
 
-            old_key = ext_item_key("src_a", "old-slug")
-            new_key = ext_item_key("src_a", "new-slug")
-            det = mgr.details(pid, "src_a", "old-slug")
-            store.upsert_ext_library(pid, "src_a", "old-slug", title="Frieren", status="watching", category="favs")
-            store.upsert_ext_progress(
-                pid, ext_item_key=old_key, episode_id="old_ep1",
-                video_id=ext_video_id("src_a", "old_ep1"),
-                position=120.0, duration=120.0, finished=True,
-                title="Episode 1", series_title="Frieren", season=1, episode=1.0,
-            )
-            store.upsert_ext_progress(
-                pid, ext_item_key=old_key, episode_id="old_ep2",
-                video_id=ext_video_id("src_a", "old_ep2"),
-                position=45.0, duration=120.0, finished=False,
-                title="Episode 2", series_title="Frieren", season=1, episode=2.0,
-            )
-            with store._lock, store._conn:
-                store._conn.execute(
-                    "INSERT INTO tracker_links (profile_id, item_key, provider, external_id, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (pid, old_key, "anilist", "154587", 1.0),
+                old_key = ext_item_key("src_a", "old-slug")
+                new_key = ext_item_key("src_a", "new-slug")
+                det = mgr.details(pid, "src_a", "old-slug")
+                store.upsert_ext_library(pid, "src_a", "old-slug", title="Frieren", status="watching", category="favs")
+                store.upsert_ext_progress(
+                    pid, ext_item_key=old_key, episode_id="old_ep1",
+                    video_id=ext_video_id("src_a", "old_ep1"),
+                    position=120.0, duration=120.0, finished=True,
+                    title="Episode 1", series_title="Frieren", season=1, episode=1.0,
                 )
-
-            new_eps = [
-                {"id": "new_ep1", "video_id": ext_video_id("src_a", "new_ep1"), "title": "The Journey's End", "season_number": 1, "episode_number": 1.0, "duration": 120.0},
-                {"id": "new_ep2", "video_id": ext_video_id("src_a", "new_ep2"), "title": "It Didn't Have to Be Magic", "season_number": 1, "episode_number": 2.0, "duration": 120.0},
-            ]
-            mig = store.migrate_ext_item(
-                pid,
-                old_ext_id="src_a", old_item_id="old-slug", old_item_key=old_key,
-                new_ext_id="src_a", new_item_id="new-slug", new_item_key=new_key,
-                new_title="Frieren", new_poster_url="https://cdn.example.test/f.jpg",
-                new_media_type="anime", new_episodes=new_eps,
-            )
-            self.assertEqual(mig["migrated_episodes"], 2)
-            self.assertEqual(mig["tracker_links_moved"], 1)
-            self.assertIsNone(store.get_ext_library_item(pid, "src_a", "old-slug"))
-            saved_new = store.get_ext_library_item(pid, "src_a", "new-slug")
-            self.assertIsNotNone(saved_new)
-            self.assertEqual(saved_new["category"], "favs")
-            self.assertEqual(store.list_ext_progress_for_item(pid, old_key), {})
-            new_prog = store.list_ext_progress_for_item(pid, new_key)
-            self.assertTrue(new_prog[ext_video_id("src_a", "new_ep1")]["finished"])
-            self.assertEqual(new_prog[ext_video_id("src_a", "new_ep2")]["position"], 45.0)
-            link_row = store._conn.execute(
-                "SELECT item_key FROM tracker_links WHERE profile_id = ? AND provider = 'anilist'", (pid,)
-            ).fetchone()
-            self.assertEqual(link_row["item_key"], new_key)
-
-            # Verify metadata enrichment fills rating, description, genres, year, and episode description
-            class _FakeProviders:
-                def cached_series(self, _title, anime=False):
-                    if anime:
-                        return SeriesInfo(
-                            source="AniList", title="Frieren", summary="An elf mage journeys north.",
-                            rating=9.1, year=2023, genres=["Fantasy", "Adventure"],
-                            backdrop_url="https://cdn.anilist.test/banner.jpg",
-                        )
-                    return SeriesInfo(
-                        source="TVmaze", title="Frieren",
-                        episodes={"s1e1": {"title": "The Journey's End", "summary": "The party defeats the Demon King."}},
+                store.upsert_ext_progress(
+                    pid, ext_item_key=old_key, episode_id="old_ep2",
+                    video_id=ext_video_id("src_a", "old_ep2"),
+                    position=45.0, duration=120.0, finished=False,
+                    title="Episode 2", series_title="Frieren", season=1, episode=2.0,
+                )
+                with store._lock, store._conn:
+                    store._conn.execute(
+                        "INSERT INTO tracker_links (profile_id, item_key, provider, external_id, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (pid, old_key, "anilist", "154587", 1.0),
                     )
 
-                def has_looked_up(self, _title, anime=False):
-                    return True
+                new_eps = [
+                    {"id": "new_ep1", "video_id": ext_video_id("src_a", "new_ep1"), "title": "The Journey's End", "season_number": 1, "episode_number": 1.0, "duration": 120.0},
+                    {"id": "new_ep2", "video_id": ext_video_id("src_a", "new_ep2"), "title": "It Didn't Have to Be Magic", "season_number": 1, "episode_number": 2.0, "duration": 120.0},
+                ]
+                mig = store.migrate_ext_item(
+                    pid,
+                    old_ext_id="src_a", old_item_id="old-slug", old_item_key=old_key,
+                    new_ext_id="src_a", new_item_id="new-slug", new_item_key=new_key,
+                    new_title="Frieren", new_poster_url="https://cdn.example.test/f.jpg",
+                    new_media_type="anime", new_episodes=new_eps,
+                )
+                self.assertEqual(mig["migrated_episodes"], 2)
+                self.assertEqual(mig["tracker_links_moved"], 1)
+                self.assertIsNone(store.get_ext_library_item(pid, "src_a", "old-slug"))
+                saved_new = store.get_ext_library_item(pid, "src_a", "new-slug")
+                self.assertIsNotNone(saved_new)
+                self.assertEqual(saved_new["category"], "favs")
+                self.assertEqual(store.list_ext_progress_for_item(pid, old_key), {})
+                new_prog = store.list_ext_progress_for_item(pid, new_key)
+                self.assertTrue(new_prog[ext_video_id("src_a", "new_ep1")]["finished"])
+                self.assertEqual(new_prog[ext_video_id("src_a", "new_ep2")]["position"], 45.0)
+                link_row = store._conn.execute(
+                    "SELECT item_key FROM tracker_links WHERE profile_id = ? AND provider = 'anilist'", (pid,)
+                ).fetchone()
+                self.assertEqual(link_row["item_key"], new_key)
 
-            class _FakeApp:
-                providers = _FakeProviders()
-                enrich = None
+                # Verify metadata enrichment fills rating, description, genres, year, and episode description
+                class _FakeProviders:
+                    def cached_series(self, _title, anime=False):
+                        if anime:
+                            return SeriesInfo(
+                                source="AniList", title="Frieren", summary="An elf mage journeys north.",
+                                rating=9.1, year=2023, genres=["Fantasy", "Adventure"],
+                                backdrop_url="https://cdn.anilist.test/banner.jpg",
+                            )
+                        return SeriesInfo(
+                            source="TVmaze", title="Frieren",
+                            episodes={"s1e1": {"title": "The Journey's End", "summary": "The party defeats the Demon King."}},
+                        )
 
-            pending = _enrich_extension_details(_FakeApp(), det)
-            self.assertFalse(pending)
-            self.assertEqual(det["anime"]["rating"], 9.1)
-            self.assertEqual(det["anime"]["description"], "An elf mage journeys north.")
-            self.assertEqual(det["anime"]["year"], 2023)
-            self.assertEqual(det["anime"]["genres"], ["Fantasy", "Adventure"])
-            self.assertEqual(det["anime"]["meta_source"], "AniList")
-            self.assertEqual(det["episodes"][0]["title"], "The Journey's End")
-            self.assertEqual(det["episodes"][0]["description"], "The party defeats the Demon King.")
+                    def has_looked_up(self, _title, anime=False):
+                        return True
+
+                class _FakeApp:
+                    providers = _FakeProviders()
+                    enrich = None
+
+                pending = _enrich_extension_details(_FakeApp(), det)
+                self.assertFalse(pending)
+                self.assertEqual(det["anime"]["rating"], 9.1)
+                self.assertEqual(det["anime"]["description"], "An elf mage journeys north.")
+                self.assertEqual(det["anime"]["year"], 2023)
+                self.assertEqual(det["anime"]["genres"], ["Fantasy", "Adventure"])
+                self.assertEqual(det["anime"]["meta_source"], "AniList")
+                self.assertEqual(det["episodes"][0]["title"], "The Journey's End")
+                self.assertEqual(det["episodes"][0]["description"], "The party defeats the Demon King.")
+            finally:
+                store.close()
 
 
 if __name__ == "__main__":

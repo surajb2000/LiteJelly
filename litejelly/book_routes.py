@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .books import read_cbz_page_bytes
 from .paths import prune_cache_bytes, resolve_within
-from .streaming import serve_file_range
+from .streaming import content_disposition_attachment, serve_file_range
 
 BOOK_COVER_CACHE_BYTES = 128 * 1024 * 1024
 
@@ -266,8 +266,7 @@ class BookRoutes:
         }
         extra = None
         if download:
-            safe_name = target.name.replace('"', "").replace("\r", "").replace("\n", "")
-            extra = {"Content-Disposition": f'attachment; filename="{safe_name}"'}
+            extra = {"Content-Disposition": content_disposition_attachment(target.name)}
         serve_file_range(h, target, content_type=mime_map.get(book.format, "application/octet-stream"), extra_headers=extra)
 
     @staticmethod

@@ -3,6 +3,14 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.3.2 — 2026-12-25
+- Fixed downloads with non-Latin filenames (music and books) so filenames and file bytes transfer intact.
+- Fixed admin sign-in errors when using non-ASCII usernames.
+- Hardened viewer sign-in timing so unknown usernames take the same password-hash time as valid ones.
+- Fixed extension subtitle-list errors returning proper status codes (`403` / `404` / `424` / `502`) instead of `500`.
+- Fixed non-finite audio delay values (like `NaN`) resetting cleanly to `0 ms`, and matched the player's audio delay menu range to the server's ±5000 ms limit.
+- Clarified README notes for hardware encoding (removed VAAPI claim) and Screen Wake Lock (HTTPS / `localhost` only).
+
 ## 0.3.1 — 2026-12-25
 - Update notifications in `start.py` and **Admin → Updates** now compare versions (`a.b.c`) and show release notes from `CHANGELOG.md` instead of raw git commits.
 - `start.py` now keeps update success messages concise and prints git output only if an update fails.

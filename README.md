@@ -99,7 +99,7 @@ LiteJelly probes every video before streaming to find the fastest, lowest-overhe
 - **Direct Remux (Stream Copy)**: Compatible video is copied without video re-encoding; incompatible audio (AC-3, DTS, TrueHD) can be re-encoded to stereo AAC. Copying, demuxing and audio processing still consume resources.
 - **Full Transcode**: Incompatible video codecs (HEVC/H.265, 10-bit, MPEG-2, VC-1) are transcoded on-the-fly to standard 720p/1080p H.264 + AAC in fragmented MP4 chunks.
 - **Quality Ladder**: User-selectable qualities (`Auto`, `Original`, `1080p`, `720p`, `480p`, `360p`).
-- **Hardware encoding, chosen by measurement**: NVENC, QuickSync, AMF, VAAPI and Media Foundation are offered only if they survive a real timed encode, because `ffmpeg -encoders` cheerfully lists encoders that fail the moment you use them. On this laptop it lists five that do not run. `Auto` times software too and keeps whichever was fastest - which was not always the GPU.
+- **Hardware encoding, chosen by measurement**: NVENC, QuickSync, AMF and Media Foundation are offered only if they survive a real timed encode, because `ffmpeg -encoders` cheerfully lists encoders that fail the moment you use them. On this laptop it lists five that do not run. `Auto` times software too and keeps whichever was fastest - which was not always the GPU.
 
 ### 2. Accurate Seeking & A/V Sync
 - **A real timeline, not a restarted pipe**: A piped fMP4 handed to `<video src>` has no timeline to seek within, so every seek used to restart FFmpeg. The same pipe fed through MediaSource gives the browser absolute timestamps: a seek inside the buffer costs no network request at all, and a distant one costs exactly one. Anything that goes wrong drops back to the plain path for the rest of that playback.
@@ -204,7 +204,7 @@ it. Images no record mentions any more are removed on the next scan.
 > provided by [TMDb](https://www.themoviedb.org), which does not endorse or
 > certify this product.
 - **Rescan & Search**: Instant real-time video search, category format filters (`All`, `MP4`, `MKV`, `Other`), and multi-attribute sorting.
-- **Display WakeLock**: Leverages the Screen Wake Lock API to prevent smart TV screens and phones from sleeping during playback.
+- **Display WakeLock**: Uses the Screen Wake Lock API when served over HTTPS or `localhost` to help keep screens awake during playback (browsers disable it on plain HTTP LAN origins).
 
 ---
 

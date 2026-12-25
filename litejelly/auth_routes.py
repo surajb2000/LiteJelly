@@ -16,7 +16,7 @@ from .store import ALL_USER_CATEGORIES, ProfileError
 
 log = logging.getLogger("litejelly.auth_routes")
 
-_DUMMY_PW_HASH = admin_accounts.hash_password("litejelly-timing-pad", iterations=1000)
+_DUMMY_PW_HASH = admin_accounts.hash_password("litejelly-timing-pad")
 
 
 def public_user(viewer: dict | None) -> dict | None:

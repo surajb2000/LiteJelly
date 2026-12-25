@@ -9,7 +9,7 @@ from pathlib import Path
 from .ffmpeg import popen_quiet
 from .music import build_music_payload, extract_embedded_lyrics, find_lyrics_path, parse_lrc
 from .paths import resolve_within
-from .streaming import CHUNK_SIZE, serve_file_range
+from .streaming import CHUNK_SIZE, content_disposition_attachment, serve_file_range
 
 
 def _viewer_allows_track(viewer: dict | None, track) -> bool:
@@ -87,8 +87,7 @@ class MusicRoutes:
             download = str(query.get("download", [""])[0] or "").strip() in ("1", "true")
             extra = None
             if download:
-                safe_name = target.name.replace('"', "").replace("\r", "").replace("\n", "")
-                extra = {"Content-Disposition": f'attachment; filename="{safe_name}"'}
+                extra = {"Content-Disposition": content_disposition_attachment(target.name)}
             serve_file_range(h, target, content_type=track.mime, extra_headers=extra)
             return
         if transcode not in ("flac", "mp3"):

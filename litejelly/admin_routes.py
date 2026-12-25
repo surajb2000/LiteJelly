@@ -492,7 +492,10 @@ class AdminRoutes:
 
         # Compare both, and always run the hash, so a wrong username is not
         # measurably faster to reject than a wrong password.
-        name_ok = hmac.compare_digest(username, app.credentials.username)
+        name_ok = hmac.compare_digest(
+            username.encode("utf-8"),
+            app.credentials.username.encode("utf-8"),
+        )
         password_ok = admin_accounts.verify_password(password,
                                                      app.credentials.password_hash)
         if not (name_ok and password_ok):
