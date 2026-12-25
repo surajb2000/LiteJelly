@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.10.9 — 2026-12-25
+- Removed the hardcoded `LRC` badge from the Music Now Playing **Synced Lyrics** header.
+
 ## 0.10.8 — 2026-12-25
 - Persisted the active Music play queue order and current track in `localStorage` (`lj_music_queue_v1`, scoped by user) so refreshing `/music` restores the full queue instead of dropping back to only the last song (still paused without autoplaying).
 
