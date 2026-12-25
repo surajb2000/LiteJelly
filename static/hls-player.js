@@ -67,6 +67,7 @@
           cache: 'no-store',
           signal: operation.signal
         });
+        if (resp.status === 409) return;
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         sessData = await resp.json();
         if (!sessData || !sessData.ok || !sessData.playlist_url) {

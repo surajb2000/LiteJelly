@@ -33,6 +33,10 @@ WAIT_POLL_SECONDS = 0.08
 COMPLETE_MARKER = ".complete"
 META_FILE = ".meta.json"
 
+class HlsSupersededError(RuntimeError):
+    """Raised when an HLS start request was overtaken by a newer request or release."""
+
+
 _SAFE_RUN_RE = re.compile(r"^[a-f0-9]{16}$")
 _SAFE_SEG_RE = re.compile(r"^seg_(\d{5})\.m4s$")
 _SAFE_FILE_RE = re.compile(r"^(init\.mp4|seg_\d{5}\.m4s)$")
@@ -508,7 +512,7 @@ class HlsManager:
         if client:
             previous = self._claim(client, seq, run_id)
             if previous is None:
-                raise RuntimeError("This playback was already closed")
+                raise HlsSupersededError("This playback was already closed")
             if previous != run_id:
                 self._stop_if_unwatched(previous, "viewer moved on")
         stale_same_stream: list[HlsSession] = []

@@ -40,7 +40,7 @@ from .ext_crypto import ExtensionDependencyError
 from .ext_routes import ExtRoutes
 from .extensions import ExtensionAccessError, ExtensionManager
 from .ffmpeg import FFmpegTools
-from .hls import HlsManager
+from .hls import HlsManager, HlsSupersededError
 from .library import (
     Library, build_continue_watching, episode_order, next_episode,
     previous_episode,
@@ -1237,6 +1237,9 @@ class Routes:
                 ),
                 client=client, seq=seq,
             )
+        except HlsSupersededError as exc:
+            h.send_api_error(HTTPStatus.CONFLICT, str(exc))
+            return
         except RuntimeError as exc:
             h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, str(exc))
             return

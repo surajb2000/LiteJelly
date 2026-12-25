@@ -818,16 +818,20 @@ def _stream_audio_args(plan: PlaybackPlan, settings, burning: bool,
     # Copied video keeps source timestamps while the audio is rebuilt,
     # so pad/trim the audio to stay locked to the video clock.
     filters = []
-    if not burning:
-        filters.append("aresample=async=1")
     if audio_delay_ms > MIN_AUDIO_DELAY_MS:
+        if not burning:
+            filters.append("aresample=async=1")
         filters.append(f"adelay={audio_delay_ms:.0f}:all=1")
     elif audio_delay_ms < -MIN_AUDIO_DELAY_MS:
         # Drop the first samples but keep the track's own start time: trimming by
         # timestamp does nothing, or far too much, when audio does not start at zero.
         samples = round(-audio_delay_ms * AUDIO_SAMPLE_RATE / 1000)
-        filters += [f"aresample={AUDIO_SAMPLE_RATE}", f"atrim=start_sample={samples}",
+        resampler = (f"aresample={AUDIO_SAMPLE_RATE}:async=1"
+                     if not burning else f"aresample={AUDIO_SAMPLE_RATE}")
+        filters += [resampler, f"atrim=start_sample={samples}",
                     f"asetpts=PTS-{samples}/SR/TB"]
+    elif not burning:
+        filters.append("aresample=async=1")
     leveller = AUDIO_MODES.get(audio_mode or "off", "")
     if leveller:
         filters.append(leveller)

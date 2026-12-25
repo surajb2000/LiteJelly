@@ -606,6 +606,14 @@ class HlsHttpTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertIsNotNone(hung[-1].poll())
 
+        # Replaying the released sequence returns 409 Conflict (superseded), not 503.
+        with mock.patch.object(self.app.tools, "probe", return_value=fake_info):
+            st, _, _ = self._req(
+                "GET", f"/media/hls/session?id={self.anime_video.id}&ss=20&anchor=20"
+                "&client=tabviewer1&seq=1", cookie=viewer_cookie,
+            )
+            self.assertEqual(st, 409)
+
 
 if __name__ == "__main__":
     unittest.main()

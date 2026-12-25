@@ -1812,7 +1812,11 @@
    if (!bar) return;
    while (bar.firstChild) bar.removeChild(bar.firstChild);
 
-   const duration = (plan && plan.duration > 0) ? plan.duration : displayDuration();
+   const mediaDur = el.video && isFinite(el.video.duration) && el.video.duration > 0 ? el.video.duration : 0;
+   const duration = isExt(plan) && mediaDur > 0
+     ? mediaDur
+     : ((plan && plan.duration > 0) ? plan.duration : displayDuration());
+   bar.dataset.duration = String(duration || 0);
    const segments = (plan && plan.skip_segments) || [];
    if (!duration || !segments.length) return;
 
@@ -4156,7 +4160,12 @@
    });
    video.addEventListener('progress', updateOSD);
    video.addEventListener('durationchange', () => {
-   if (state.playback && !state.playback.duration) renderSegmentMarkers(state.playback);
+   if (state.playback) {
+     const prev = parseFloat(el.segmentMarkers && el.segmentMarkers.dataset.duration) || 0;
+     const next = isExt(state.playback) && isFinite(video.duration) && video.duration > 0
+       ? video.duration : displayDuration();
+     if (next > 0 && Math.abs(next - prev) > 0.5) renderSegmentMarkers(state.playback);
+   }
    updateOSD();
    });
    video.addEventListener('waiting', () => {

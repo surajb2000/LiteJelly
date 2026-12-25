@@ -1649,11 +1649,14 @@
       if (ticket !== picker.request) { return; }
       if (!result.ok) {
         var detail = errorText(result, 'Could not open "' + path + '".');
+        clear($('picker-list'));
         if (path) {
           setPickerStatus(detail);
           loadPicker('', true);
           return;
         }
+        picker.current = '';
+        text($('picker-path'), 'Select a root folder or drive');
         setPickerStatus(detail);
         return;
       }

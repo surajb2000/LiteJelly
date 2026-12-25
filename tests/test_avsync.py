@@ -166,6 +166,8 @@ class AudioFilterTests(unittest.TestCase):
 
     def test_negative_offset_trims_the_front(self):
         filters = self._filters(audio_delay_ms=-250.0)
+        self.assertEqual(filters.count("aresample="), 1)
+        self.assertIn("aresample=48000:async=1", filters)
         self.assertIn("atrim=start_sample=12000", filters)
         self.assertIn("asetpts=PTS-12000/SR/TB", filters)
 
