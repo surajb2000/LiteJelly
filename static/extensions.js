@@ -106,14 +106,30 @@
     node.appendChild(document.createTextNode(value == null ? '' : String(value)));
   }
 
-  function showAlert(msg) {
+  function showAlert(msg, action) {
     var box = $('ext-alert');
     if (!box) { return; }
     if (!msg) {
       box.hidden = true;
+      box.classList.remove('has-action');
+      clear(box);
       return;
     }
-    setText(box, msg);
+    clear(box);
+    var text = document.createElement('span');
+    text.textContent = String(msg);
+    box.appendChild(text);
+    if (action && action.label && typeof action.onClick === 'function') {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ext-btn ext-alert-action';
+      btn.textContent = action.label;
+      btn.addEventListener('click', action.onClick);
+      box.appendChild(btn);
+      box.classList.add('has-action');
+    } else {
+      box.classList.remove('has-action');
+    }
     box.classList.remove('is-info');
     box.hidden = false;
   }
@@ -948,7 +964,11 @@
 
     function fail(message) {
       if (token !== state.detailToken) { return; }
-      showAlert(message);
+      var previewTitle = (opts.preview && opts.preview.title) || '';
+      showAlert(message, {
+        label: 'Migrate this title',
+        onClick: function () { openMigrateModal(extId, itemId, previewTitle); }
+      });
       var back = state.previousView || 'sources';
       if (pushed && window.history.replaceState) { window.history.replaceState({ extView: back }, '', '/extensions'); }
       showView(back);
@@ -1140,11 +1160,16 @@
   }
 
   var migrateCtx = null;
+  var migrateReturnFocus = null;
 
   function closeMigrateModal() {
     var modal = $('ext-migrate-modal');
     if (modal) { modal.hidden = true; }
     migrateCtx = null;
+    if (migrateReturnFocus && typeof migrateReturnFocus.focus === 'function') {
+      try { migrateReturnFocus.focus(); } catch (err) {}
+    }
+    migrateReturnFocus = null;
   }
 
   function runMigrateSearch(q) {
@@ -1249,6 +1274,7 @@
 
   function openMigrateModal(oldExtId, oldItemId, title) {
     if (!oldExtId || !oldItemId) { return; }
+    migrateReturnFocus = document.activeElement;
     migrateCtx = { oldExtId: oldExtId, oldItemId: oldItemId, title: title || '' };
     var modal = $('ext-migrate-modal');
     if (!modal) { return; }
@@ -1435,8 +1461,24 @@
       });
     }
     document.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape' && $('ext-migrate-modal') && !$('ext-migrate-modal').hidden) {
+      var modal = $('ext-migrate-modal');
+      if (!modal || modal.hidden) { return; }
+      if (ev.key === 'Escape') {
         closeMigrateModal();
+        return;
+      }
+      if (ev.key === 'Tab') {
+        var nodes = modal.querySelectorAll('button:not(:disabled), input:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])');
+        if (!nodes.length) { return; }
+        var first = nodes[0];
+        var last = nodes[nodes.length - 1];
+        if (ev.shiftKey && document.activeElement === first) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && document.activeElement === last) {
+          ev.preventDefault();
+          first.focus();
+        }
       }
     });
     if ($('ext-mark-all-btn')) {

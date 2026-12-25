@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.6.1 — 2026-12-25
+- Added a **Migrate this title** quick action when an extension detail page fails to load (broken/dead URL recovery), plus keyboard focus trapping and focus restore for the Migrate modal.
+- Preserved previously cached extension episodes if a background or manual refresh transiently returns an empty episode list.
+- Improved update-check error messages when a remote git repository requires authentication credentials.
+
 ## 0.6.0 — 2026-12-25
 - Added chunked grid rendering (60 cards per batch with automatic scroll and D-pad arrow expansion) so large libraries (3,000+ videos) paint quickly and stay responsive.
 - Fixed empty-library button spacing, replaced the emoji empty-state icon with an inline SVG (avoids missing glyphs on TVs), and standardized pages to a single `<h1>` heading.

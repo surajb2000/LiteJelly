@@ -308,6 +308,19 @@ select:focus,
   color: var(--text-primary);
 }
 
+.ext-alert.has-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ext-alert-action {
+  min-height: 36px;
+  padding: 6px 14px;
+}
+
 .ext-alert,
 .ext-warn {
   margin-bottom: var(--space-4);

@@ -1073,6 +1073,16 @@ class ExtensionManager:
             ep_dict["video_id"] = vid
             raw_eps.append(ep_dict)
 
+        # Preserve previously cached episodes if a transient fetch returns empty.
+        if not raw_eps:
+            existing_cache = self.store.get_ext_details_cache(item_key)
+            if existing_cache and existing_cache.get("episodes"):
+                return (
+                    existing_cache["anime"],
+                    existing_cache["episodes"],
+                    existing_cache["updated_at"],
+                )
+
         updated_at = self.store.set_ext_details_cache(
             item_key,
             ext_id=ext_id,

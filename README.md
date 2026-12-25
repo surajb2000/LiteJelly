@@ -10,7 +10,7 @@ Heavy media servers like Plex, Jellyfin, or Emby often struggle on low-spec hard
 
 **LiteJelly** is built from the ground up to solve this:
 - **Zero Dependencies**: Pure Python standard library backend (no `pip install` required).
-- **Featherweight Frontend**: 265 KB (~63 KB gzipped) of HTML, CSS and vanilla JavaScript for the whole player and library, with no frameworks and no build step. A further 445 KB of self-hosted font is fetched once and then cached for a year, so a return visit is the client assets alone. For comparison, the clients this replaces ship 10–30 MB of JavaScript before any of it runs.
+- **Featherweight Frontend**: Under 480 KB (~110 KB gzipped) of HTML, CSS and vanilla JavaScript for the whole player and library, served with cached gzip compression, no frameworks and no build step. Self-hosted fonts are cached for a year, so return visits stay fast even on low-spec hardware. For comparison, the clients this replaces ship 10–30 MB of JavaScript before any of it runs.
 - **Smart Transcoding & Remuxing**: Offloads codec heavy-lifting (HEVC/x265, AC-3, DTS, 10-bit) to the host server via portable FFmpeg.
 - **10-Foot TV Experience**: The interface sizes itself to the screen it is on, judged by what the device can do rather than by what its user agent claims to be.
 - **Viewer Profiles**: SQLite-backed playback progress (WAL mode), kept per profile and shared across that profile's devices. With one profile nothing changes; add a second in Settings and each screen asks who is watching and remembers the answer.
@@ -436,7 +436,9 @@ python3 start.py --port 8096 --local
 python3 start.py --dir "/path/to/Movies" --dir "/path/to/Anime"
 ```
 
-You can also check whether updates are available anytime from **Admin → General → Updates → Check for updates** (read-only check; run `python3 start.py` or `git pull` and restart to apply).
+You can also check whether updates are available anytime from **Admin → General → Updates → Check for updates** (read-only check; shows release notes from `CHANGELOG.md` between your version and the latest remote version; run `python3 start.py` or `git pull` and restart to apply).
+
+**Extensions highlights**: Optional Aniyomi-style extensions support persistent episode caching with background refresh and manual **Refresh**, per-episode watched/unwatched toggles plus **Mark all watched**, and **Migrate** to transfer watch progress and tracker links when a source changes or breaks (see [docs/EXTENSIONS.md](docs/EXTENSIONS.md)).
 
 `server.py` continues to work directly for services and automated scripts:
 ```bash

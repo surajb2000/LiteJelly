@@ -292,8 +292,21 @@ def check_for_updates(
         remote_name = upstream.split("/", 1)[0]
         fetch_proc = _run_git(repo_dir, ["fetch", "--quiet", remote_name], timeout=timeout)
         if fetch_proc.returncode != 0:
-            detail = (fetch_proc.stderr or fetch_proc.stdout or "git fetch failed").strip().splitlines()
-            result["error"] = detail[0][:200] if detail else "Could not reach remote repository."
+            raw_err = (fetch_proc.stderr or fetch_proc.stdout or "git fetch failed").strip()
+            low_err = raw_err.lower()
+            if any(tok in low_err for tok in (
+                "terminal prompts disabled",
+                "could not read username",
+                "authentication failed",
+                "permission denied",
+            )):
+                result["error"] = (
+                    "Remote repository requires git credentials. "
+                    "Configure SSH or a credential helper, then retry."
+                )
+            else:
+                detail = raw_err.splitlines()
+                result["error"] = detail[0][:200] if detail else "Could not reach remote repository."
             return _store_cache(key, result)
 
         remote_head = _run_git(repo_dir, ["rev-parse", "--short", upstream], timeout=timeout)
