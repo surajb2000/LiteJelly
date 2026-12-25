@@ -59,6 +59,7 @@
       </div>
       <div class="music-seg" role="tablist" aria-label="Music views">
         <button type="button" class="music-tab active" role="tab" id="tab-tracks" aria-selected="true">Listen Now</button>
+        <button type="button" class="music-tab" role="tab" id="tab-songs" aria-selected="false">Songs</button>
         <button type="button" class="music-tab" role="tab" id="tab-albums" aria-selected="false">Albums</button>
         <button type="button" class="music-tab" role="tab" id="tab-artists" aria-selected="false">Artists</button>
         <button type="button" class="music-tab" role="tab" id="tab-playlists" aria-selected="false">Playlists</button>
@@ -119,7 +120,7 @@
       <div class="music-sec">
         <div class="music-sec-head">
           <h2 class="music-sec-title">Quick tracks</h2>
-          <span id="quick-tracks-count" class="music-sec-link lj-mono"></span>
+          <button type="button" id="quick-tracks-count" class="music-sec-link lj-mono"></button>
         </div>
         <div id="tracks-list" class="track-list track-card-box" role="list"></div>
       </div>
@@ -147,6 +148,14 @@
         </div>
         <div id="home-artists-grid" class="music-grid music-grid-6" role="list"></div>
       </div>
+    </section>
+
+    <section id="panel-songs" hidden>
+      <div class="music-sec-head">
+        <h2 class="music-sec-title">All songs</h2>
+        <span id="songs-total-count" class="music-sec-meta lj-mono"></span>
+      </div>
+      <div id="songs-list" class="track-list track-card-box" role="list"></div>
     </section>
 
     <section id="panel-albums" hidden>
@@ -236,12 +245,35 @@
           <button type="button" class="icon-btn" id="np-like" aria-label="Like track" aria-pressed="false" title="Like track">
             <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
           </button>
-          <a class="icon-btn" id="np-download" href="#" download aria-label="Download track" title="Download">
-            <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          </a>
           <button type="button" class="icon-btn" id="np-add-playlist" aria-label="Add to playlist" title="Add to playlist">
-            <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11M3 12h11M3 18h7"/><line x1="18" y1="14" x2="18" y2="20"/><line x1="15" y1="17" x2="21" y2="17"/></svg>
           </button>
+          <div class="np-settings-wrap">
+            <button type="button" class="icon-btn" id="np-settings-btn" aria-label="Audio settings" aria-expanded="false" aria-controls="np-settings-pop" title="Audio settings">
+              <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2" fill="var(--surface-low)"/><circle cx="15" cy="12" r="2" fill="var(--surface-low)"/><circle cx="10" cy="17" r="2" fill="var(--surface-low)"/></svg>
+            </button>
+            <div id="np-settings-pop" class="np-settings-pop" hidden>
+              <label class="np-opt">
+                <span>Crossfade</span>
+                <select id="np-crossfade" aria-label="Crossfade duration">
+                  <option value="0">Off</option>
+                  <option value="2">2s</option>
+                  <option value="4">4s</option>
+                  <option value="6">6s</option>
+                  <option value="8">8s</option>
+                </select>
+              </label>
+              <label class="np-opt">
+                <span>Normalize</span>
+                <select id="np-replaygain" aria-label="ReplayGain volume normalization">
+                  <option value="off">Off</option>
+                  <option value="track">Track</option>
+                  <option value="album">Album</option>
+                </select>
+              </label>
+              <button type="button" id="np-viz-toggle" class="np-opt-btn is-active" aria-pressed="true">Visualizer</button>
+            </div>
+          </div>
         </div>
       </div>
       <div class="np-grid">
@@ -287,33 +319,8 @@
             </button>
             <input type="range" id="np-volume" class="mp-range np-vol" min="0" max="1" value="1" step="0.02" aria-label="Volume">
           </div>
-          <div class="np-audio-opts">
-            <label class="np-opt">
-              <span>Crossfade</span>
-              <select id="np-crossfade" aria-label="Crossfade duration">
-                <option value="0">Off</option>
-                <option value="2">2s</option>
-                <option value="4">4s</option>
-                <option value="6">6s</option>
-                <option value="8">8s</option>
-              </select>
-            </label>
-            <label class="np-opt">
-              <span>Normalize</span>
-              <select id="np-replaygain" aria-label="ReplayGain volume normalization">
-                <option value="off">Off</option>
-                <option value="track">Track</option>
-                <option value="album">Album</option>
-              </select>
-            </label>
-            <button type="button" id="np-viz-toggle" class="np-opt-btn is-active" aria-pressed="true">Visualizer</button>
-          </div>
         </div>
         <aside class="np-side">
-          <div class="music-seg np-seg" role="tablist" aria-label="Player panel">
-            <button type="button" class="music-tab active" role="tab" id="np-tab-queue" aria-selected="true">Up next</button>
-            <button type="button" class="music-tab" role="tab" id="np-tab-lyrics" aria-selected="false">Lyrics</button>
-          </div>
           <div id="np-lyrics-panel" class="np-card np-lyrics-card lj-specular-top">
             <div class="np-card-head">
               <div class="np-card-title-wrap">
@@ -347,10 +354,12 @@
   </footer>
 
   <footer id="mini-player" class="mini-player" aria-label="Audio player" hidden>
-    <div class="mp-top-progress">
-      <div id="mp-progress-fill" class="mp-progress-fill"></div>
-      <input type="range" id="mp-seek" class="mp-top-seek" min="0" max="100" value="0" step="0.1" aria-label="Seek position">
+    <div class="mp-top-clip" aria-hidden="true">
+      <div class="mp-top-progress">
+        <div id="mp-progress-fill" class="mp-progress-fill"></div>
+      </div>
     </div>
+    <input type="range" id="mp-seek" class="mp-top-seek" min="0" max="100" value="0" step="0.1" aria-label="Seek position">
     <div class="mp-bar-inner">
       <button type="button" class="mp-track" id="mp-open-full" aria-label="Open full-screen player" title="Open full-screen player">
         <div class="mp-cover lj-img-outline" id="mp-cover"></div>
@@ -389,15 +398,6 @@
         <span class="mp-time-combo lj-mono"><span id="mp-elapsed">0:00</span><span class="mp-time-sep"> / </span><span id="mp-duration">0:00</span></span>
         <button type="button" class="icon-btn mp-btn" id="mp-like" aria-label="Like track" aria-pressed="false" title="Like track">
           <svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-        </button>
-        <button type="button" class="icon-btn mp-btn" id="mp-lyrics-btn" aria-label="Toggle lyrics" aria-expanded="false" title="Lyrics">
-          <svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-        </button>
-        <button type="button" class="icon-btn mp-btn" id="mp-queue-btn" aria-label="Toggle queue" aria-expanded="false" title="Queue">
-          <svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-        </button>
-        <button type="button" class="icon-btn mp-btn" id="mp-expand-btn" aria-label="Open full-screen player" title="Full-screen player">
-          <svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
         </button>
         <div class="mp-vol-wrap">
           <button type="button" class="icon-btn mp-btn" id="mp-mute" aria-label="Mute" aria-pressed="false" title="Mute">

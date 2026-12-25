@@ -72,9 +72,13 @@ class MusicBrowserTests(unittest.TestCase):
         overflow_desktop = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         self.assertLessEqual(overflow_desktop, 0)
 
-        # Default view is Songs sorted A-Z: Horizon comes before Neon.
+        # Default Listen Now view shows capped Quick tracks sorted A-Z, and Songs tab has the full list.
         song_names = page.locator("#tracks-list .track-name").all_text_contents()
         self.assertEqual(song_names, ["Horizon", "Neon"])
+        page.click("#tab-songs")
+        expect(page.locator("#songs-list")).to_be_visible()
+        self.assertEqual(page.locator("#songs-list .track-name").all_text_contents(), ["Horizon", "Neon"])
+        page.click("#tab-tracks")
 
         # Albums tab still groups tracks properly.
         page.click("#tab-albums")
@@ -91,6 +95,14 @@ class MusicBrowserTests(unittest.TestCase):
         self.assertNotIn("Infinity", page.locator("#mp-duration").text_content() or "")
         self.assertNotIn("NaN", page.locator("#mp-duration").text_content() or "")
 
+        # Compact bottom bar omits removed controls; progress bar stays flush inside its border.
+        self.assertEqual(page.locator("#mp-lyrics-btn, #mp-queue-btn, #mp-expand-btn").count(), 0)
+        mp_box = page.locator("#mini-player").bounding_box()
+        prog_box = page.locator(".mp-top-progress").bounding_box()
+        self.assertGreaterEqual(prog_box["x"], mp_box["x"])
+        self.assertGreaterEqual(prog_box["y"], mp_box["y"])
+        self.assertLessEqual(prog_box["x"] + prog_box["width"], mp_box["x"] + mp_box["width"] + 0.5)
+
         # Verify play/pause SVG icons actually toggle via HTML hidden attribute
         # (SVGElement does not implement HTMLElement.hidden).
         page.evaluate("() => document.getElementById('music-audio').dispatchEvent(new Event('play'))")
@@ -102,35 +114,40 @@ class MusicBrowserTests(unittest.TestCase):
         expect(page.locator("#mp-icon-pause")).to_be_hidden()
         expect(page.locator("#mp-play")).to_have_attribute("aria-label", "Play")
 
-        # Open YouTube Music-style full-screen Now Playing overlay & switch Up next / Lyrics tabs.
-        page.click("#mp-expand-btn")
+        # Clicking open space on the bottom mini-player opens full-screen Now Playing.
+        page.locator(".mp-bar-inner").click(position={"x": mp_box["width"] * 0.25, "y": 24})
         expect(page.locator("#np-overlay")).to_be_visible()
         expect(page.locator("#np-title")).to_have_text("Horizon")
+        # Both Synced Lyrics and Up Next are visible with no download button or pill toggle.
+        self.assertEqual(page.locator("#np-download, #np-tab-queue, #np-tab-lyrics").count(), 0)
         expect(page.locator("#np-queue-list")).to_contain_text("Neon")
+        expect(page.locator("#np-lyrics-body")).to_contain_text("Rise above the skyline")
+        expect(page.locator("#np-lyrics-body button.lyric-line.is-seekable")).to_have_count(1)
         page.evaluate("() => document.getElementById('music-audio').dispatchEvent(new Event('play'))")
         expect(page.locator("#np-icon-play")).to_be_hidden()
         expect(page.locator("#np-icon-pause")).to_be_visible()
         page.evaluate("() => document.getElementById('music-audio').dispatchEvent(new Event('pause'))")
         expect(page.locator("#np-icon-play")).to_be_visible()
         expect(page.locator("#np-icon-pause")).to_be_hidden()
-        page.click("#np-tab-lyrics")
-        expect(page.locator("#np-lyrics-body")).to_contain_text("Rise above the skyline")
-        expect(page.locator("#np-lyrics-body button.lyric-line.is-seekable")).to_have_count(1)
+
+        # Verify Now Playing stage fits cleanly on a 1280x720 laptop screen without clipping volume.
+        page.set_viewport_size({"width": 1280, "height": 720})
+        page.wait_for_timeout(120)
+        ov_box = page.locator("#np-overlay").bounding_box()
+        vol_box = page.locator("#np-volume").bounding_box()
+        self.assertLessEqual(vol_box["y"] + vol_box["height"], ov_box["y"] + ov_box["height"])
+        page.set_viewport_size({"width": 1280, "height": 900})
+
+        # Audio settings popover toggles from the tune button.
+        page.click("#np-settings-btn")
+        expect(page.locator("#np-settings-pop")).to_be_visible()
+        page.click("#np-settings-btn")
+        expect(page.locator("#np-settings-pop")).to_be_hidden()
+
         page.click("#np-close")
         expect(page.locator("#np-overlay")).to_be_hidden()
 
-        # Drawer controls still work.
-        page.click("#mp-queue-btn")
-        expect(page.locator("#queue-drawer")).to_be_visible()
-        expect(page.locator("#queue-list")).to_contain_text("Neon")
-        page.click("#queue-close")
-
-        page.click("#mp-lyrics-btn")
-        expect(page.locator("#lyrics-drawer")).to_be_visible()
-        expect(page.locator("#lyrics-body")).to_contain_text("Rise above the skyline")
-        page.click("#lyrics-close")
-
-        # Create playlist, test Play next + add Horizon via + picker, verify in Playlists tab.
+        # Create playlist, test Play next + add Horizon via picker, verify in Playlists tab.
         page.click("#tab-playlists")
         page.fill("#playlist-new-name", "Chill Mix")
         page.click("#playlist-create-btn")

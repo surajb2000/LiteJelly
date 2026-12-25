@@ -3,6 +3,13 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.10.3 — 2026-12-25
+- Aligned the **Music Hub (`/music`)** and **Now Playing** screens with the *Media Server UI Polish* Stitch designs:
+  - Added a dedicated **Songs** tab for the full A–Z chunked track list and capped **Quick tracks** on **Listen Now** to 4 songs so **Recently added albums**, **Playlists & mixes**, and **Top artists** stay visible without long scrolling.
+  - Cleaned up the compact mini-player bar (removed Lyrics, Queue, and Expand buttons; clicking any open space on the bar opens full-screen Now Playing) and clipped its top progress bar flush inside the rounded border.
+  - Removed the download button and redundant Up Next/Lyrics pill toggle from full-screen **Now Playing**, replaced the `+` icon with matching `playlist_add` icons, moved Crossfade/Normalize/Visualizer into a top-right `tune` settings popover, and scaled artwork/spacing so the full player fits cleanly on `1280×720` screens.
+  - Added sleek theme-matched custom scrollbars across Music views and drawers.
+
 ## 0.10.2 — 2026-12-25
 - Added the shared bottom server footer (`LiteJelly v<version>` + `● Server online` status pill) across Home, Music, Books, Sign-In, Who's Watching, and Admin Setup, replacing the raw host/IP string on Sign-In.
 - Completed the Stitch **Music Hub (`/music`)** redesign: `Listen Now` discovery tab with Recently Added filter, elevated Quick Tracks card, Recently Added Albums rail, Playlists & Mixes 2×2 mosaic rail with `+ New playlist` card, Top Artists circular rail, floating mini-player with top edge seek bar, quick Like button, and hover vertical volume popover.
