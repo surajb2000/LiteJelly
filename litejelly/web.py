@@ -513,6 +513,7 @@ class Application:
             ("GET", "/api/extensions/global-search"): ExtRoutes.global_search,
             ("GET", "/api/extensions/library"): ExtRoutes.library_get,
             ("POST", "/api/extensions/library"): ExtRoutes.library_post,
+            ("POST", "/api/extensions/migrate"): ExtRoutes.migrate,
             ("GET", "/api/extensions/preferences"): ExtRoutes.stream_preferences_get,
             ("POST", "/api/extensions/preferences"): ExtRoutes.stream_preferences_post,
             ("GET", "/media/ext/stream"): ExtRoutes.proxy_stream,

@@ -515,6 +515,55 @@ class ExtRoutes:
         h.send_json({"ok": True, "in_library": True, "item": saved})
 
     @staticmethod
+    def migrate(h, query):
+        """Aniyomi-style migration from one extension item/source to another."""
+        if h.cross_site_write():
+            return
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        profile = h.resolve_profile(body.get("profile"), viewer=viewer)
+        if profile is None:
+            return
+        old_ext_id = str(body.get("old_ext_id") or "").strip()
+        old_item_id = str(body.get("old_item_id") or "").strip()
+        new_ext_id = str(body.get("new_ext_id") or "").strip()
+        new_item_id = str(body.get("new_item_id") or "").strip()
+        if not old_ext_id or not old_item_id or not new_ext_id or not new_item_id:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "old_ext_id, old_item_id, new_ext_id, and new_item_id are required")
+            return
+        if old_ext_id == new_ext_id and old_item_id == new_item_id:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Source and destination entries are identical")
+            return
+
+        app = h.app
+        try:
+            app.extensions.require_profile_access(profile, new_ext_id)
+            target = app.extensions.details(profile, new_ext_id, new_item_id, refresh=True)
+        except Exception as exc:
+            _handle_ext_error(h, exc)
+            return
+
+        anime = target.get("anime") or {}
+        result = app.progress.migrate_ext_item(
+            profile,
+            old_ext_id=old_ext_id,
+            old_item_id=old_item_id,
+            old_item_key=ext_item_key(old_ext_id, old_item_id),
+            new_ext_id=new_ext_id,
+            new_item_id=new_item_id,
+            new_item_key=target["item_key"],
+            new_title=str(anime.get("title") or new_item_id),
+            new_poster_url=_original_artwork_url(app, anime.get("poster_url")),
+            new_media_type=str(anime.get("media_type") or "anime"),
+            new_episodes=target.get("episodes") or [],
+        )
+        h.send_json(result)
+
+    @staticmethod
     def stream_preferences_get(h, query):
         ok, viewer = h.require_viewer()
         if not ok:

@@ -117,6 +117,7 @@
               <button type="button" class="ext-btn primary" id="ext-play-btn">▶ Play</button>
               <button type="button" class="ext-btn" id="ext-fav-btn">+ Add to library</button>
               <button type="button" class="ext-btn" id="ext-tracker-btn">Trackers</button>
+              <button type="button" class="ext-btn" id="ext-migrate-btn">Migrate</button>
             </div>
           </div>
         </div>
@@ -142,6 +143,23 @@
       <div id="ext-episodes-list" class="ext-episodes-list"></div>
     </section>
   </main>
+
+  <!-- Migrate modal (Aniyomi-style source/ID transfer) -->
+  <div id="ext-migrate-modal" class="ext-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="ext-migrate-title" hidden>
+    <div class="ext-modal">
+      <div class="ext-modal-head">
+        <h2 id="ext-migrate-title">Migrate title</h2>
+        <button type="button" class="ext-icon-close" id="ext-migrate-close" aria-label="Close migrate dialog">&times;</button>
+      </div>
+      <p class="ext-muted ext-migrate-sub" id="ext-migrate-sub">Search installed sources for the replacement entry. Watch progress and tracker links move over automatically.</p>
+      <form id="ext-migrate-form" class="ext-migrate-form" role="search">
+        <input type="search" id="ext-migrate-input" placeholder="Search title across sources" autocomplete="off" aria-label="Search replacement title">
+        <button type="submit" class="ext-btn primary">Search</button>
+      </form>
+      <div id="ext-migrate-status" class="ext-muted" role="status"></div>
+      <div id="ext-migrate-results" class="ext-migrate-results"></div>
+    </div>
+  </div>
 
   <script src="/static/extensions.js"></script>
 </body>

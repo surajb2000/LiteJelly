@@ -2291,6 +2291,200 @@ class ProgressStore:
             ).fetchall()
         return [self._ext_progress_dict(row) for row in rows]
 
+    def migrate_ext_item(
+        self,
+        profile_id: int,
+        *,
+        old_ext_id: str,
+        old_item_id: str,
+        old_item_key: str,
+        new_ext_id: str,
+        new_item_id: str,
+        new_item_key: str,
+        new_title: str,
+        new_poster_url: str = "",
+        new_media_type: str = "anime",
+        new_episodes: list[dict],
+    ) -> dict:
+        """Atomically migrate a library title, watch progress, and tracker links.
+
+        Matches old watched/in-progress episodes onto ``new_episodes`` by
+        ``(season, episode)`` (falling back to ``episode`` number when unambiguous),
+        preserves the furthest watch state on conflicts, and deletes old duplicate
+        library/progress rows so only one entry remains.
+        """
+        now = time.time()
+        clean_old_ext = old_ext_id.strip()
+        clean_new_ext = new_ext_id.strip()
+
+        by_season_ep: dict[tuple[int, float], dict] = {}
+        by_ep: dict[float, dict] = {}
+        for ep in new_episodes:
+            s = int(ep.get("season_number") or ep.get("season") or 1)
+            e = float(ep.get("episode_number") if ep.get("episode_number") is not None else (ep.get("episode") or 0.0))
+            by_season_ep[(s, e)] = ep
+            if e not in by_ep:
+                by_ep[e] = ep
+
+        migrated_eps = 0
+        dropped_eps = 0
+        tracker_moved = 0
+        with self._lock, self._conn:
+            pid = self._profile_or_default(profile_id)
+            old_lib = self._conn.execute(
+                "SELECT * FROM ext_library WHERE profile_id = ? AND ext_id = ? AND item_id = ?",
+                (pid, clean_old_ext, old_item_id),
+            ).fetchone()
+
+            # Gather all progress rows tied to the old item key (and any indexed rows under old_item_id).
+            old_prog_rows = self._conn.execute(
+                "SELECT * FROM ext_progress WHERE profile_id = ? AND ("
+                "ext_item_key = ? OR video_id IN ("
+                "SELECT video_id FROM ext_episode_index WHERE ext_id = ? AND item_id = ?))",
+                (pid, old_item_key, clean_old_ext, old_item_id),
+            ).fetchall()
+
+            for row in old_prog_rows:
+                old_vid = row["video_id"]
+                s = int(row["season"] or 1)
+                e = float(row["episode"] or 0.0)
+                target = by_season_ep.get((s, e)) or (by_ep.get(e) if e > 0 else None)
+                if target is None or not target.get("video_id"):
+                    dropped_eps += 1
+                    continue
+                new_vid = target["video_id"]
+                new_ep_id = str(target.get("id") or target.get("episode_id") or new_vid)
+                new_ep_title = str(target.get("title") or row["title"] or "")
+                new_s = int(target.get("season_number") or target.get("season") or s)
+                new_e = float(target.get("episode_number") if target.get("episode_number") is not None else e)
+                new_dur = float(target.get("duration") or row["duration"] or 0.0)
+
+                existing_new = self._conn.execute(
+                    "SELECT position, duration, finished, updated_at FROM ext_progress "
+                    "WHERE profile_id = ? AND video_id = ?",
+                    (pid, new_vid),
+                ).fetchone()
+                old_pos = float(row["position"] or 0.0)
+                old_fin = bool(row["finished"])
+                old_upd = float(row["updated_at"] or now)
+                if existing_new is not None:
+                    merged_fin = old_fin or bool(existing_new["finished"])
+                    merged_pos = max(old_pos, float(existing_new["position"] or 0.0))
+                    merged_dur = max(new_dur, float(existing_new["duration"] or 0.0))
+                    merged_upd = max(old_upd, float(existing_new["updated_at"] or 0.0))
+                else:
+                    merged_fin = old_fin
+                    merged_pos = old_pos
+                    merged_dur = new_dur
+                    merged_upd = old_upd
+
+                self._conn.execute(
+                    """
+                    INSERT INTO ext_progress (
+                        profile_id, ext_item_key, episode_id, video_id, title, series_title,
+                        season, episode, position, duration, finished, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(profile_id, video_id) DO UPDATE SET
+                        ext_item_key=excluded.ext_item_key,
+                        episode_id=excluded.episode_id,
+                        title=CASE WHEN excluded.title != '' THEN excluded.title ELSE ext_progress.title END,
+                        series_title=excluded.series_title,
+                        season=excluded.season,
+                        episode=excluded.episode,
+                        position=excluded.position,
+                        duration=excluded.duration,
+                        finished=excluded.finished,
+                        updated_at=excluded.updated_at
+                    """,
+                    (
+                        pid, new_item_key, new_ep_id, new_vid, new_ep_title,
+                        new_title, new_s, new_e, merged_pos, merged_dur,
+                        1 if merged_fin else 0, merged_upd,
+                    ),
+                )
+                if old_vid != new_vid:
+                    self._conn.execute(
+                        "DELETE FROM ext_progress WHERE profile_id = ? AND video_id = ?",
+                        (pid, old_vid),
+                    )
+                migrated_eps += 1
+
+            # Remove any remaining unmatched old rows when migrating to a different key.
+            if old_item_key != new_item_key:
+                self._conn.execute(
+                    "DELETE FROM ext_progress WHERE profile_id = ? AND ext_item_key = ?",
+                    (pid, old_item_key),
+                )
+
+            # Move library row while preserving status, category, and original added_at.
+            if old_lib is not None or (clean_old_ext == clean_new_ext and old_item_id == new_item_id):
+                status = old_lib["status"] if old_lib is not None else "watching"
+                category = old_lib["category"] if old_lib is not None else ""
+                added_at = float(old_lib["added_at"]) if old_lib is not None else now
+                meta_json = old_lib["meta_json"] if old_lib is not None else "{}"
+                self._conn.execute(
+                    """
+                    INSERT INTO ext_library (
+                        profile_id, ext_id, item_id, title, poster_url, media_type,
+                        status, category, meta_json, added_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(profile_id, ext_id, item_id) DO UPDATE SET
+                        title=excluded.title,
+                        poster_url=CASE WHEN excluded.poster_url != '' THEN excluded.poster_url ELSE ext_library.poster_url END,
+                        media_type=excluded.media_type,
+                        status=excluded.status,
+                        category=excluded.category,
+                        updated_at=excluded.updated_at
+                    """,
+                    (
+                        pid, clean_new_ext, new_item_id, new_title, new_poster_url,
+                        new_media_type, status, category, meta_json, added_at, now,
+                    ),
+                )
+                if (clean_old_ext, old_item_id) != (clean_new_ext, new_item_id):
+                    self._conn.execute(
+                        "DELETE FROM ext_library WHERE profile_id = ? AND ext_id = ? AND item_id = ?",
+                        (pid, clean_old_ext, old_item_id),
+                    )
+
+            # Move tracker links from old_item_key -> new_item_key.
+            if old_item_key != new_item_key:
+                old_links = self._conn.execute(
+                    "SELECT * FROM tracker_links WHERE profile_id = ? AND item_key = ?",
+                    (pid, old_item_key),
+                ).fetchall()
+                for link in old_links:
+                    conflict = self._conn.execute(
+                        "SELECT 1 FROM tracker_links WHERE profile_id = ? AND item_key = ? AND provider = ?",
+                        (pid, new_item_key, link["provider"]),
+                    ).fetchone()
+                    if conflict is None:
+                        self._conn.execute(
+                            "UPDATE tracker_links SET item_key = ?, updated_at = ? "
+                            "WHERE profile_id = ? AND item_key = ? AND provider = ?",
+                            (new_item_key, now, pid, old_item_key, link["provider"]),
+                        )
+                        tracker_moved += 1
+                    else:
+                        self._conn.execute(
+                            "DELETE FROM tracker_links WHERE profile_id = ? AND item_key = ? AND provider = ?",
+                            (pid, old_item_key, link["provider"]),
+                        )
+
+            self._progress_version += 1
+
+        return {
+            "ok": True,
+            "old_key": old_item_key,
+            "new_key": new_item_key,
+            "new_ext_id": clean_new_ext,
+            "new_item_id": new_item_id,
+            "new_title": new_title,
+            "migrated_episodes": migrated_eps,
+            "dropped_episodes": dropped_eps,
+            "tracker_links_moved": tracker_moved,
+        }
+
     def get_ext_stream_preferences(self, profile_id: int, ext_id: str) -> dict:
         with self._lock:
             row = self._conn.execute(

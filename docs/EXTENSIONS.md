@@ -253,7 +253,9 @@ To keep the TV/library initial payload under LiteJelly's 480 KB budget, extensio
 **+ Add to library** on an extension title saves it per viewer (`ext_library`). Saved titles then appear alongside local media, fetched lazily by `static/ext-home.js` from `GET /api/extensions/library`:
 
 - **In their own category**: `media_type` picks the place — `anime` → Anime, `movie` → Films, anything else → Shows. They show up in that Home rail, on the category page (nav tab), and in library search, sorted with local items. An **External** badge in the top-right corner of the poster marks them, and selecting one opens the title in the Extensions hub. Watched/genre filters leave them out, since they have no local watch state or genres.
-- **Continue watching · Online** (Home): the most recent unfinished episode per show, with its progress bar; selecting it resumes playback.
+- **Continue watching · Online** (Home): the most recent unfinished episode per show (or next unwatched episode when the last one is finished), with its progress bar; selecting it resumes playback.
+- **Watched toggles & bulk marking**: toggle individual episode watched circles or use **Mark all watched / unwatched** on the title page (`POST /api/progress` and `POST /api/progress/bulk`).
+- **Migrate**: if a source changes an entry's ID/URL or you want to switch sources, click **Migrate** on the title page to search installed extensions and atomically transfer the library entry, episode watch progress (matched by season/episode number), and tracker links (`POST /api/extensions/migrate`).
 
 Home and the category tabs appear even when the viewer has only extension titles and no local videos. Titles from disabled extensions, or extensions the viewer no longer has access to, are hidden. Nothing loads when extensions are turned off.
 

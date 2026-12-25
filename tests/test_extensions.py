@@ -1539,8 +1539,9 @@ class CacheTestSource(AnimeSource):
                 server.server_close()
                 thread.join(timeout=2)
 
-    def test_in_library_matches_alternate_anime_id_and_enriches_missing_metadata(self):
+    def test_migrate_moves_library_progress_and_tracker_links_and_enriches_metadata(self):
         from litejelly.ext_routes import _enrich_extension_details
+        from litejelly.extensions import ext_item_key, ext_video_id
         from litejelly.provider_parsers import SeriesInfo
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1553,8 +1554,8 @@ class CacheTestSource(AnimeSource):
 from litejelly.ext_sdk import AnimeSource, PageResult, RemoteAnime, RemoteEpisode
 
 class MismatchSource(AnimeSource):
-    id = "mismatch_src"
-    name = "Mismatch"
+    id = "src_a"
+    name = "Source A"
     lang = "en"
     version = "1.0.0"
 
@@ -1565,17 +1566,19 @@ class MismatchSource(AnimeSource):
         return PageResult(items=[], has_next=False)
 
     def details(self, anime_id):
-        # Deliberately returns a different id than requested item_id
-        return RemoteAnime(id="canonical-slug", title="Frieren", media_type="anime")
+        return RemoteAnime(id=anime_id, title="Frieren", media_type="anime")
 
     def episodes(self, anime_id):
-        return [RemoteEpisode(id="ep1", title="Episode 1", episode_number=1.0)]
+        return [
+            RemoteEpisode(id="old_ep1", title="Episode 1", episode_number=1.0),
+            RemoteEpisode(id="old_ep2", title="Episode 2", episode_number=2.0),
+        ]
 
     def video_links(self, episode_id):
         return []
 """
             manifest = {
-                "id": "mismatch_src", "name": "Mismatch", "version": "1.0.0",
+                "id": "src_a", "name": "Source A", "version": "1.0.0",
                 "lang": "en", "entry": "source.py", "class_name": "MismatchSource",
             }
             mgr.install_zip_bytes(_make_zip_bytes({
@@ -1583,10 +1586,54 @@ class MismatchSource(AnimeSource):
                 "source.py": src_py.encode("utf-8"),
             }))
 
-            # Saved under canonical anime.id while caller opens with request id
-            store.upsert_ext_library(pid, "mismatch_src", "canonical-slug", title="Frieren")
-            det = mgr.details(pid, "mismatch_src", "req-slug")
-            self.assertTrue(det["in_library"])
+            old_key = ext_item_key("src_a", "old-slug")
+            new_key = ext_item_key("src_a", "new-slug")
+            det = mgr.details(pid, "src_a", "old-slug")
+            store.upsert_ext_library(pid, "src_a", "old-slug", title="Frieren", status="watching", category="favs")
+            store.upsert_ext_progress(
+                pid, ext_item_key=old_key, episode_id="old_ep1",
+                video_id=ext_video_id("src_a", "old_ep1"),
+                position=120.0, duration=120.0, finished=True,
+                title="Episode 1", series_title="Frieren", season=1, episode=1.0,
+            )
+            store.upsert_ext_progress(
+                pid, ext_item_key=old_key, episode_id="old_ep2",
+                video_id=ext_video_id("src_a", "old_ep2"),
+                position=45.0, duration=120.0, finished=False,
+                title="Episode 2", series_title="Frieren", season=1, episode=2.0,
+            )
+            with store._lock, store._conn:
+                store._conn.execute(
+                    "INSERT INTO tracker_links (profile_id, item_key, provider, external_id, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (pid, old_key, "anilist", "154587", 1.0),
+                )
+
+            new_eps = [
+                {"id": "new_ep1", "video_id": ext_video_id("src_a", "new_ep1"), "title": "The Journey's End", "season_number": 1, "episode_number": 1.0, "duration": 120.0},
+                {"id": "new_ep2", "video_id": ext_video_id("src_a", "new_ep2"), "title": "It Didn't Have to Be Magic", "season_number": 1, "episode_number": 2.0, "duration": 120.0},
+            ]
+            mig = store.migrate_ext_item(
+                pid,
+                old_ext_id="src_a", old_item_id="old-slug", old_item_key=old_key,
+                new_ext_id="src_a", new_item_id="new-slug", new_item_key=new_key,
+                new_title="Frieren", new_poster_url="https://cdn.example.test/f.jpg",
+                new_media_type="anime", new_episodes=new_eps,
+            )
+            self.assertEqual(mig["migrated_episodes"], 2)
+            self.assertEqual(mig["tracker_links_moved"], 1)
+            self.assertIsNone(store.get_ext_library_item(pid, "src_a", "old-slug"))
+            saved_new = store.get_ext_library_item(pid, "src_a", "new-slug")
+            self.assertIsNotNone(saved_new)
+            self.assertEqual(saved_new["category"], "favs")
+            self.assertEqual(store.list_ext_progress_for_item(pid, old_key), {})
+            new_prog = store.list_ext_progress_for_item(pid, new_key)
+            self.assertTrue(new_prog[ext_video_id("src_a", "new_ep1")]["finished"])
+            self.assertEqual(new_prog[ext_video_id("src_a", "new_ep2")]["position"], 45.0)
+            link_row = store._conn.execute(
+                "SELECT item_key FROM tracker_links WHERE profile_id = ? AND provider = 'anilist'", (pid,)
+            ).fetchone()
+            self.assertEqual(link_row["item_key"], new_key)
 
             # Verify metadata enrichment fills rating, description, genres, year, and episode description
             class _FakeProviders:

@@ -1127,10 +1127,7 @@ class ExtensionManager:
             anime_dict, raw_eps, updated_at = self._fetch_and_cache_details(ext_id, item_id, item_key)
 
         progress_map = self.store.list_ext_progress_for_item(profile_id, item_key)
-        anime_id = str(anime_dict.get("id") or "").strip()
         in_library = self.store.get_ext_library_item(profile_id, ext_id, item_id) is not None
-        if not in_library and anime_id and anime_id != item_id:
-            in_library = self.store.get_ext_library_item(profile_id, ext_id, anime_id) is not None
 
         ep_rows: list[dict[str, Any]] = []
         watched_count = 0
