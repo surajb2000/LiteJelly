@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.11.0 — 2026-12-25
+- Added a shared-element album art **FLIP morph animation** when expanding from the Music mini-player to full-screen **Now Playing** and collapsing back (matching cover position, scale, border radius, and shadow on a GPU-composited ghost layer while the sheet fades and slides smoothly).
+- Extended drag-to-dismiss gestures onto the **Now Playing** album artwork with subtle live shrink feedback, velocity-aware flick dismissal, smooth spring-back on short pulls, and seamless release-to-mini-player morphing (all skipped cleanly when `prefers-reduced-motion: reduce` is enabled).
+
 ## 0.10.1 — 2026-12-25
 - Fixed update changelog parsing on Windows by reading `git` command output explicitly as UTF-8 instead of the system code page.
 - Added the shared bottom server footer (`LiteJelly v<version>` + `● Server online` status pill) across Home, Music, Books, Sign-In, Who's Watching, and Admin Setup, replacing the raw host/IP string on Sign-In.

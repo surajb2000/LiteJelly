@@ -236,7 +236,13 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
 body:has(#mini-player:not([hidden])) .music-site-footer { padding-bottom: 104px; }
 
 /* --- Stitch Full-Screen Now Playing Overlay --- */
-.np-overlay { position: fixed; inset: 0; height: 100vh; height: 100svh; z-index: var(--z-player); background: var(--bg); color: var(--text-primary); overflow: hidden; isolation: isolate; display: flex; flex-direction: column; opacity: 1; transform: translateY(0); transition: opacity var(--duration-medium) var(--ease-smooth-out), transform var(--duration-medium) var(--ease-smooth-out); }
+.np-overlay { position: fixed; inset: 0; height: 100vh; height: 100svh; z-index: var(--z-player); background: var(--bg); color: var(--text-primary); overflow: hidden; isolation: isolate; display: flex; flex-direction: column; opacity: 1; transform: translate3d(0, 0, 0); will-change: transform, opacity; transition: opacity var(--duration-medium) var(--ease-smooth-out), transform var(--duration-medium) var(--ease-smooth-out); }
+.np-art.is-art-morphing, .mp-cover.is-art-morphing { visibility: hidden; }
+.np-art-ghost { position: fixed; z-index: calc(var(--z-player) + 20); pointer-events: none; overflow: hidden; transform-origin: top left; border-radius: var(--radius-lg); background: linear-gradient(135deg, var(--surface-highest), var(--surface-low)); box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-size: 4.5rem; font-weight: 800; color: var(--text-muted); will-change: transform, opacity; }
+.np-art-ghost img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (prefers-reduced-motion: reduce) {
+  .np-overlay { transition: none; }
+}
 .np-bg { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
 .np-bg img { width: 100%; height: 100%; object-fit: cover; filter: blur(64px) saturate(1.25); opacity: 0.34; transform: scale(1.18); }
 .np-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(15, 20, 24, 0.72) 0%, rgba(15, 20, 24, 0.82) 55%, var(--bg) 96%); }
@@ -362,7 +368,8 @@ body:has(#mini-player:not([hidden])) .music-site-footer { padding-bottom: 104px;
   .np-grid { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); gap: 0; min-height: 0; }
   .np-stage-card { padding: 12px 14px; gap: clamp(6px, 1.4vh, 12px); overflow: hidden; }
   .np-card-top .icon-btn { width: 44px; height: 44px; }
-  .np-art { width: clamp(148px, min(36vh, 72vw), 310px); width: clamp(148px, min(36svh, 72vw), 310px); margin: auto 0; }
+  .np-art { width: clamp(148px, min(36vh, 72vw), 310px); width: clamp(148px, min(36svh, 72vw), 310px); margin: auto 0; touch-action: none; }
+  .np-card-top { touch-action: none; }
   .np-controls { flex-wrap: nowrap; gap: 2px; max-width: 100%; }
   .np-controls .mp-btn { width: 38px; height: 44px; min-width: 38px; min-height: 44px; }
   .np-controls .np-play { width: 50px; height: 50px; min-width: 50px; min-height: 50px; }
