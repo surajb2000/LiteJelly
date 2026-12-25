@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.10.8 — 2026-12-25
+- Persisted the active Music play queue order and current track in `localStorage` (`lj_music_queue_v1`, scoped by user) so refreshing `/music` restores the full queue instead of dropping back to only the last song (still paused without autoplaying).
+
 ## 0.10.7 — 2026-12-25
 - Replaced track numbers in the **Up Next** queue with the Stitch 6-dot drag handle (`drag_indicator`) so you can reorder queued tracks by dragging (mouse or touch) or pressing `ArrowUp`/`ArrowDown` on the handle without interrupting the currently playing track.
 

@@ -215,7 +215,7 @@ class MusicBrowserTests(unittest.TestCase):
         overflow_np_phone = page.locator("#np-overlay").evaluate("el => el.scrollWidth - el.clientWidth")
         self.assertLessEqual(overflow_np_phone, 0)
 
-        # Reloading /music restores the last track paused without auto-loading audio.src or autoplaying.
+        # Reloading /music restores the full queue order paused without auto-loading audio.src or autoplaying.
         page.wait_for_timeout(800)
         page.reload()
         expect(page.locator("#mini-player")).to_be_visible()
@@ -223,6 +223,12 @@ class MusicBrowserTests(unittest.TestCase):
         audio_info = page.evaluate("() => { const a = document.getElementById('music-audio'); return { src: a.getAttribute('src') || '', paused: a.paused }; }")
         self.assertEqual(audio_info["src"], "")
         self.assertTrue(audio_info["paused"])
+        page.click("#mp-open-full")
+        expect(page.locator("#np-overlay")).to_be_visible()
+        reloaded_queue = page.locator("#np-queue-list .queue-row-wrap .track-name").all_text_contents()
+        self.assertGreaterEqual(len(reloaded_queue), 2)
+        self.assertIn("Horizon", reloaded_queue)
+        self.assertIn("Neon", reloaded_queue)
         ctx.close()
 
 
