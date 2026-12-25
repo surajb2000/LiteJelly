@@ -1606,7 +1606,7 @@
 
   // -- directory picker ----------------------------------------------------
 
-  var picker = { current: '', target: null, targetInput: null, addNew: false, opener: null };
+  var picker = { current: '', target: null, targetInput: null, addNew: false, opener: null, request: 0 };
 
   function setPickerStatus(message) {
     var status = $('picker-status');
@@ -1629,6 +1629,8 @@
     setPickerStatus('');
     var srcInput = targetInput || (row ? row.querySelector('.dir-path') : null);
     var start = srcInput && srcInput.value.trim() ? srcInput.value : '';
+    // Otherwise the box still shows the last visit's path until the listing arrives.
+    if ($('picker-jump-input')) { $('picker-jump-input').value = start; }
     loadPicker(start);
     if ($('picker-jump-input')) { $('picker-jump-input').focus(); }
     else { $('picker-cancel').focus(); }
@@ -1638,8 +1640,13 @@
     var url = '/api/admin/browse';
     if (path) { url += '?path=' + encodeURIComponent(path); }
     if (!preserveStatus) { setPickerStatus(''); }
+    var jump = $('picker-jump-input');
+    var shown = jump ? jump.value : '';
+    var ticket = ++picker.request;
 
     request('GET', url).then(function (result) {
+      // A slower, earlier listing must not replace one asked for since.
+      if (ticket !== picker.request) { return; }
       if (!result.ok) {
         var detail = errorText(result, 'Could not open "' + path + '".');
         if (path) {
@@ -1652,7 +1659,8 @@
       }
       picker.current = result.data.path || '';
       text($('picker-path'), picker.current || 'Select a root folder or drive');
-      if ($('picker-jump-input')) { $('picker-jump-input').value = picker.current; }
+      // Leave the box alone if something has been typed into it in the meantime.
+      if (jump && jump.value === shown) { jump.value = picker.current; }
       var list = $('picker-list');
       var hadFocusInside = list.contains(document.activeElement);
       clear(list);

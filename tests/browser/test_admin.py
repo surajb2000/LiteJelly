@@ -117,6 +117,10 @@ class AdminKeyTests(unittest.TestCase):
                 data = browse_map[req_path]
             else:
                 data = {"path": "", "parent": None, "entries": [{"name": "media", "path": "/media"}]}
+            held = getattr(self, "held_browses", None)
+            if held is not None and not req_path:
+                held.append((route, data))
+                return
         elif parsed.path == "/api/admin/providers/check":
             body = json.loads(route.request.post_data or "{}")
             provider = body.get("provider")
@@ -415,10 +419,27 @@ class AdminKeyTests(unittest.TestCase):
         expect(rows.nth(1).locator(".dir-path-preview")).to_have_text("/media/music")
         expect(self.page.locator("#save-bar")).to_have_class("save-bar is-dirty")
 
-        # Bottom "Browse to add…" appends a new row via direct path jump without clobbering existing rows
+        # Bottom "Browse to add…" appends a new row via direct path jump without clobbering existing rows.
+        # The root listing is held back: arriving late, it must replace neither the typed path
+        # nor the folder opened since.
+        self.held_browses = []
         self.page.locator("#browse").click()
         expect(self.page.locator("#picker")).to_be_visible()
         self.page.locator("#picker-jump-input").fill("/media/books")
+        self.page.locator("#picker-jump-go").click()
+        expect(self.page.locator("#picker-path")).to_have_text("/media/books")
+        route, data = self.held_browses.pop()
+        route.fulfill(json=data)
+        self.page.wait_for_timeout(100)
+        expect(self.page.locator("#picker-path")).to_have_text("/media/books")
+        self.page.locator("#picker-cancel").click()
+
+        self.page.locator("#browse").click()
+        self.page.locator("#picker-jump-input").fill("/media/books")
+        route, data = self.held_browses.pop()
+        route.fulfill(json=data)
+        self.page.wait_for_timeout(100)
+        expect(self.page.locator("#picker-jump-input")).to_have_value("/media/books")
         self.page.locator("#picker-jump-go").click()
         expect(self.page.locator("#picker-path")).to_have_text("/media/books")
         self.page.locator("#picker-choose").click()
