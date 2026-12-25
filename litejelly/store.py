@@ -2807,17 +2807,28 @@ class ProgressStore:
         }
 
     # --- Books & Comics Per-Viewer Bookmarks ---------------------------
-    def list_book_bookmarks(self, profile_id: int, book_id: str) -> list[dict]:
+    def list_book_bookmarks(self, profile_id: int, book_id: str = "") -> list[dict]:
         with self._lock:
-            rows = self._conn.execute(
-                """
-                SELECT id, profile_id, book_id, page_number, label, created_at
-                FROM book_bookmarks
-                WHERE profile_id = ? AND book_id = ?
-                ORDER BY page_number ASC, id ASC
-                """,
-                (int(profile_id), str(book_id or "")),
-            ).fetchall()
+            if book_id:
+                rows = self._conn.execute(
+                    """
+                    SELECT id, profile_id, book_id, page_number, label, created_at
+                    FROM book_bookmarks
+                    WHERE profile_id = ? AND book_id = ?
+                    ORDER BY page_number ASC, id ASC
+                    """,
+                    (int(profile_id), str(book_id)),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    """
+                    SELECT id, profile_id, book_id, page_number, label, created_at
+                    FROM book_bookmarks
+                    WHERE profile_id = ?
+                    ORDER BY created_at DESC, id DESC
+                    """,
+                    (int(profile_id),),
+                ).fetchall()
         return [dict(row) for row in rows]
 
     def add_book_bookmark(

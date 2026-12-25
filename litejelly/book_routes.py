@@ -278,6 +278,11 @@ class BookRoutes:
         if profile is None:
             return
         book_id = str(query.get("id", [""])[0] or "").strip()
+        if not book_id:
+            allowed_ids = {b.id for b in h.app.books.items if _viewer_allows_book(viewer, b)}
+            rows = [bm for bm in h.app.progress.list_book_bookmarks(profile) if bm.get("book_id") in allowed_ids]
+            h.send_json({"bookmarks": rows})
+            return
         book = h.app.books.get(book_id)
         if book is None or not _viewer_allows_book(viewer, book):
             h.send_api_error(HTTPStatus.NOT_FOUND, "Book not found")

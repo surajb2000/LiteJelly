@@ -690,7 +690,7 @@
     : (video.series_id ? 'Show you have not started'
      : (video.category === 'unrecognized' ? 'Unrecognized file' : 'Film you have not started'));
    el.heroEyebrow.textContent = total > 1
-    ? baseEyebrow + ' \u00b7 ' + (idx + 1) + ' / ' + total
+    ? baseEyebrow + ' \u00b7 Slide ' + (idx + 1) + ' of ' + total
     : baseEyebrow;
    el.heroTitle.textContent = video.title || video.name;
 
@@ -699,6 +699,8 @@
    if (video.year) bits.push(video.year);
    if (video.category === 'anime') bits.push('Anime');
    else if (video.category === 'shows') bits.push('Show');
+   else if (video.category === 'movies') bits.push('Film');
+   if (video.extension) bits.push(String(video.extension).toUpperCase());
    renderMetaLine(el.heroMeta, rating, bits);
 
    el.heroPlot.textContent = '';

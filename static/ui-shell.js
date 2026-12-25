@@ -249,6 +249,15 @@
     });
   }
 
+  function setServerFooter(name, version) {
+    var label = (name || 'LiteJelly') + (version ? (' v' + version) : '');
+    var nodes = document.querySelectorAll('[data-lj-version]');
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].textContent = label;
+    }
+    return label;
+  }
+
   window.LiteJelly = window.LiteJelly || {};
   window.LiteJelly.shell = {
     SEED_HEX: SEED_HEX,
@@ -260,6 +269,7 @@
     syncGliders: syncGliders,
     initHeaderNav: initHeaderNav,
     formatTime: formatTime,
-    installSpatialNav: installSpatialNav
+    installSpatialNav: installSpatialNav,
+    setServerFooter: setServerFooter
   };
 })();

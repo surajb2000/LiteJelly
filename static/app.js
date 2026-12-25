@@ -916,7 +916,10 @@
    if (el.authBackLibrary) el.authBackLibrary.classList.toggle('hidden', !state.authUser);
    if (el.authGateFooter) {
     const name = (el.serverName && el.serverName.textContent) || 'LiteJelly';
-    el.authGateFooter.textContent = name + ' \u2022 ' + (window.location.host || 'Local Network');
+    const ver = state.serverVersion ? (' v' + state.serverVersion) : '';
+    el.authGateFooter.textContent = showProfiles
+     ? 'All folders available \u2022 User Mode enabled'
+     : (name + ver);
    }
    if (showProfiles) {
    stopQuickConnect();
@@ -1310,6 +1313,10 @@
    if (data.server_name) {
     el.serverName.textContent = data.server_name;
     document.title = data.server_name;
+   }
+   state.serverVersion = data.version || '';
+   if (window.LiteJelly && window.LiteJelly.shell && window.LiteJelly.shell.setServerFooter) {
+    window.LiteJelly.shell.setServerFooter(data.server_name || 'LiteJelly', state.serverVersion);
    }
    state.ffmpegAvailable = !!data.ffmpeg_available;
    const prevAllow = state.allowViewerIdentify;

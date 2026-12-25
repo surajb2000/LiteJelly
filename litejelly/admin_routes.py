@@ -386,15 +386,17 @@ class AdminRoutes:
         if app.credentials is None and app.credentials_damaged:
             h.send_json({"state": "damaged"})
             return
+        version = __import__("litejelly").__version__
+        base_meta = {"server_name": app.config.server_name, "version": version}
         if app.credentials is None:
             can_here = admin_auth.is_loopback(client)
             payload = {
+                **base_meta,
                 "state": "setup",
                 "can_set_up_here": can_here,
                 "min_password_length": admin_accounts.MIN_PASSWORD_LENGTH,
             }
             if can_here:
-                payload["server_name"] = app.config.server_name
                 payload["port"] = app.config.port
             h.send_json(payload)
             return
@@ -403,11 +405,12 @@ class AdminRoutes:
         if username is None:
             locked = app.throttle.locked_for(client)
             h.send_json({
+                **base_meta,
                 "state": "login",
                 "locked_seconds": int(locked),
             })
             return
-        h.send_json({"state": "ready", "username": username})
+        h.send_json({**base_meta, "state": "ready", "username": username})
 
     @staticmethod
     def admin_setup(h, query):

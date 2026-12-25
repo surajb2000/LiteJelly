@@ -86,18 +86,18 @@
     img.onerror = function () {
       clear(box);
       box.appendChild(document.createTextNode((title || '?').charAt(0).toUpperCase()));
-      if (format === 'epub' || format === 'pdf') {
+      if (format) {
         var fmt = document.createElement('span');
         fmt.className = 'book-fmt-badge';
-        fmt.appendChild(document.createTextNode(format.toUpperCase()));
+        fmt.appendChild(document.createTextNode(String(format).toUpperCase()));
         box.appendChild(fmt);
       }
     };
     box.appendChild(img);
-    if (format === 'epub' || format === 'pdf') {
+    if (format) {
       var fmtTag = document.createElement('span');
       fmtTag.className = 'book-fmt-badge';
-      fmtTag.appendChild(document.createTextNode(format.toUpperCase()));
+      fmtTag.appendChild(document.createTextNode(String(format).toUpperCase()));
       box.appendChild(fmtTag);
     }
     if (progress && progress.finished) {
@@ -106,6 +106,12 @@
       badge.setAttribute('aria-label', 'Finished');
       badge.appendChild(document.createTextNode('\u2713'));
       box.appendChild(badge);
+      var doneBar = document.createElement('div');
+      doneBar.className = 'book-bar is-done';
+      var doneFill = document.createElement('span');
+      doneFill.style.width = '100%';
+      doneBar.appendChild(doneFill);
+      box.appendChild(doneBar);
     } else if (progress && progress.percent > 0) {
       var bar = document.createElement('div');
       bar.className = 'book-bar';
@@ -212,9 +218,12 @@
   function renderHub() {
     var cont = $('continue-grid');
     clear(cont);
-    var showCont = state.continueReading.length > 0 && !state.query && !state.activeSeries && state.formatFilter === 'all';
+    var showCont = state.tab === 'all' && state.continueReading.length > 0 && !state.query && !state.activeSeries && state.formatFilter === 'all';
     $('continue-section').hidden = !showCont;
     if (showCont) {
+      if ($('continue-count')) {
+        $('continue-count').textContent = state.continueReading.length + ' in progress';
+      }
       state.continueReading.forEach(function (b) { cont.appendChild(renderContinueCard(b)); });
     }
 
@@ -266,18 +275,92 @@
     });
   }
 
+  function loadAllBookmarks() {
+    var list = $('bookmarks-list');
+    var empty = $('bookmarks-empty');
+    if (!list) { return; }
+    fetch('/api/books/bookmarks', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        clear(list);
+        var rows = (data && data.bookmarks) || [];
+        if (empty) { empty.hidden = rows.length > 0; }
+        rows.forEach(function (bm) {
+          var book = findBookById(bm.book_id);
+          if (!book) { return; }
+          var row = document.createElement('div');
+          row.className = 'bm-row';
+          row.setAttribute('role', 'listitem');
+          var main = document.createElement('button');
+          main.type = 'button';
+          main.className = 'bm-main';
+          var thumb = document.createElement('div');
+          thumb.className = 'bm-thumb lj-img-outline';
+          var img = document.createElement('img');
+          img.src = coverUrl(book.id);
+          img.alt = '';
+          img.loading = 'lazy';
+          img.onerror = function () { clear(thumb); thumb.textContent = (book.title || '?').charAt(0).toUpperCase(); };
+          thumb.appendChild(img);
+          var info = document.createElement('div');
+          info.className = 'bm-info';
+          var t = document.createElement('div');
+          t.className = 'bm-title';
+          t.textContent = book.title;
+          var unit = book.format === 'epub' ? 'Chapter ' : 'Page ';
+          var sub = document.createElement('div');
+          sub.className = 'bm-sub';
+          sub.textContent = unit + bm.page_number + (bm.label ? (' \u00b7 ' + bm.label) : '');
+          info.appendChild(t);
+          info.appendChild(sub);
+          main.appendChild(thumb);
+          main.appendChild(info);
+          main.addEventListener('click', function () {
+            openReader(book);
+            setTimeout(function () {
+              if (state.book && state.book.id === book.id) {
+                state.page = bm.page_number;
+                renderReader();
+              }
+            }, 180);
+          });
+          var del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'drawer-del';
+          del.setAttribute('aria-label', 'Delete bookmark');
+          del.textContent = '\u00d7';
+          del.addEventListener('click', function () {
+            fetch('/api/books/bookmarks', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
+              body: JSON.stringify({ action: 'delete', id: bm.id })
+            }).then(function () { loadAllBookmarks(); }).catch(function () {});
+          });
+          row.appendChild(main);
+          row.appendChild(del);
+          list.appendChild(row);
+        });
+      })
+      .catch(function () { if (empty) { empty.hidden = false; } });
+  }
+
   function setTab(tab) {
     state.tab = tab;
-    if (tab === 'series') { state.activeSeries = ''; }
-    ['all', 'series'].forEach(function (name) {
+    if (tab !== 'all') { state.activeSeries = ''; }
+    ['all', 'series', 'bookmarks'].forEach(function (name) {
       var active = name === tab;
       var btn = $('tab-' + name);
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-selected', active ? 'true' : 'false');
-      $('panel-' + name).hidden = !active;
+      if (btn) {
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      }
+      if ($('panel-' + name)) { $('panel-' + name).hidden = !active; }
     });
+    if ($('books-tools')) { $('books-tools').hidden = tab !== 'all'; }
     syncGliders(false);
     renderHub();
+    if (tab === 'bookmarks') { loadAllBookmarks(); }
   }
 
   function preloadAround(book, pageNum) {
@@ -693,8 +776,9 @@
         $('books-main').hidden = false;
         syncGliders(true);
         $('books-counts').textContent =
-          state.items.length + (state.items.length === 1 ? ' item' : ' items') +
-          ' \u00b7 ' + state.series.length + ' series';
+          state.items.length + (state.items.length === 1 ? ' title' : ' titles') +
+          ' \u00b7 ' + state.series.length + ' series' +
+          (state.continueReading.length ? (' \u00b7 ' + state.continueReading.length + ' reading') : '');
         $('books-empty').hidden = state.items.length > 0;
         renderHub();
       })
@@ -706,6 +790,8 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (cfg) {
         if (cfg && $('nav-music')) { $('nav-music').hidden = !cfg.has_music; }
+        var sh = shell();
+        if (cfg && sh && sh.setServerFooter) { sh.setServerFooter(cfg.server_name || 'LiteJelly', cfg.version || ''); }
         syncGliders(true);
       })
       .catch(function () {});
@@ -761,6 +847,7 @@
     initHeader();
     $('tab-all').addEventListener('click', function () { state.activeSeries = ''; setTab('all'); });
     $('tab-series').addEventListener('click', function () { setTab('series'); });
+    if ($('tab-bookmarks')) { $('tab-bookmarks').addEventListener('click', function () { setTab('bookmarks'); }); }
     if ($('series-back-btn')) {
       $('series-back-btn').addEventListener('click', function () { state.activeSeries = ''; setTab('series'); });
     }

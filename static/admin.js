@@ -1893,6 +1893,9 @@
   function refreshSession() {
     return request('GET', '/api/admin/session').then(function (result) {
       var data = result.data || {};
+      if (window.LiteJelly && window.LiteJelly.shell && window.LiteJelly.shell.setServerFooter) {
+        window.LiteJelly.shell.setServerFooter(data.server_name || 'LiteJelly', data.version || '');
+      }
       if (data.state === 'damaged') {
         showGate('setup-damaged');
         return false;

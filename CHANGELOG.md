@@ -3,6 +3,13 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.10.2 — 2026-12-25
+- Added the shared bottom server footer (`LiteJelly v<version>` + `● Server online` status pill) across Home, Music, Books, Sign-In, Who's Watching, and Admin Setup, replacing the raw host/IP string on Sign-In.
+- Completed the Stitch **Music Hub (`/music`)** redesign: `Listen Now` discovery tab with Recently Added filter, elevated Quick Tracks card, Recently Added Albums rail, Playlists & Mixes 2×2 mosaic rail with `+ New playlist` card, Top Artists circular rail, floating mini-player with top edge seek bar, quick Like button, and hover vertical volume popover.
+- Upgraded **Music Now Playing** to display **Synced Lyrics** and **Up Next** stacked simultaneously on desktop alongside the cover stage and live spectrum visualizer.
+- Completed the Stitch **Books & Comics Hub (`/books`)** & **EPUB reader** redesign: added the profile-wide **Bookmarks** tab (`Library` / `Series` / `Bookmarks`), moved sorting into the `All books & comics` header above a 6-column 2:3 cover grid, added format badges to CBZ as well as EPUB/PDF, green finished indicators, 2-line titles, and themed the EPUB reader with Cinema Obsidian cards and hanging-punctuation blockquotes.
+- Refined the **Home Hero Carousel** eyebrow (`Slide X of Y`) and metadata chips, and deduplicated Music album/artist/playlist card builders.
+
 ## 0.10.1 — 2026-12-25
 - Fixed update changelog parsing on Windows by reading `git` command output explicitly as UTF-8 instead of the system code page.
 

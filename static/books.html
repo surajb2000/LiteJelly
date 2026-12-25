@@ -58,8 +58,9 @@
         <p class="books-sub lj-mono" id="books-counts">Loading library…</p>
       </div>
       <div class="books-seg" role="tablist" aria-label="Books views">
-        <button type="button" class="books-tab active" role="tab" id="tab-all" aria-selected="true">All</button>
+        <button type="button" class="books-tab active" role="tab" id="tab-all" aria-selected="true">Library</button>
         <button type="button" class="books-tab" role="tab" id="tab-series" aria-selected="false">Series</button>
+        <button type="button" class="books-tab" role="tab" id="tab-bookmarks" aria-selected="false">Bookmarks</button>
       </div>
     </div>
 
@@ -70,14 +71,6 @@
         <button type="button" class="books-filter-chip" data-bfmt="epub" aria-pressed="false">EPUB</button>
         <button type="button" class="books-filter-chip" data-bfmt="pdf" aria-pressed="false">PDF</button>
       </div>
-      <label class="books-sort-wrap">
-        <span class="sr-only">Sort books</span>
-        <select id="books-sort" class="books-sort" aria-label="Sort books">
-          <option value="recent">Recently added</option>
-          <option value="title">Title A–Z</option>
-          <option value="progress">Reading progress</option>
-        </select>
-      </label>
     </div>
 
     <div id="books-empty" class="books-panel books-empty" hidden>
@@ -87,7 +80,10 @@
     </div>
 
     <section id="continue-section" hidden>
-      <h2 class="section-title">Continue reading</h2>
+      <div class="books-sec-head">
+        <h2 class="section-title">Continue reading</h2>
+        <span id="continue-count" class="books-sec-meta lj-mono"></span>
+      </div>
       <div id="continue-grid" class="continue-grid" role="list"></div>
     </section>
 
@@ -96,13 +92,36 @@
         <button type="button" class="series-back" id="series-back-btn">&#8249; All series</button>
         <strong id="series-banner-name"></strong>
       </div>
+      <div class="books-sec-head">
+        <h2 class="section-title">All books &amp; comics</h2>
+        <label class="books-sort-wrap">
+          <span class="sr-only">Sort books</span>
+          <select id="books-sort" class="books-sort" aria-label="Sort books">
+            <option value="recent">Recently added</option>
+            <option value="title">Title A–Z</option>
+            <option value="progress">Reading progress</option>
+          </select>
+        </label>
+      </div>
       <div id="books-grid" class="books-grid" role="list"></div>
     </section>
 
     <section id="panel-series" hidden>
       <div id="series-grid" class="books-grid" role="list"></div>
     </section>
+
+    <section id="panel-bookmarks" hidden>
+      <div id="bookmarks-list" class="bookmarks-list" role="list"></div>
+      <p id="bookmarks-empty" class="books-muted" hidden>No bookmarks yet. Open a book or comic and tap Bookmark to save your place.</p>
+    </section>
   </main>
+
+  <footer class="lj-site-footer">
+    <div class="lj-site-footer-inner">
+      <span class="lj-version-label" data-lj-version>LiteJelly</span>
+      <span class="lj-online-pill"><span class="lj-online-dot" aria-hidden="true"></span><span>Server online</span></span>
+    </div>
+  </footer>
 
   <div id="reader" class="reader" role="dialog" aria-modal="true" aria-label="Comic reader" hidden>
     <div class="reader-bar reader-top" id="reader-top">

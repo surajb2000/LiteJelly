@@ -118,10 +118,21 @@ h2 {
   align-items: center;
   justify-content: center;
   gap: var(--space-4);
-  padding: var(--space-7) var(--space-5) var(--space-12);
+  padding: var(--space-7) var(--space-5) var(--space-5);
   background:
     radial-gradient(ellipse 68% 42% at 50% -6%, var(--accent-tint), transparent 68%),
     radial-gradient(circle 420px at 92% 96%, var(--ambient-secondary), transparent 70%);
+}
+.gate-site-footer {
+  margin-top: auto;
+  padding-top: var(--space-6);
+  width: 100%;
+  max-width: 1180px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
 .setup-stepper {
   width: 100%;
