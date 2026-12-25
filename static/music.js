@@ -585,12 +585,14 @@
     syncTimeUi();
 
     if (prefersReducedMotion() || typeof overlay.animate !== 'function') { return; }
+    overlay.style.transition = 'none';
+    overlay.style.transform = 'none';
     var npRect = npCover ? npCover.getBoundingClientRect() : null;
+    overlay.style.transform = '';
     var ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
     var dur = 360;
     var anims = [];
     var ghost = null;
-    overlay.style.transition = 'none';
 
     if (hasValidRect(mpRect) && hasValidRect(npRect)) {
       ghost = buildArtGhost(npCover, npRect);
