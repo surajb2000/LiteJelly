@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.10.1 — 2026-12-25
+- Fixed update changelog parsing on Windows by reading `git` command output explicitly as UTF-8 instead of the system code page.
+
 ## 0.10.0 — 2026-12-25
 - Added `trusted_proxies` IP/CIDR allowlist in `config.json` so `X-Forwarded-Proto` is only honored from configured reverse proxies (Quick Connect QR URLs and OAuth redirect URIs).
 - Added Linux **VAAPI** (`h264_vaapi` via `/dev/dri/renderD128`) and ARM **V4L2 M2M** (`h264_v4l2m2m`) hardware encoder support with safe device checks and timed self-testing.

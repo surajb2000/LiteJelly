@@ -149,6 +149,13 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(st["changes"][0]["version"], "0.4.0")
             self.assertEqual(st["changes"][0]["notes"], ["Better update sheet"])
 
+    def test_run_git_forces_utf8_decoding(self):
+        from unittest.mock import patch
+        with patch.object(updater.subprocess, "run") as run_mock:
+            updater._run_git(Path("."), ["status"])
+        self.assertEqual(run_mock.call_args.kwargs.get("encoding"), "utf-8")
+        self.assertEqual(run_mock.call_args.kwargs.get("errors"), "replace")
+
     def test_admin_updates_endpoint_requires_admin(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Config(app_dir=Path(tmp), port=0, host="127.0.0.1")
@@ -168,6 +175,7 @@ class UpdaterTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 thread.join(timeout=2)
+                app.shutdown()
 
 
 if __name__ == "__main__":

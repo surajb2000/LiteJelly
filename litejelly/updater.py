@@ -155,6 +155,8 @@ def _run_git(repo_dir: Path, args: list[str], *, timeout: float = GIT_TIMEOUT_SE
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         stdin=subprocess.DEVNULL,
     )

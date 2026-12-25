@@ -71,7 +71,12 @@ class Phase4BrowserAuditTests(unittest.TestCase):
         # Open the Films/Movies grid view (either top-bar nav pill or category chip).
         btn = page.locator("[data-category='movies']:visible").first
         btn.click()
-        page.wait_for_function("() => document.querySelectorAll('#video-grid .card').length > 0")
+        page.wait_for_selector("#video-grid", state="visible")
+        page.wait_for_function("""() => {
+            const s = document.querySelector('#video-grid .grid-sentinel');
+            return document.querySelectorAll('#video-grid .card').length === 60
+                && !!s && s.getBoundingClientRect().top > 0;
+        }""")
 
         initial = page.evaluate("""() => ({
             cards: document.querySelectorAll('#video-grid .card').length,
@@ -80,13 +85,13 @@ class Phase4BrowserAuditTests(unittest.TestCase):
         self.assertEqual(initial["cards"], 60)
         self.assertTrue(initial["hasSentinel"])
 
-        page.evaluate("() => document.querySelector('#video-grid .grid-sentinel').scrollIntoView()")
+        page.evaluate("() => document.querySelector('#video-grid .grid-sentinel').scrollIntoView({ behavior: 'instant', block: 'end' })")
         page.wait_for_function("() => document.querySelectorAll('#video-grid .card').length > 60")
 
         after_one = page.evaluate("() => document.querySelectorAll('#video-grid .card').length")
         self.assertEqual(after_one, 120)
 
-        page.evaluate("() => document.querySelector('#video-grid .grid-sentinel').scrollIntoView()")
+        page.evaluate("() => document.querySelector('#video-grid .grid-sentinel').scrollIntoView({ behavior: 'instant', block: 'end' })")
         page.wait_for_function("() => document.querySelectorAll('#video-grid .card').length === 135")
         self.assertIsNone(page.locator("#video-grid .grid-sentinel").element_handle()
                           if page.locator("#video-grid .grid-sentinel").count() else None)
