@@ -695,6 +695,65 @@ class ProgressStore:
                     rows,
                 )
 
+    def backup_bytes(self) -> bytes:
+        """Return a consistent snapshot of the SQLite database (including WAL)."""
+        fd, name = tempfile.mkstemp(suffix=".db.bak")
+        os.close(fd)
+        tmp = Path(name)
+        try:
+            with self._lock:
+                self._conn.commit()
+                dst = sqlite3.connect(str(tmp))
+                try:
+                    self._conn.backup(dst)
+                finally:
+                    dst.close()
+            return tmp.read_bytes()
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def restore_from_bytes(self, payload: bytes, backup_dir: Path | None = None) -> None:
+        """Validate a SQLite backup and restore it into the live connection atomically."""
+        if not payload or len(payload) < 100 or not payload.startswith(b"SQLite format 3\x00"):
+            raise ValueError("File is not a valid SQLite database backup")
+        fd, name = tempfile.mkstemp(suffix=".db.restore")
+        os.close(fd)
+        tmp = Path(name)
+        try:
+            tmp.write_bytes(payload)
+            src = sqlite3.connect(tmp.resolve().as_uri() + "?mode=ro", uri=True)
+            try:
+                check = src.execute("PRAGMA integrity_check").fetchone()
+                if not check or str(check[0]).lower() != "ok":
+                    raise ValueError("Backup database failed integrity check")
+                tables = {
+                    row[0] for row in src.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).fetchall()
+                }
+                if not {"progress", "profiles"}.issubset(tables):
+                    raise ValueError("Backup database is missing required LiteJelly tables")
+                with self._lock:
+                    if backup_dir is not None:
+                        try:
+                            backup_dir.mkdir(parents=True, exist_ok=True)
+                            safety = backup_dir / "litejelly.pre-restore.db"
+                            saf_conn = sqlite3.connect(str(safety))
+                            try:
+                                self._conn.backup(saf_conn)
+                            finally:
+                                saf_conn.close()
+                            restrict_to_owner(safety)
+                        except OSError as exc:
+                            log.warning("Could not write pre-restore safety backup: %s", exc)
+                    src.backup(self._conn)
+                    self._conn.commit()
+                    self._progress_version += 1
+            finally:
+                src.close()
+        finally:
+            tmp.unlink(missing_ok=True)
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()

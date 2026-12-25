@@ -801,6 +801,60 @@ class AdminRoutes:
         })
 
     @staticmethod
+    def admin_backup_export(h, query):
+        """Download a consistent snapshot of the SQLite progress/users/bookmarks DB."""
+        if not h.require_admin(query):
+            return
+        try:
+            payload = h.app.progress.backup_bytes()
+        except Exception as exc:
+            log.exception("Database backup failed")
+            h.send_api_error(HTTPStatus.INTERNAL_SERVER_ERROR, f"Backup failed: {exc}")
+            return
+        stamp = time.strftime("%Y%m%d")
+        h.send_bytes(
+            payload,
+            content_type="application/x-sqlite3",
+            cache_control="no-store",
+            extra={"Content-Disposition":
+                   f'attachment; filename="litejelly-backup-{stamp}.db"'},
+        )
+
+    @staticmethod
+    def admin_backup_import(h, query):
+        """Validate and restore an uploaded SQLite backup into the live store."""
+        if not h.require_admin(query, write=True):
+            return
+        # Allow up to 24 MB raw database encoded in base64 (~32 MB JSON).
+        body = h.read_json_body(limit=34 * 1024 * 1024)
+        if body is None:
+            return
+        raw_b64 = str(body.get("data") or "").strip()
+        if not raw_b64:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Missing backup data")
+            return
+        try:
+            payload = base64.b64decode(raw_b64, validate=True)
+        except (binascii.Error, ValueError):
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Invalid base64 backup data")
+            return
+        if len(payload) > 24 * 1024 * 1024:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Backup file exceeds 24 MB limit")
+            return
+        try:
+            h.app.progress.restore_from_bytes(payload, backup_dir=h.app.config.app_dir)
+        except ValueError as exc:
+            h.send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+            return
+        except Exception as exc:
+            log.exception("Database restore failed")
+            h.send_json({"ok": False, "error": f"Restore failed: {exc}"},
+                        status=HTTPStatus.INTERNAL_SERVER_ERROR)
+            return
+        log.info("SQLite database restored from backup on the admin page")
+        h.send_json({"ok": True})
+
+    @staticmethod
     def admin_encoder_test(h, query):
         """Try an encoder for real, because being listed proves nothing."""
         if not h.require_admin(query, write=True):

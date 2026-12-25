@@ -290,6 +290,17 @@
           <input type="file" id="settings-file" accept="application/json,.json" hidden>
           <span id="backup-status" class="save-status" role="status"></span>
         </div>
+        <hr class="card-sep">
+        <p class="hint">
+          Database backup includes watch history, viewer accounts, profiles, playlists,
+          book bookmarks, and tracker links. A safety copy is saved before restoring.
+        </p>
+        <div class="actions">
+          <button type="button" class="btn" id="db-export">Download database backup</button>
+          <button type="button" class="btn" id="db-import">Restore database</button>
+          <input type="file" id="db-file" accept=".db,.sqlite,.sqlite3,application/x-sqlite3" hidden>
+          <span id="db-backup-status" class="save-status" role="status"></span>
+        </div>
       </section>
 
       <section class="card">

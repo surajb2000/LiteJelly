@@ -1466,6 +1466,47 @@
     reader.readAsText(file);
   }
 
+  function exportDbBackup() {
+    showStatus('db-backup-status', 'Preparing…');
+    window.location.href = '/api/admin/backup/export';
+    showStatus('db-backup-status', 'Downloaded', 'ok');
+  }
+
+  function arrayBufferToBase64(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var binary = '';
+    for (var i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return window.btoa(binary);
+  }
+
+  function importDbBackup(file) {
+    if (!file) { return; }
+    if (file.size > 24 * 1024 * 1024) {
+      showStatus('db-backup-status', 'Backup exceeds 24 MB limit', 'error');
+      return;
+    }
+    if (!window.confirm('Replace current watch history, users, playlists, and bookmarks with this backup? A safety copy is saved first.')) {
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      showStatus('db-backup-status', 'Restoring…');
+      request('POST', '/api/admin/backup/import', { data: arrayBufferToBase64(reader.result) })
+        .then(function (result) {
+          if (!result.ok) {
+            showStatus('db-backup-status', errorText(result, 'Restore failed'), 'error');
+            return;
+          }
+          showStatus('db-backup-status', 'Database restored', 'ok');
+          load();
+        });
+    };
+    reader.onerror = function () { showStatus('db-backup-status', 'Could not read that file', 'error'); };
+    reader.readAsArrayBuffer(file);
+  }
+
   // -- logs ----------------------------------------------------------------
 
   var logTimer = null;
@@ -2168,6 +2209,14 @@
     });
     $('settings-file').addEventListener('change', function () {
       importSettings(this.files && this.files[0]);
+      this.value = '';
+    });
+    $('db-export').addEventListener('click', exportDbBackup);
+    $('db-import').addEventListener('click', function () {
+      $('db-file').click();
+    });
+    $('db-file').addEventListener('change', function () {
+      importDbBackup(this.files && this.files[0]);
       this.value = '';
     });
     $('log-lines').addEventListener('change', loadLogs);

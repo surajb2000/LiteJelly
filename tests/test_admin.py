@@ -637,5 +637,90 @@ class LibraryReconfigureTests(unittest.TestCase):
                          ("127.0.0.1", 8765, "Den"))
 
 
+class DatabaseBackupRestoreTests(unittest.TestCase):
+    def test_backup_export_restore_and_validation(self):
+        import base64
+        import http.client
+        from litejelly import auth
+        from litejelly.web import Application, create_server
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "config.json").write_text(
+                json.dumps({"port": 0, "host": "127.0.0.1", "media_dirs": []}),
+                encoding="utf-8",
+            )
+            cfg, _ = load_config(root)
+            cfg.cache_dir.mkdir(parents=True, exist_ok=True)
+            app = Application(cfg)
+            app.credentials = auth.Credentials(
+                username="admin",
+                password_hash=auth.hash_password("AdminPass123!", iterations=1000),
+            )
+            app.progress.save("vid1", 123.0, 600.0, False, profile=1)
+            httpd = create_server(app)
+            port = httpd.server_address[1]
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            try:
+                origin = f"http://127.0.0.1:{port}"
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+                # Unauthenticated rejected
+                conn.request("GET", "/api/admin/backup/export")
+                r = conn.getresponse()
+                r.read()
+                self.assertEqual(r.status, 401)
+
+                # Sign in as admin
+                conn.request(
+                    "POST", "/api/admin/login",
+                    body=json.dumps({"username": "admin", "password": "AdminPass123!"}),
+                    headers={"Content-Type": "application/json", "Origin": origin},
+                )
+                r = conn.getresponse()
+                r.read()
+                cookie = (r.getheader("Set-Cookie") or "").split(";", 1)[0]
+
+                # Export backup
+                conn.request("GET", "/api/admin/backup/export", headers={"Cookie": cookie})
+                r = conn.getresponse()
+                snap = r.read()
+                self.assertEqual(r.status, 200)
+                self.assertTrue(snap.startswith(b"SQLite format 3\x00"))
+                self.assertIn("attachment; filename=", r.getheader("Content-Disposition") or "")
+
+                # Reject garbage payload
+                conn.request(
+                    "POST", "/api/admin/backup/import",
+                    body=json.dumps({"data": base64.b64encode(b"not a sqlite db").decode("ascii")}),
+                    headers={"Content-Type": "application/json", "Origin": origin, "Cookie": cookie},
+                )
+                r = conn.getresponse()
+                r.read()
+                self.assertEqual(r.status, 400)
+
+                # Mutate live DB then restore from snapshot
+                app.progress.save("vid1", 555.0, 600.0, True, profile=1)
+                self.assertTrue(app.progress.get("vid1", 1)["finished"])
+
+                conn.request(
+                    "POST", "/api/admin/backup/import",
+                    body=json.dumps({"data": base64.b64encode(snap).decode("ascii")}),
+                    headers={"Content-Type": "application/json", "Origin": origin, "Cookie": cookie},
+                )
+                r = conn.getresponse()
+                res_body = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(r.status, 200)
+                self.assertTrue(res_body["ok"])
+                restored = app.progress.get("vid1", 1)
+                self.assertAlmostEqual(restored["position"], 123.0, places=1)
+                self.assertFalse(restored["finished"])
+                self.assertTrue((cfg.app_dir / "litejelly.pre-restore.db").is_file())
+                conn.close()
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                app.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main()
