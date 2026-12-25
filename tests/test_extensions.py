@@ -1498,6 +1498,42 @@ class CacheTestSource(AnimeSource):
                 self.assertEqual(len(bulk_on["updated"]), 2)
                 st, lib4, _c = req("GET", "/api/extensions/library", cookie=alice_cookie)
                 self.assertEqual(lib4["items"][0]["watched_count"], 2)
+
+                # Legacy progress row saved under a different key ("show_1#999") must NOT
+                # produce a duplicate Continue watching card for the same show/episode.
+                from litejelly.extensions import ext_item_key as _ext_item_key
+                app.progress.upsert_ext_progress(
+                    alice_pid,
+                    ext_item_key=_ext_item_key("mock_sample", "show_1#999"),
+                    episode_id=ep1["id"],
+                    video_id=ep1["video_id"],
+                    position=120.0,
+                    duration=120.0,
+                    finished=True,
+                    title=ep1["title"],
+                    series_title="Public Test Series",
+                    season=1,
+                    episode=1.0,
+                )
+                app.progress.upsert_ext_progress(
+                    alice_pid,
+                    ext_item_key=ikey,
+                    episode_id=ep2["id"],
+                    video_id=ep2["video_id"],
+                    position=40.0,
+                    duration=120.0,
+                    finished=False,
+                    title=ep2["title"],
+                    series_title="Public Test Series",
+                    season=1,
+                    episode=2.0,
+                )
+                st, lib5, _c = req("GET", "/api/extensions/library", cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                self.assertEqual(len(lib5["recent"]), 1)
+                self.assertEqual(lib5["recent"][0]["video_id"], ep2["video_id"])
+                self.assertEqual(lib5["recent"][0]["position"], 40.0)
+                self.assertEqual(lib5["recent"][0]["total_episodes"], 2)
             finally:
                 server.shutdown()
                 server.server_close()

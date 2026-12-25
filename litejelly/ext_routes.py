@@ -383,25 +383,34 @@ class ExtRoutes:
 
         # One resume entry per show, newest first; when the latest episode is finished,
         # advance to the next unwatched episode so the show stays in Continue watching.
+        # Deduplicate by canonical item_id (not just raw ext_item_key) and video_id so
+        # legacy progress rows written under an older key (e.g. "path#id") never duplicate.
         recent_raw = []
         seen_items: set[str] = set()
+        seen_videos: set[str] = set()
         for r in app.progress.list_recent_ext_progress(profile, limit=60):
             key = r["ext_item_key"]
             parts = key.split(":", 2)
-            if len(parts) < 3 or key in seen_items or record_for(parts[1]) is None:
+            if len(parts) < 3 or record_for(parts[1]) is None:
                 continue
-            seen_items.add(key)
             eid = parts[1]
             idx = app.progress.get_ext_episode_index(r["video_id"]) or {}
+            item_id = idx.get("item_id", "")
+            canon_key = ext_item_key(eid, item_id) if item_id else key
+            if key in seen_items or canon_key in seen_items:
+                continue
+            seen_items.add(key)
+            seen_items.add(canon_key)
             if r["finished"]:
-                item_id = idx.get("item_id", "")
-                episodes = app.progress.list_ext_episodes_by_item_key(key)
+                episodes = app.progress.list_ext_episodes_by_item_key(canon_key)
                 if not episodes and item_id:
                     episodes = app.progress.list_ext_episode_index_for_item(eid, item_id)
                 cur_pos = next((i for i, ep in enumerate(episodes) if ep["video_id"] == r["video_id"]), -1)
                 if cur_pos < 0 or cur_pos + 1 >= len(episodes):
                     continue
-                prog_map = app.progress.list_ext_progress_for_item(profile, key)
+                prog_map = dict(app.progress.list_ext_progress_for_item(profile, key))
+                if canon_key != key:
+                    prog_map.update(app.progress.list_ext_progress_for_item(profile, canon_key))
                 next_ep = next(
                     (
                         ep for ep in episodes[cur_pos + 1:]
@@ -409,13 +418,13 @@ class ExtRoutes:
                     ),
                     None,
                 )
-                if next_ep is None:
+                if next_ep is None or next_ep["video_id"] in seen_videos:
                     continue
                 next_prog = prog_map.get(next_ep["video_id"]) or {}
-                raw_poster = posters_by_key.get(key) or next_ep.get("poster_url", "") or idx.get("poster_url", "")
+                raw_poster = posters_by_key.get(canon_key) or posters_by_key.get(key) or next_ep.get("poster_url", "") or idx.get("poster_url", "")
                 entry = {
                     "profile_id": r["profile_id"],
-                    "ext_item_key": key,
+                    "ext_item_key": canon_key,
                     "episode_id": next_ep["episode_id"],
                     "video_id": next_ep["video_id"],
                     "title": next_ep["title"] or (f"Episode {next_ep['episode']}" if next_ep.get("episode") else "Episode"),
@@ -432,14 +441,18 @@ class ExtRoutes:
                     "poster_url": art(eid, raw_poster),
                 }
             else:
-                raw_poster = posters_by_key.get(key) or idx.get("poster_url", "")
+                if r["video_id"] in seen_videos:
+                    continue
+                raw_poster = posters_by_key.get(canon_key) or posters_by_key.get(key) or idx.get("poster_url", "")
                 entry = dict(r)
+                entry["ext_item_key"] = canon_key
                 entry["is_next_up"] = False
                 entry["ext_id"] = eid
-                entry["item_id"] = idx.get("item_id", "")
+                entry["item_id"] = item_id
                 entry["poster_url"] = art(eid, raw_poster)
+            seen_videos.add(entry["video_id"])
             recent_raw.append(entry)
-            item_keys.append(key)
+            item_keys.append(canon_key)
             if len(recent_raw) >= 12:
                 break
 
