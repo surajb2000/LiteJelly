@@ -302,7 +302,6 @@ mark.reader-hit.is-current { background: var(--accent); color: var(--accent-ink)
   .reader-aa-label, .reader-fs-btn { display: none; }
   .reader.is-epub .reader-top { flex-wrap: nowrap; }
   .reader.is-epub .reader-opts { flex: 0 0 auto; width: auto; }
-  .reader.is-epub #reader-download { display: none; }
   .reader:not(.is-epub) .reader-opts { flex: 1 0 100%; width: 100%; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
   .reader-opts::-webkit-scrollbar { display: none; }
   .reader-opts .books-btn, .reader-opts .reader-select { flex: 0 0 auto; min-height: 40px; padding: 6px 10px; white-space: nowrap; }

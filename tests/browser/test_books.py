@@ -158,6 +158,7 @@ class BooksBrowserTests(unittest.TestCase):
         page.click("#tab-all")
         page.locator("#books-grid .book-card", has_text="Orbit Story").click()
         expect(page.locator("#reader")).to_have_class("reader is-epub")
+        expect(page.locator("#reader-download")).to_be_hidden()
         expect(page.locator(".reader-epub-body")).to_contain_text("Hello from Orbit.")
         page.click("#reader-appearance-btn")
         expect(page.locator("#reader-appearance-pop")).to_be_visible()

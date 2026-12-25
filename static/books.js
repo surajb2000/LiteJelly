@@ -954,6 +954,7 @@
     if ($('reader-search-btn')) { $('reader-search-btn').hidden = !isEpub; }
     if ($('reader-drawer-btn')) { $('reader-drawer-btn').hidden = isPdf; }
     if ($('reader-download')) {
+      $('reader-download').hidden = isEpub;
       $('reader-download').href = '/media/book/file?id=' + encodeURIComponent(book.id) + '&download=1';
     }
     applyReaderAppearance();
