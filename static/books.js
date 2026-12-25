@@ -1104,6 +1104,8 @@
     if ($('reader-appearance-btn')) { $('reader-appearance-btn').hidden = !isEpub; }
     if ($('reader-search-btn')) { $('reader-search-btn').hidden = !isEpub; }
     if ($('reader-drawer-btn')) { $('reader-drawer-btn').hidden = isPdf; }
+    if ($('reader-edge-prev')) { $('reader-edge-prev').hidden = !isEpub; }
+    if ($('reader-edge-next')) { $('reader-edge-next').hidden = !isEpub; }
     applyReaderAppearance();
     syncBookmarkButton();
     $('reader-mode').value = state.mode;
@@ -1556,18 +1558,48 @@
     if ($('drawer-tab-toc')) {
       $('drawer-tab-toc').addEventListener('click', function () { setDrawerTab('toc'); });
     }
+    var chromeTimer = null;
+    function toggleReaderControls() {
+      var r = $('reader');
+      var hiddenNow = r.classList.toggle('controls-hidden');
+      if (hiddenNow) {
+        toggleDrawer(false);
+        toggleAppearancePopover(false);
+        toggleSearchBar(false);
+      }
+      if (state.book && state.book.format === 'epub' && resolveEpubLayout() === 'spread') {
+        if (chromeTimer) { clearTimeout(chromeTimer); }
+        chromeTimer = setTimeout(function () {
+          chromeTimer = null;
+          paginateEpubSpread(true);
+        }, 280);
+      }
+    }
+
     $('tap-left').addEventListener('click', function () { stepPage(state.direction === 'rtl' ? 1 : -1); });
     $('tap-right').addEventListener('click', function () { stepPage(state.direction === 'rtl' ? -1 : 1); });
-    $('tap-center').addEventListener('click', function () {
-      $('reader').classList.toggle('controls-hidden');
-    });
+    $('tap-center').addEventListener('click', toggleReaderControls);
+    if ($('reader-edge-prev')) {
+      $('reader-edge-prev').addEventListener('click', function (e) { e.stopPropagation(); stepPage(-1); });
+    }
+    if ($('reader-edge-next')) {
+      $('reader-edge-next').addEventListener('click', function (e) { e.stopPropagation(); stepPage(1); });
+    }
     if ($('reader-stage')) {
       $('reader-stage').addEventListener('click', function (e) {
         if (!state.book || state.book.format !== 'epub') { return; }
         if (e.target && e.target.closest && e.target.closest('button, a, input, select, mark')) { return; }
         var sel = window.getSelection && window.getSelection();
         if (sel && String(sel).trim()) { return; }
-        $('reader').classList.toggle('controls-hidden');
+        var rect = $('reader-stage').getBoundingClientRect();
+        var relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+        if (relX <= 0.16) {
+          stepPage(-1);
+        } else if (relX >= 0.84) {
+          stepPage(1);
+        } else {
+          toggleReaderControls();
+        }
       });
     }
     document.addEventListener('keydown', function (e) {
@@ -1588,7 +1620,7 @@
     var stageEl = $('reader-stage');
     if (stageEl) {
       stageEl.addEventListener('touchstart', function (e) {
-        if (!state.book || state.book.format === 'pdf' || state.mode === 'webtoon') { swipeX = null; return; }
+        if (!state.book || state.book.format === 'pdf' || (state.book.format !== 'epub' && state.mode === 'webtoon')) { swipeX = null; return; }
         if (e.touches && e.touches.length === 1) {
           swipeX = e.touches[0].clientX;
           swipeY = e.touches[0].clientY;
@@ -1600,7 +1632,7 @@
         var dy = e.changedTouches[0].clientY - swipeY;
         swipeX = null;
         swipeY = null;
-        if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.25) {
           var forward = dx < 0;
           stepPage(state.direction === 'rtl' ? (forward ? -1 : 1) : (forward ? 1 : -1));
         }
