@@ -17,7 +17,7 @@ $mutations = @(
     @{ file = 'static/subtitles.js';     name = 'cue pinned to the screen';   from = "el.subtitleLayer.style.setProperty('--subtitle-rest', Math.round(rest) + 'px');"; to = 'void 0;' }
     @{ file = 'static/subtitles.js';     name = 'fill treated as letterbox';  from = "if (state.aspect === 'contain' && video.videoWidth"; to = 'if (video.videoWidth' }
     @{ file = 'static/subtitles.js';     name = 'raised under the dock';      from = 'const raised = Math.max(box.height * 0.2, rest);'; to = 'const raised = rest;' }
-    @{ file = 'static/app.js';           name = 'not redone on a new file'; from = "video.addEventListener('loadedmetadata', () => {`n   placeSubtitleLayer();"; to = "video.addEventListener('loadedmetadata', () => {" }
+    @{ file = 'static/app.js';           name = 'not redone on a new file'; from = "     }`n   placeSubtitleLayer();`n   });"; to = "     }`n   });" }
     @{ file = 'static/app.js';           name = 'not redone on resize';       from = 'else placeSubtitleLayer();'; to = 'else void 0;' }
 )
 $mutations | ConvertTo-Json -Depth 5 -Compress | python "$PSScriptRoot/mutation_runner.py" --suite tests.test_subtitles
