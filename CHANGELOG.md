@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.10.6 — 2026-12-25
+- Fixed the mini-player volume popover closing when moving the cursor upward toward the vertical slider (removed the stacking-context trap beneath the top seek overlay and added a seamless hover bridge).
+
 ## 0.10.5 — 2026-12-25
 - Removed the excess bottom gap between **Top artists** and the footer on `/music` and reserved mini-player footer clearance only while the mini-player bar is visible.
 

@@ -103,6 +103,24 @@ class MusicBrowserTests(unittest.TestCase):
         self.assertGreaterEqual(prog_box["y"], mp_box["y"])
         self.assertLessEqual(prog_box["x"] + prog_box["width"], mp_box["x"] + mp_box["width"] + 0.5)
 
+        # Hovering the mini-player mute icon and moving smoothly up across the top seek
+        # bar must keep the vertical volume popover open and allow changing volume.
+        mute_box = page.locator("#mp-mute").bounding_box()
+        page.mouse.move(mute_box["x"] + mute_box["width"] / 2, mute_box["y"] + mute_box["height"] / 2)
+        expect(page.locator(".mp-vol-pop")).to_be_visible()
+        vol_slider = page.locator("#mp-volume")
+        slider_box = vol_slider.bounding_box()
+        # Step through the gap above the mute button and across the top seek strip.
+        page.mouse.move(
+            slider_box["x"] + slider_box["width"] / 2,
+            slider_box["y"] + slider_box["height"] / 2,
+            steps=12,
+        )
+        expect(page.locator(".mp-vol-pop")).to_be_visible()
+        page.mouse.click(slider_box["x"] + slider_box["width"] / 2, slider_box["y"] + slider_box["height"] * 0.65)
+        self.assertLess(float(vol_slider.input_value()), 0.8)
+        expect(page.locator("#np-overlay")).to_be_hidden()
+
         # Verify play/pause SVG icons actually toggle via HTML hidden attribute
         # (SVGElement does not implement HTMLElement.hidden).
         page.evaluate("() => document.getElementById('music-audio').dispatchEvent(new Event('play'))")

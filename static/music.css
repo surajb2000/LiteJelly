@@ -304,7 +304,7 @@ body:has(#mini-player:not([hidden])) .music-site-footer { padding-bottom: 104px;
 .mp-top-progress { position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--surface-highest); }
 .mp-progress-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; background: var(--accent); pointer-events: none; transition: width 120ms linear; }
 .mp-top-seek { position: absolute; top: -5px; left: 0; right: 0; width: 100%; height: 14px; opacity: 0; margin: 0; cursor: pointer; z-index: 3; }
-.mp-bar-inner { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(190px, 1fr) auto minmax(210px, 1fr); align-items: center; gap: 16px; padding: 13px 18px 10px; }
+.mp-bar-inner { position: relative; display: grid; grid-template-columns: minmax(190px, 1fr) auto minmax(210px, 1fr); align-items: center; gap: 16px; padding: 13px 18px 10px; }
 .mp-track { display: flex; align-items: center; gap: 12px; min-width: 0; background: none; border: 0; padding: 4px; margin: -4px; border-radius: var(--radius-sm); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color var(--duration-instant) var(--ease-standard); }
 .mp-track:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 .mp-cover { width: 48px; height: 48px; border-radius: var(--radius-sm); overflow: hidden; flex-shrink: 0; background: var(--surface-highest); display: flex; align-items: center; justify-content: center; font-weight: 800; color: var(--text-muted); }
@@ -326,6 +326,7 @@ body:has(#mini-player:not([hidden])) .music-site-footer { padding-bottom: 104px;
 .mp-right { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .mp-vol-wrap { position: relative; display: inline-flex; align-items: center; }
 .mp-vol-pop { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); padding: 10px 8px; border-radius: var(--radius-md); background: var(--surface-highest); border: 1px solid var(--border-strong); box-shadow: var(--shadow-lg); display: none; flex-direction: column; align-items: center; gap: 8px; z-index: 40; }
+.mp-vol-pop::after { content: ""; position: absolute; left: -10px; right: -10px; top: 100%; height: 18px; }
 .mp-vol-wrap:hover .mp-vol-pop, .mp-vol-wrap:focus-within .mp-vol-pop { display: flex; }
 .mp-vol-pct { font-size: 0.7rem; color: var(--text-secondary); }
 .mp-vol-vert { writing-mode: vertical-lr; direction: rtl; width: 6px; height: 92px; accent-color: var(--accent); cursor: pointer; }
