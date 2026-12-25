@@ -509,7 +509,7 @@ class BooksHttpRoutesTests(unittest.TestCase):
             )
             part0 = (
                 '<html><head><title>Book</title></head><body>'
-                '<h2 id="ch1">Introduction</h2><p>Welcome to chapter one.</p>'
+                '<h2 id="ch1">Introduction</h2><p>Jump to <a href="#ch2">First Conversation</a> now.</p>'
                 '<h2 id="ch2">First Conversation</h2><p>Talk with confidence.</p>'
                 '<h2 id="ch3">Closing Thoughts</h2><p>Good luck out there.</p>'
                 '</body></html>'
@@ -530,12 +530,16 @@ class BooksHttpRoutesTests(unittest.TestCase):
             self.assertEqual(len(items), 1)
             book = items[0]
             self.assertEqual(book.page_count, 3)
+            ch1 = lib.read_chapter(book, 1)
+            self.assertIsNotNone(ch1)
+            p_runs = next(b["runs"] for b in ch1["blocks"] if b.get("runs"))
+            self.assertTrue(any(r.get("ch") == 2 and "First Conversation" in r["text"] for r in p_runs))
             ch2 = lib.read_chapter(book, 2)
             self.assertIsNotNone(ch2)
             self.assertEqual(ch2["title"], "First Conversation")
             joined = " ".join(b["text"] for b in ch2["blocks"])
             self.assertIn("Talk with confidence.", joined)
-            self.assertNotIn("Welcome to chapter one.", joined)
+            self.assertNotIn("Jump to First Conversation", joined)
             self.assertNotIn("Good luck out there.", joined)
 
 

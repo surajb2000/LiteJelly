@@ -438,14 +438,14 @@ def _split_xhtml_by_anchors(
     html_text: str,
     member_name: str,
     toc_anchors: list[tuple[str, str]],
-) -> list[tuple[str, int, int, str]]:
-    """Split a large single-file XHTML chapter into ``(member, start, end, title)`` slices."""
+) -> list[tuple[str, int, int, str, str]]:
+    """Split a large single-file XHTML chapter into ``(member, start, end, title, anchor)`` slices."""
     body_m = re.search(r"<body[^>]*>", html_text, re.IGNORECASE)
     body_start = body_m.end() if body_m else 0
     body_end_m = re.search(r"</body\s*>", html_text, re.IGNORECASE)
     body_end = body_end_m.start() if body_end_m else len(html_text)
 
-    found: list[tuple[int, str]] = []
+    found: list[tuple[int, str, str]] = []
     seen_pos: set[int] = set()
     # 1. Try explicit TOC #fragment anchors first (handles Calibre/NCX single-file EPUBs).
     for frag, label in toc_anchors:
@@ -459,36 +459,37 @@ def _split_xhtml_by_anchors(
         pos = tag_open if tag_open >= body_start else m.start()
         if pos not in seen_pos:
             seen_pos.add(pos)
-            found.append((pos, label))
+            found.append((pos, label, frag))
 
     # 2. Fallback: split large single-file EPUBs (>= 40 KB) on <h1>/<h2> headings.
     if len(found) < 2 and (body_end - body_start) >= 40 * 1024:
         found.clear()
         seen_pos.clear()
-        for m in re.finditer(r"<(h[12])\b[^>]*>(.*?)</\1>", html_text[body_start:body_end], re.IGNORECASE | re.DOTALL):
-            txt = re.sub(r"<[^>]+>", " ", m.group(2))
+        for m in re.finditer(r"<(h[12])\b([^>]*)>(.*?)</\1>", html_text[body_start:body_end], re.IGNORECASE | re.DOTALL):
+            txt = re.sub(r"<[^>]+>", " ", m.group(3))
             txt = re.sub(r"\s+", " ", txt).strip()[:120]
             if not txt or txt.isdigit():
                 continue
             pos = body_start + m.start()
+            id_m = re.search(r'\bid\s*=\s*["\']([^"\']+)["\']', m.group(2) or "", re.IGNORECASE)
             if pos not in seen_pos:
                 seen_pos.add(pos)
-                found.append((pos, txt))
+                found.append((pos, txt, id_m.group(1).strip() if id_m else ""))
 
     if len(found) < 2:
         return []
 
     found.sort(key=lambda item: item[0])
-    slices: list[tuple[str, int, int, str]] = []
+    slices: list[tuple[str, int, int, str, str]] = []
     # Include substantial leading frontmatter before the first anchor/heading.
     if found[0][0] - body_start > 500:
         lead_text = re.sub(r"<[^>]+>", " ", html_text[body_start:found[0][0]]).strip()
         if len(lead_text) > 120:
-            slices.append((member_name, body_start, found[0][0], "Front Matter"))
-    for idx, (pos, label) in enumerate(found):
+            slices.append((member_name, body_start, found[0][0], "Front Matter", ""))
+    for idx, (pos, label, frag) in enumerate(found):
         end = found[idx + 1][0] if idx + 1 < len(found) else body_end
         if end > pos:
-            slices.append((member_name, pos, end, label))
+            slices.append((member_name, pos, end, label, frag))
     return slices
 
 
@@ -630,11 +631,12 @@ def inspect_epub(path: Path) -> tuple[list[str], dict[str, Any]]:
             expanded_chapters: list[str] = []
             ch_titles: list[str] = []
             ch_slices: list[tuple[str, int, int]] = []
+            ch_anchors: list[str] = []
             for idx, ch_path in enumerate(chapters, 1):
                 norm_key = ch_path.replace("\\", "/").lstrip("/").lower()
                 file_anchors = anchors_by_file.get(norm_key, [])
                 should_try_split = len(file_anchors) >= 2 or len(chapters) <= 2
-                split_parts: list[tuple[str, int, int, str]] = []
+                split_parts: list[tuple[str, int, int, str, str]] = []
                 if should_try_split:
                     try:
                         zinfo = zf.getinfo(ch_path)
@@ -644,13 +646,15 @@ def inspect_epub(path: Path) -> tuple[list[str], dict[str, Any]]:
                     except (OSError, KeyError, zipfile.BadZipFile, ValueError):
                         split_parts = []
                 if split_parts:
-                    for m_name, start_off, end_off, lbl in split_parts:
+                    for m_name, start_off, end_off, lbl, frag in split_parts:
                         expanded_chapters.append(m_name)
                         ch_titles.append(lbl[:120])
                         ch_slices.append((m_name, start_off, end_off))
+                        ch_anchors.append(frag)
                     continue
                 expanded_chapters.append(ch_path)
                 ch_slices.append((ch_path, 0, 0))
+                ch_anchors.append("")
                 title = nav_titles.get(norm_key, "")
                 if not title:
                     title = _peek_xhtml_title(zf, ch_path)
@@ -660,6 +664,7 @@ def inspect_epub(path: Path) -> tuple[list[str], dict[str, Any]]:
                 ch_titles.append(title[:120])
             meta["chapter_titles"] = ch_titles
             meta["chapter_slices"] = ch_slices
+            meta["chapter_anchors"] = ch_anchors
             return expanded_chapters, meta
     except (OSError, KeyError, ET.ParseError, zipfile.BadZipFile, ValueError):
         return [], {}
@@ -682,11 +687,19 @@ class _EpubTextExtractor(HTMLParser):
         "sup": "sup", "sub": "sub",
     }
 
-    def __init__(self, chapter_member: str = "", valid_images: set[str] | None = None, member_lookup: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        chapter_member: str = "",
+        valid_images: set[str] | None = None,
+        member_lookup: dict[str, str] | None = None,
+        link_map: dict[str, int] | None = None,
+    ) -> None:
         super().__init__(convert_charrefs=True)
         self.chapter_member = chapter_member
+        self.chapter_member_lower = chapter_member.replace("\\", "/").lstrip("/").lower()
         self.valid_images = valid_images or set()
         self.member_lookup = member_lookup or {}
+        self.link_map = link_map or {}
         self.title = ""
         self.blocks: list[dict[str, Any]] = []
         self._skip_depth = 0
@@ -694,10 +707,49 @@ class _EpubTextExtractor(HTMLParser):
         self._active_type: str | None = None
         self._active_level = 2
         self._fmt_counts: dict[str, int] = {}
+        self._active_ch_stack: list[int | None] = []
         self._runs: list[dict[str, Any]] = []
 
-    def _active_flags(self) -> dict[str, bool]:
-        return {k: True for k, v in self._fmt_counts.items() if v > 0}
+    def _current_link_ch(self) -> int | None:
+        for ch in reversed(self._active_ch_stack):
+            if ch is not None:
+                return ch
+        return None
+
+    def _resolve_chapter_link(self, raw_href: str) -> int | None:
+        href = str(raw_href or "").strip()
+        if not href or not self.link_map:
+            return None
+        low = href.lower()
+        if low.startswith(("http://", "https://", "mailto:", "javascript:", "tel:", "data:")):
+            return None
+        frag = ""
+        if "#" in href:
+            path_part, frag = href.split("#", 1)
+            frag = frag.split("?", 1)[0].strip()
+            try:
+                from urllib.parse import unquote
+                frag = unquote(frag)
+            except Exception:
+                pass
+        else:
+            path_part = href
+        if path_part.strip():
+            resolved_member = _resolve_zip_rel(self.chapter_member, path_part).lower()
+        else:
+            resolved_member = self.chapter_member_lower
+        if frag:
+            exact = self.link_map.get(f"{resolved_member}#{frag.lower()}")
+            if exact is not None:
+                return exact
+        return self.link_map.get(resolved_member)
+
+    def _active_flags(self) -> dict[str, Any]:
+        flags: dict[str, Any] = {k: True for k, v in self._fmt_counts.items() if v > 0}
+        ch = self._current_link_ch()
+        if ch is not None:
+            flags["ch"] = ch
+        return flags
 
     def _append_text(self, raw: str) -> None:
         if not raw:
@@ -705,7 +757,9 @@ class _EpubTextExtractor(HTMLParser):
         flags = self._active_flags()
         if self._runs:
             prev = self._runs[-1]
-            prev_flags = {k: True for k in self._INLINE_FLAGS.values() if prev.get(k)}
+            prev_flags: dict[str, Any] = {k: True for k in self._INLINE_FLAGS.values() if prev.get(k)}
+            if prev.get("ch") is not None:
+                prev_flags["ch"] = prev["ch"]
             if prev_flags == flags:
                 prev["text"] += raw
                 return
@@ -733,6 +787,8 @@ class _EpubTextExtractor(HTMLParser):
             for k in ("b", "i", "u", "code", "sup", "sub"):
                 if run.get(k):
                     new_run[k] = True
+            if run.get("ch") is not None:
+                new_run["ch"] = int(run["ch"])
             normalized.append(new_run)
         self._runs.clear()
         while normalized and not normalized[-1]["text"].rstrip(" "):
@@ -742,7 +798,10 @@ class _EpubTextExtractor(HTMLParser):
         full_text = "".join(r["text"] for r in normalized).strip()
         if full_text:
             btype = self._active_type or "p"
-            has_fmt = any(any(r.get(k) for k in ("b", "i", "u", "code", "sup", "sub")) for r in normalized)
+            has_fmt = any(
+                r.get("ch") is not None or any(r.get(k) for k in ("b", "i", "u", "code", "sup", "sub"))
+                for r in normalized
+            )
             block: dict[str, Any] = {"type": btype, "text": full_text}
             if btype == "h":
                 block["level"] = self._active_level
@@ -782,6 +841,9 @@ class _EpubTextExtractor(HTMLParser):
             src = attr_map.get("xlink:href") or attr_map.get("href") or ""
             self._record_image(src, attr_map.get("aria-label", ""))
             return
+        if t == "a":
+            self._active_ch_stack.append(self._resolve_chapter_link(attr_map.get("href", "")))
+            return
         if t == "br":
             self._append_text("\n")
         elif t == "hr":
@@ -805,6 +867,10 @@ class _EpubTextExtractor(HTMLParser):
             self._skip_depth -= 1
             return
         if self._skip_depth:
+            return
+        if t == "a":
+            if self._active_ch_stack:
+                self._active_ch_stack.pop()
             return
         if t in self._INLINE_FLAGS:
             flag = self._INLINE_FLAGS[t]
@@ -833,6 +899,7 @@ def read_epub_chapter(
     chapter_name: str,
     *,
     char_slice: tuple[int, int] | None = None,
+    link_map: dict[str, int] | None = None,
 ) -> dict[str, Any] | None:
     """Safely parse one EPUB spine chapter (or anchor slice) into structured, script-free blocks."""
     try:
@@ -861,6 +928,7 @@ def read_epub_chapter(
                 chapter_member=info.filename,
                 valid_images=valid_images,
                 member_lookup=member_lookup,
+                link_map=link_map,
             )
             parser.feed(html_text)
             parser.close()
@@ -906,10 +974,11 @@ class BookItem:
     cover_member: str = ""
     chapter_titles: tuple[str, ...] = ()
     chapter_slices: tuple[tuple[str, int, int], ...] = ()
+    chapter_anchors: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
-        for internal in ("path", "root_path", "pages", "cover_member", "chapter_titles", "chapter_slices"):
+        for internal in ("path", "root_path", "pages", "cover_member", "chapter_titles", "chapter_slices", "chapter_anchors"):
             data.pop(internal, None)
         return data
 
@@ -1036,6 +1105,7 @@ class BookLibrary:
                             cover_member = str(meta.get("cover_member") or "")
                             ch_titles = tuple(meta.get("chapter_titles") or ())
                             ch_slices = tuple(meta.get("chapter_slices") or ())
+                            ch_anchors = tuple(meta.get("chapter_anchors") or ())
                             found.append(BookItem(
                                 id=_make_id(root_key, rel),
                                 title=title,
@@ -1059,6 +1129,7 @@ class BookLibrary:
                                 cover_member=cover_member,
                                 chapter_titles=ch_titles,
                                 chapter_slices=ch_slices,
+                                chapter_anchors=ch_anchors,
                             ))
                             continue
 
@@ -1123,7 +1194,19 @@ class BookLibrary:
             _m, s_off, e_off = book.chapter_slices[idx]
             if s_off > 0 or e_off > 0:
                 char_slice = (s_off, e_off)
-        data = read_epub_chapter(Path(book.path), book.pages[idx], char_slice=char_slice)
+        link_map: dict[str, int] = {}
+        for i, m_path in enumerate(book.pages):
+            m_low = m_path.replace("\\", "/").lstrip("/").lower()
+            if m_low not in link_map:
+                link_map[m_low] = i + 1
+            if i < len(book.chapter_anchors) and book.chapter_anchors[i]:
+                link_map[f"{m_low}#{book.chapter_anchors[i].lower()}"] = i + 1
+        data = read_epub_chapter(
+            Path(book.path),
+            book.pages[idx],
+            char_slice=char_slice,
+            link_map=link_map,
+        )
         if data is None:
             return None
         fallback_title = (

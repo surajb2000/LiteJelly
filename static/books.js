@@ -17,7 +17,8 @@
     fit: 'screen', // screen | width | orig
     fontSize: 18,
     readerSurface: 'obsidian',
-    epubLayout: 'single',
+    epubLayout: 'auto',
+    pendingFlip: '',
     coverOffset: false,
     bookmarks: [],
     toc: [],
@@ -36,7 +37,7 @@
     var savedSurf = localStorage.getItem('litejelly_reader_surface');
     if (savedSurf === 'obsidian' || savedSurf === 'daylight') { state.readerSurface = savedSurf; }
     var savedLayout = localStorage.getItem('litejelly_reader_layout');
-    if (savedLayout === 'single' || savedLayout === 'spread') { state.epubLayout = savedLayout; }
+    if (savedLayout === 'auto' || savedLayout === 'single' || savedLayout === 'spread') { state.epubLayout = savedLayout; }
     state.coverOffset = localStorage.getItem('litejelly_reader_cover_offset') === '1';
   } catch (e) {}
 
@@ -473,6 +474,21 @@
         sub.appendChild(node);
         node = sub;
       }
+      if (run.ch && Number(run.ch) > 0) {
+        var targetCh = Number(run.ch);
+        var link = document.createElement('a');
+        link.className = 'reader-epub-link';
+        link.href = '?read=' + encodeURIComponent((state.book && state.book.id) || '') + '&page=' + encodeURIComponent(targetCh);
+        link.appendChild(node);
+        link.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          if (!state.book || targetCh === state.page) { return; }
+          state.pendingFlip = targetCh > state.page ? 'fwd' : 'back';
+          state.page = Math.max(1, Math.min(state.book.page_count, targetCh));
+          renderReader();
+        });
+        node = link;
+      }
       parent.appendChild(node);
     });
   }
@@ -557,11 +573,18 @@
     }
   }
 
+  function resolveEpubLayout() {
+    if (state.epubLayout === 'single' || state.epubLayout === 'spread') {
+      return state.epubLayout;
+    }
+    return (window.innerWidth >= 960 && window.innerWidth >= window.innerHeight) ? 'spread' : 'single';
+  }
+
   function applyReaderAppearance() {
     var reader = $('reader');
     if (reader) {
       reader.dataset.readerSurface = state.readerSurface;
-      reader.dataset.epubLayout = state.epubLayout;
+      reader.dataset.epubLayout = resolveEpubLayout();
     }
     if ($('reader-fs-label')) { $('reader-fs-label').textContent = state.fontSize + 'px'; }
     var body = document.querySelector('.reader-epub-body');
@@ -715,6 +738,23 @@
       article.appendChild(foot);
       $('reader-stage').scrollTop = 0;
 
+      var flipDir = state.pendingFlip;
+      state.pendingFlip = '';
+      var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (flipDir && !reduced) {
+        article.classList.add(flipDir === 'fwd' ? 'is-flip-fwd' : 'is-flip-back');
+        if (resolveEpubLayout() === 'spread') {
+          var leaf = document.createElement('div');
+          leaf.className = 'reader-page-leaf ' + (flipDir === 'fwd' ? 'is-fwd' : 'is-back');
+          leaf.setAttribute('aria-hidden', 'true');
+          article.appendChild(leaf);
+          setTimeout(function () { if (leaf.parentNode) { leaf.parentNode.removeChild(leaf); } }, 460);
+        }
+        setTimeout(function () {
+          article.classList.remove('is-flip-fwd', 'is-flip-back');
+        }, 460);
+      }
+
       if ($('reader-search-bar') && !$('reader-search-bar').hidden && $('reader-search-input') && $('reader-search-input').value.trim()) {
         runChapterSearch($('reader-search-input').value);
       }
@@ -811,6 +851,9 @@
         btn.appendChild(nameSpan);
         btn.appendChild(numSpan);
         btn.addEventListener('click', function () {
+          if (entry.chapter !== state.page) {
+            state.pendingFlip = entry.chapter > state.page ? 'fwd' : 'back';
+          }
           state.page = entry.chapter;
           renderReader();
           toggleDrawer(false);
@@ -953,10 +996,6 @@
     if ($('reader-appearance-btn')) { $('reader-appearance-btn').hidden = !isEpub; }
     if ($('reader-search-btn')) { $('reader-search-btn').hidden = !isEpub; }
     if ($('reader-drawer-btn')) { $('reader-drawer-btn').hidden = isPdf; }
-    if ($('reader-download')) {
-      $('reader-download').hidden = isEpub;
-      $('reader-download').href = '/media/book/file?id=' + encodeURIComponent(book.id) + '&download=1';
-    }
     applyReaderAppearance();
     syncBookmarkButton();
     $('reader-mode').value = state.mode;
@@ -1054,6 +1093,9 @@
     }
     var next = Math.max(1, Math.min(state.book.page_count, raw));
     if (next === state.page) { return; }
+    if (state.book.format === 'epub') {
+      state.pendingFlip = next > state.page ? 'fwd' : 'back';
+    }
     state.page = next;
     renderReader();
   }
@@ -1264,7 +1306,11 @@
     $('reader-prev').addEventListener('click', function () { stepPage(-1); });
     $('reader-next').addEventListener('click', function () { stepPage(1); });
     $('reader-slider').addEventListener('input', function () {
-      state.page = Number(this.value) || 1;
+      var nextPage = Number(this.value) || 1;
+      if (state.book && state.book.format === 'epub' && nextPage !== state.page) {
+        state.pendingFlip = nextPage > state.page ? 'fwd' : 'back';
+      }
+      state.page = nextPage;
       renderReader();
     });
     $('reader-mode').addEventListener('change', function () {
@@ -1304,10 +1350,16 @@
     });
     document.querySelectorAll('[data-rlayout]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        state.epubLayout = btn.getAttribute('data-rlayout') === 'spread' ? 'spread' : 'single';
+        var val = btn.getAttribute('data-rlayout');
+        state.epubLayout = (val === 'single' || val === 'spread') ? val : 'auto';
         try { localStorage.setItem('litejelly_reader_layout', state.epubLayout); } catch (e) {}
         applyReaderAppearance();
       });
+    });
+    window.addEventListener('resize', function () {
+      if (state.book && state.book.format === 'epub' && state.epubLayout === 'auto') {
+        applyReaderAppearance();
+      }
     });
     if ($('reader-search-btn')) {
       $('reader-search-btn').addEventListener('click', function () { toggleSearchBar(); });

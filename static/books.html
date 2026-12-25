@@ -166,9 +166,6 @@
         <button type="button" class="icon-btn reader-circle-btn reader-fs-btn" id="reader-fullscreen-btn" aria-label="Toggle fullscreen" title="Fullscreen">
           <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><polyline points="21 15 21 21 15 21"/><polyline points="3 9 3 3 9 3"/></svg>
         </button>
-        <a class="icon-btn reader-circle-btn" id="reader-download" href="#" download aria-label="Download file" title="Download">
-          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        </a>
       </div>
     </div>
 
@@ -199,7 +196,8 @@
       <div class="reader-pop-line reader-layout-row">
         <span class="reader-pop-label">Layout</span>
         <div class="reader-pill-group" role="radiogroup" aria-label="Chapter page layout">
-          <button type="button" class="reader-pill is-active" data-rlayout="single" role="radio" aria-checked="true">Single</button>
+          <button type="button" class="reader-pill is-active" data-rlayout="auto" role="radio" aria-checked="true">Auto</button>
+          <button type="button" class="reader-pill" data-rlayout="single" role="radio" aria-checked="false">Single</button>
           <button type="button" class="reader-pill" data-rlayout="spread" role="radio" aria-checked="false">Spread</button>
         </div>
       </div>
