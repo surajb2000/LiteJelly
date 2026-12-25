@@ -19,6 +19,11 @@
     readerSurface: 'obsidian',
     epubLayout: 'auto',
     pendingFlip: '',
+    pendingSpread: 'first',
+    spreadIndex: 0,
+    totalSpreads: 1,
+    totalCols: 1,
+    spreadStep: 0,
     coverOffset: false,
     bookmarks: [],
     toc: [],
@@ -568,6 +573,19 @@
     var active = hits[state.searchIdx];
     active.classList.add('is-current');
     if (active.scrollIntoView) { active.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    if (state.book && state.book.format === 'epub' && resolveEpubLayout() === 'spread' && state.spreadStep > 0) {
+      var vp = document.querySelector('.reader-epub-viewport');
+      var prose = document.querySelector('.reader-epub-prose');
+      if (vp && prose) {
+        var markRect = active.getBoundingClientRect();
+        var proseRect = prose.getBoundingClientRect();
+        var relLeft = markRect.left - proseRect.left;
+        var targetSpread = Math.max(0, Math.min(state.totalSpreads - 1, Math.floor(relLeft / state.spreadStep)));
+        if (targetSpread !== state.spreadIndex) {
+          applySpreadIndex(targetSpread, targetSpread > state.spreadIndex ? 'fwd' : 'back');
+        }
+      }
+    }
     if ($('reader-search-count')) {
       $('reader-search-count').textContent = (state.searchIdx + 1) + ' / ' + hits.length;
     }
@@ -578,6 +596,95 @@
       return state.epubLayout;
     }
     return (window.innerWidth >= 960 && window.innerWidth >= window.innerHeight) ? 'spread' : 'single';
+  }
+
+  function triggerBookFlip(article, flipDir) {
+    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!article || !flipDir || reduced) { return; }
+    article.classList.remove('is-flip-fwd', 'is-flip-back');
+    void article.offsetWidth;
+    article.classList.add(flipDir === 'fwd' ? 'is-flip-fwd' : 'is-flip-back');
+    if (resolveEpubLayout() === 'spread') {
+      var leaf = document.createElement('div');
+      leaf.className = 'reader-page-leaf ' + (flipDir === 'fwd' ? 'is-fwd' : 'is-back');
+      leaf.setAttribute('aria-hidden', 'true');
+      article.appendChild(leaf);
+      setTimeout(function () { if (leaf.parentNode) { leaf.parentNode.removeChild(leaf); } }, 460);
+    }
+    setTimeout(function () {
+      article.classList.remove('is-flip-fwd', 'is-flip-back');
+    }, 460);
+  }
+
+  function updateSpreadFooter() {
+    if (!state.book || state.book.format !== 'epub') { return; }
+    var ch = state.page;
+    var chTotal = state.book.page_count;
+    var isSpread = resolveEpubLayout() === 'spread';
+    var fRight = document.querySelector('.reader-epub-foot-right');
+    if (isSpread && state.totalSpreads > 1) {
+      var leftPage = state.spreadIndex * 2 + 1;
+      var rightPage = Math.min(state.totalCols, leftPage + 1);
+      var pageRange = rightPage > leftPage ? (leftPage + '\u2013' + rightPage) : String(leftPage);
+      if (fRight) { fRight.textContent = 'Page ' + pageRange + ' of ' + state.totalCols + ' \u00b7 Ch. ' + ch + '/' + chTotal; }
+      if ($('reader-bottom-label')) { $('reader-bottom-label').textContent = 'Ch. ' + ch + '/' + chTotal + ' \u00b7 ' + (state.spreadIndex + 1) + '/' + state.totalSpreads; }
+    } else {
+      if (fRight) { fRight.textContent = 'Chapter ' + ch + ' of ' + chTotal; }
+      if ($('reader-bottom-label')) { $('reader-bottom-label').textContent = 'Ch. ' + ch + ' of ' + chTotal; }
+    }
+  }
+
+  function paginateEpubSpread(keepPosition) {
+    var vp = document.querySelector('.reader-epub-viewport');
+    var prose = document.querySelector('.reader-epub-prose');
+    if (!vp || !prose) { return; }
+    var isSpread = resolveEpubLayout() === 'spread';
+    if (!isSpread) {
+      prose.style.columnWidth = '';
+      prose.style.columnGap = '';
+      prose.style.transform = '';
+      state.spreadIndex = 0;
+      state.totalSpreads = 1;
+      state.totalCols = 1;
+      state.spreadStep = 0;
+      updateSpreadFooter();
+      return;
+    }
+    var gap = 56;
+    var vpW = vp.clientWidth;
+    if (vpW < 240) { return; }
+    var colW = (vpW - gap) / 2;
+    var colStep = colW + gap;
+    prose.style.columnGap = gap + 'px';
+    prose.style.columnWidth = colW.toFixed(2) + 'px';
+    prose.style.transform = 'translate3d(0,0,0)';
+    var totalCols = Math.max(1, Math.round((prose.scrollWidth + gap) / colStep));
+    var totalSpreads = Math.max(1, Math.ceil(totalCols / 2));
+    state.totalCols = totalCols;
+    state.totalSpreads = totalSpreads;
+    state.spreadStep = colStep * 2;
+    if (!keepPosition) {
+      if (state.pendingSpread === 'last') {
+        state.spreadIndex = totalSpreads - 1;
+      } else {
+        state.spreadIndex = 0;
+      }
+      state.pendingSpread = 'first';
+    } else {
+      state.spreadIndex = Math.max(0, Math.min(totalSpreads - 1, state.spreadIndex));
+    }
+    prose.style.transform = 'translate3d(' + (-(state.spreadIndex * state.spreadStep)).toFixed(2) + 'px, 0, 0)';
+    updateSpreadFooter();
+  }
+
+  function applySpreadIndex(nextIdx, flipDir) {
+    var prose = document.querySelector('.reader-epub-prose');
+    var article = document.querySelector('.reader-epub-body');
+    if (!prose || !article) { return; }
+    state.spreadIndex = Math.max(0, Math.min(state.totalSpreads - 1, nextIdx));
+    prose.style.transform = 'translate3d(' + (-(state.spreadIndex * state.spreadStep)).toFixed(2) + 'px, 0, 0)';
+    updateSpreadFooter();
+    if (flipDir) { triggerBookFlip(article, flipDir); }
   }
 
   function applyReaderAppearance() {
@@ -599,6 +706,9 @@
       btn.classList.toggle('is-active', on);
       btn.setAttribute('aria-checked', on ? 'true' : 'false');
     });
+    if (state.book && state.book.format === 'epub') {
+      paginateEpubSpread(true);
+    }
   }
 
   function toggleAppearancePopover(forceOpen) {
@@ -730,30 +840,28 @@
       var fLeft = document.createElement('span');
       fLeft.textContent = book.title;
       var fRight = document.createElement('span');
+      fRight.className = 'reader-epub-foot-right';
       fRight.textContent = 'Chapter ' + chapterNum + ' of ' + book.page_count;
       foot.appendChild(fLeft);
       foot.appendChild(fRight);
 
-      article.appendChild(prose);
+      var vp = document.createElement('div');
+      vp.className = 'reader-epub-viewport';
+      vp.appendChild(prose);
+      article.appendChild(vp);
       article.appendChild(foot);
       $('reader-stage').scrollTop = 0;
 
+      paginateEpubSpread(false);
+      prose.querySelectorAll('img').forEach(function (im) {
+        if (!im.complete) {
+          im.addEventListener('load', function () { paginateEpubSpread(true); });
+        }
+      });
+
       var flipDir = state.pendingFlip;
       state.pendingFlip = '';
-      var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (flipDir && !reduced) {
-        article.classList.add(flipDir === 'fwd' ? 'is-flip-fwd' : 'is-flip-back');
-        if (resolveEpubLayout() === 'spread') {
-          var leaf = document.createElement('div');
-          leaf.className = 'reader-page-leaf ' + (flipDir === 'fwd' ? 'is-fwd' : 'is-back');
-          leaf.setAttribute('aria-hidden', 'true');
-          article.appendChild(leaf);
-          setTimeout(function () { if (leaf.parentNode) { leaf.parentNode.removeChild(leaf); } }, 460);
-        }
-        setTimeout(function () {
-          article.classList.remove('is-flip-fwd', 'is-flip-back');
-        }, 460);
-      }
+      if (flipDir) { triggerBookFlip(article, flipDir); }
 
       if ($('reader-search-bar') && !$('reader-search-bar').hidden && $('reader-search-input') && $('reader-search-input').value.trim()) {
         runChapterSearch($('reader-search-input').value);
@@ -1079,6 +1187,21 @@
 
   function stepPage(delta) {
     if (!state.book || state.book.format === 'pdf') { return; }
+    if (state.book.format === 'epub' && resolveEpubLayout() === 'spread') {
+      if (delta > 0 && state.spreadIndex + 1 < state.totalSpreads) {
+        applySpreadIndex(state.spreadIndex + 1, 'fwd');
+        return;
+      }
+      if (delta < 0 && state.spreadIndex > 0) {
+        applySpreadIndex(state.spreadIndex - 1, 'back');
+        return;
+      }
+      if (delta < 0 && state.page > 1) {
+        state.pendingSpread = 'last';
+      } else {
+        state.pendingSpread = 'first';
+      }
+    }
     var isDouble = state.book.format !== 'epub' && state.mode === 'double';
     var mult = (isDouble && !(state.coverOffset && state.page === 1 && delta > 0)) ? 2 : 1;
     var raw = state.page + delta * mult;
@@ -1357,7 +1480,7 @@
       });
     });
     window.addEventListener('resize', function () {
-      if (state.book && state.book.format === 'epub' && state.epubLayout === 'auto') {
+      if (state.book && state.book.format === 'epub') {
         applyReaderAppearance();
       }
     });
