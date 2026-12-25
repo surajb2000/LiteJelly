@@ -1464,7 +1464,12 @@ class AdminRoutes:
             if action == "repo":
                 repo_id = str(body.get("repo_id") or "").strip()
                 ext_id = str(body.get("ext_id") or "").strip()
-                ext = mgr.install_from_repo(repo_id, ext_id, allowed_profile_ids=allowed_profiles)
+                allow_unverified = bool(body.get("allow_unverified", False))
+                ext = mgr.install_from_repo(
+                    repo_id, ext_id,
+                    allowed_profile_ids=allowed_profiles,
+                    allow_unverified=allow_unverified,
+                )
             elif action == "zip_base64":
                 b64 = str(body.get("zip_base64") or "").strip()
                 if "," in b64 and b64.startswith("data:"):

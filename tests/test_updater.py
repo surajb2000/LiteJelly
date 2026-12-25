@@ -140,7 +140,9 @@ class UpdaterTests(unittest.TestCase):
             _git(work_a, "commit", "-am", "chore: internal commit subject")
             _git(work_a, "push")
 
-            st = updater.check_for_updates(work_b, force=True)
+            from unittest.mock import patch
+            with patch.object(updater.litejelly, "__version__", "0.3.1"):
+                st = updater.check_for_updates(work_b, force=True)
             self.assertTrue(st["update_available"])
             self.assertEqual(st["remote_version"], "0.4.0")
             self.assertEqual(len(st["changes"]), 1)

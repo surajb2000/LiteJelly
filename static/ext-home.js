@@ -84,8 +84,8 @@
         let meta = 'Resume';
         let progress = 0;
         if (entry.is_next_up && !started) {
-          meta = total > 0 ? 'Up next \u00b7 ' + watched + '/' + total : 'Up next';
-          progress = total > 0 && watched > 0 ? watched / total : 0;
+          meta = total > 0 ? 'Up next \u00b7 ' + watched + '/' + total + ' watched' : 'Up next';
+          progress = 0;
         } else {
           meta = left ? deps.formatTime(left) + ' left' : 'Resume';
           progress = entry.duration > 0 ? entry.position / entry.duration : 0;

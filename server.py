@@ -18,6 +18,7 @@ import atexit
 import ipaddress
 import logging
 import os
+import signal
 import time
 from pathlib import Path
 
@@ -251,11 +252,34 @@ def main(argv=None) -> int:
 
     print_banner(config, app, len(videos))
 
+    shutting_down = False
+
+    def _on_sigterm(_signum, _frame):
+        nonlocal shutting_down
+        if shutting_down:
+            return
+        shutting_down = True
+        import threading
+        # httpd.shutdown() must not run on the thread inside serve_forever().
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    prev_sigterm = None
+    if hasattr(signal, "SIGTERM"):
+        try:
+            prev_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
+        except (OSError, ValueError):
+            prev_sigterm = None
+
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down...")
     finally:
+        if prev_sigterm is not None:
+            try:
+                signal.signal(signal.SIGTERM, prev_sigterm)
+            except (OSError, ValueError):
+                pass
         httpd.shutdown()
         httpd.server_close()
         app.shutdown()

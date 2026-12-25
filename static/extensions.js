@@ -1008,12 +1008,7 @@
           }
           setText(sub, subText);
           main.appendChild(sub);
-          var pct = 0;
-          if (started && r.duration > 0) {
-            pct = Math.min(1, r.position / r.duration);
-          } else if (total > 0 && watched > 0) {
-            pct = Math.min(1, watched / total);
-          }
+          var pct = (started && r.duration > 0) ? Math.min(1, r.position / r.duration) : 0;
           if (pct > 0.01) {
             var bar = document.createElement('div');
             bar.className = 'ext-recent-progress';

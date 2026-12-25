@@ -84,6 +84,8 @@ MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 RESCAN_COOLDOWN = 30.0
 BULK_PROGRESS_LIMIT = 500  # keeps a full batch well under the 64 KB body cap
 MAX_HTTP_CONNECTIONS = 64
+MAX_PER_IP_CONNECTIONS = 32
+HEADER_TIMEOUT_SECONDS = 5
 MAX_SSE_SUBSCRIBERS = 16
 # Below this, compressing costs more than it saves on a LAN.
 GZIP_MIN_BYTES = 8 * 1024
@@ -2164,7 +2166,7 @@ def host_header_allowed(host_header: str, config) -> bool:
 
 class RequestHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    timeout = 15
+    timeout = HEADER_TIMEOUT_SECONDS
     server_version = "LiteJelly"
     sys_version = ""
 
@@ -2478,35 +2480,61 @@ class LiteJellyHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     def __init__(self, address, handler_cls, app: Application):
         self.app = app
         self._request_slots = threading.BoundedSemaphore(MAX_HTTP_CONNECTIONS)
+        self._ip_lock = threading.Lock()
+        self._ip_counts: dict[str, int] = {}
         super().__init__(address, handler_cls)
 
+    def _reject_busy(self, request) -> None:
+        try:
+            request.settimeout(1)
+            body = b'{"error": "Server is busy", "status": 503}'
+            request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n"
+                            b"Content-Type: application/json; charset=utf-8\r\n"
+                            b"Content-Length: " + str(len(body)).encode("ascii")
+                            + b"\r\nRetry-After: 1\r\n\r\n" + body)
+        except OSError:
+            pass
+        finally:
+            self.shutdown_request(request)
+
     def process_request(self, request, client_address):
-        """Bound active connection threads and fail fast when every slot is occupied."""
+        """Bound active connection threads globally and per client IP."""
+        ip = client_address[0] if client_address else ""
+        with self._ip_lock:
+            cur = self._ip_counts.get(ip, 0)
+            if cur >= MAX_PER_IP_CONNECTIONS:
+                self._reject_busy(request)
+                return
+            self._ip_counts[ip] = cur + 1
         if not self._request_slots.acquire(blocking=False):
-            try:
-                request.settimeout(1)
-                body = b'{"error": "Server is busy", "status": 503}'
-                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n"
-                                b"Content-Type: application/json; charset=utf-8\r\n"
-                                b"Content-Length: " + str(len(body)).encode("ascii")
-                                + b"\r\nRetry-After: 1\r\n\r\n" + body)
-            except OSError:
-                pass
-            finally:
-                self.shutdown_request(request)
+            with self._ip_lock:
+                self._release_ip(ip)
+            self._reject_busy(request)
             return
         try:
             super().process_request(request, client_address)
         except BaseException:
             self._request_slots.release()
+            with self._ip_lock:
+                self._release_ip(ip)
             raise
+
+    def _release_ip(self, ip: str) -> None:
+        nxt = self._ip_counts.get(ip, 1) - 1
+        if nxt <= 0:
+            self._ip_counts.pop(ip, None)
+        else:
+            self._ip_counts[ip] = nxt
 
     def process_request_thread(self, request, client_address):
         """Release capacity even when request handling or connection cleanup fails."""
+        ip = client_address[0] if client_address else ""
         try:
             super().process_request_thread(request, client_address)
         finally:
             self._request_slots.release()
+            with self._ip_lock:
+                self._release_ip(ip)
 
     def handle_error(self, request, client_address):
         exc = sys.exc_info()[1]

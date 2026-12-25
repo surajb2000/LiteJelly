@@ -435,7 +435,8 @@
     text(row.querySelector('.dir-title'), label || dirBasename(path) || 'New directory');
     var pill = row.querySelector('.dir-pill');
     pill.setAttribute('data-type', typeVal);
-    text(pill, typeLabel);
+    var unavailable = row.dataset.available === 'false';
+    text(pill, unavailable ? (typeLabel + ' · Unavailable') : typeLabel);
     text(row.querySelector('.dir-path-preview'), path || 'No path selected');
   }
 
@@ -465,6 +466,7 @@
     var typeSelect = row.querySelector('.dir-type');
     pathInput.value = entry.path || '';
     labelInput.value = entry.label || '';
+    row.dataset.available = entry.available === false ? 'false' : 'true';
     fillSelect(typeSelect, state.contentTypes, entry.content_type || 'mixed');
     updateDirSummary(row);
 
@@ -2531,13 +2533,21 @@
         btn.className = 'btn ' + (pkg.installed ? '' : 'primary');
         text(btn, pkg.installed ? 'Update / Reinstall' : 'Install');
         btn.addEventListener('click', function () {
-          showStatus('ext-install-status', 'Installing ' + pkg.name + '…');
-          request('POST', '/api/admin/extensions/install', {
+          var payload = {
             action: 'repo',
             repo_id: pkg.repo_id,
             ext_id: pkg.id,
             allowed_profile_ids: extSelectedInstallProfiles()
-          }).then(function (result) {
+          };
+          if (!pkg.sha256) {
+            var warnMsg = 'Warning: "' + pkg.name + '" has no SHA-256 checksum.\n' +
+              'Extensions run unsandboxed Python code with full access to this server.\n\n' +
+              'Install this unverified extension anyway?';
+            if (!window.confirm(warnMsg)) { return; }
+            payload.allow_unverified = true;
+          }
+          showStatus('ext-install-status', 'Installing ' + pkg.name + '…');
+          request('POST', '/api/admin/extensions/install', payload).then(function (result) {
             if (!result.ok) {
               showStatus('ext-install-status', errorText(result, 'Install failed.'), 'error');
               return;

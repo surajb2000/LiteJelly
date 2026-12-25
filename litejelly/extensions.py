@@ -538,6 +538,7 @@ class ExtensionManager:
         ext_id: str,
         *,
         allowed_profile_ids: list[int] | None = None,
+        allow_unverified: bool = False,
     ) -> dict[str, Any]:
         clean_id = validate_ext_id(ext_id)
         repo = self.store.get_ext_repo(repo_id)
@@ -557,6 +558,10 @@ class ExtensionManager:
                 raise ExtensionInstallError(
                     f"SHA-256 verification failed for '{clean_id}' (expected {expected_sha[:12]}..., got {actual_sha[:12]}...)."
                 )
+        elif not allow_unverified:
+            raise ExtensionInstallError(
+                f"Package '{clean_id}' has no SHA-256 checksum. Confirm installing without checksum verification to continue."
+            )
         return self.install_zip_bytes(
             raw,
             repo_id=repo_id,

@@ -3,6 +3,16 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.4.0 — 2026-12-25
+- Preserved unplugged or temporarily unavailable media folders when saving Admin settings, marked them **Unavailable** in Admin, and automatically picks them back up on rescan once reconnected.
+- Added graceful `SIGTERM` shutdown on Linux/macOS/Termux so FFmpeg child processes stop cleanly under systemd or Docker.
+- Added a dedicated concurrency limit and shared stream buffering/cleanup for music transcodes so audio never starves video transcodes and disconnects stop FFmpeg immediately.
+- Added a shorter initial header read timeout and per-IP connection cap so idle connections cannot lock out other viewers.
+- Added an explicit confirmation warning before installing remote extensions that do not provide a SHA-256 checksum.
+- Fixed concurrent requests for the same HLS segment spawning duplicate encoders, and retried briefly on HTTP `503` busy responses instead of immediately leaving HLS.
+- Fixed external/extension episodes not showing **Up next** or advancing to the next episode when finished.
+- Fixed **Continue watching · Online** cards showing the series completion bar on unstarted **Up next** episodes (progress bar now reflects the episode itself only).
+
 ## 0.3.2 — 2026-12-25
 - Fixed downloads with non-Latin filenames (music and books) so filenames and file bytes transfer intact.
 - Fixed admin sign-in errors when using non-ASCII usernames.

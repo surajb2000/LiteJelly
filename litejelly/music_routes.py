@@ -5,11 +5,14 @@ from __future__ import annotations
 from http import HTTPStatus
 import math
 from pathlib import Path
+import threading
 
-from .ffmpeg import popen_quiet
 from .music import build_music_payload, extract_embedded_lyrics, find_lyrics_path, parse_lrc
 from .paths import resolve_within
-from .streaming import CHUNK_SIZE, content_disposition_attachment, serve_file_range
+from .streaming import content_disposition_attachment, pump_process, serve_file_range
+
+MAX_AUDIO_TRANSCODES = 4
+_AUDIO_SEM = threading.BoundedSemaphore(MAX_AUDIO_TRANSCODES)
 
 
 def _viewer_allows_track(viewer: dict | None, track) -> bool:
@@ -118,35 +121,12 @@ class MusicRoutes:
         if getattr(h, "_head_only", False):
             h.send_bytes(b"", out_mime)
             return
-        proc = popen_quiet(cmd)
-        if not h.app.track_stream(proc):
-            proc.terminate()
-            h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, "Server is shutting down")
-            return
-        try:
-            h.close_connection = True
-            h.begin_response(HTTPStatus.OK, {
-                "Content-Type": out_mime,
-                "Cache-Control": "no-store",
-                "Connection": "close",
-                "Accept-Ranges": "none",
-            })
-            while True:
-                chunk = proc.stdout.read(CHUNK_SIZE)
-                if not chunk or not h.write_body(chunk):
-                    break
-        finally:
-            if proc.stdout is not None:
-                try:
-                    proc.stdout.close()
-                except OSError:
-                    pass
-            try:
-                proc.terminate()
-                proc.wait(timeout=2)
-            except (OSError, Exception):
-                pass
-            h.app.forget_stream(proc)
+        pump_process(
+            h, cmd, f"music:{transcode}",
+            sem=_AUDIO_SEM,
+            content_type=out_mime,
+            acquire_timeout=0,
+        )
 
     @staticmethod
     def lyrics(h, query):

@@ -604,6 +604,7 @@ def build_extension_payload(
 
     siblings = store.list_ext_episode_index_for_item(ext_id, ep["item_id"])
     next_id = ""
+    next_title = ""
     prev_id = ""
     for i, row in enumerate(siblings):
         if row["video_id"] == video_id:
@@ -611,6 +612,7 @@ def build_extension_payload(
                 prev_id = siblings[i - 1]["video_id"]
             if i + 1 < len(siblings):
                 next_id = siblings[i + 1]["video_id"]
+                next_title = siblings[i + 1].get("title") or ""
             break
 
     resume = store.get_ext_progress(profile_id, video_id) or {}
@@ -672,6 +674,7 @@ def build_extension_payload(
         "subtitles": subs,
         "resume": resume,
         "next_id": next_id,
+        "next_title": next_title,
         "prev_id": prev_id,
         "skip_segments": _normalize_ext_skip_segments(chosen, float(ep.get("duration") or 0.0)),
         "skip_pending": False,

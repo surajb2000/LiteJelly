@@ -223,13 +223,22 @@ def serve_file_range(
         handler.close_connection = True
 
 
-def pump_process(handler: ResponseSink, cmd: list[str], label: str) -> None:
+def pump_process(
+    handler: ResponseSink,
+    cmd: list[str],
+    label: str,
+    *,
+    sem=None,
+    content_type: str = "video/mp4",
+    acquire_timeout: float = 20.0,
+) -> None:
     """Own one request's child and buffer, releasing its shared capacity on every exit."""
     if getattr(handler, "_head_only", False):
-        handler.send_bytes(b"", "video/mp4")
+        handler.send_bytes(b"", content_type)
         return
-    sem = handler.app.tools.transcode_sem
-    if not sem.acquire(timeout=20):
+    sem = handler.app.tools.transcode_sem if sem is None else sem
+    acquired = sem.acquire(blocking=False) if acquire_timeout <= 0 else sem.acquire(timeout=acquire_timeout)
+    if not acquired:
         handler.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE,
                                "Server is busy transcoding. Try again shortly.",
                                extra={"Retry-After": "5"})
@@ -247,7 +256,7 @@ def pump_process(handler: ResponseSink, cmd: list[str], label: str) -> None:
         log.info("Streaming %s", label)
         handler.close_connection = True
         handler.begin_response(HTTPStatus.OK, {
-            "Content-Type": "video/mp4",
+            "Content-Type": content_type,
             "Cache-Control": "no-store",
             "Connection": "close",
             "Accept-Ranges": "none",

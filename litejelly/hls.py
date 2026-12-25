@@ -336,6 +336,8 @@ class HlsManager:
         self._forget_stream = forget_stream or (lambda _proc: None)
         self._lock = threading.Lock()
         self._sessions: dict[str, HlsSession] = {}
+        # Single-flight gate per run_id so concurrent requests never spawn two encoders.
+        self._starting: dict[str, threading.Event] = {}
         # player id -> (latest request number, run it is watching, or "" once released)
         self._clients: dict[str, tuple[int, str]] = {}
         self._stop = threading.Event()
@@ -518,84 +520,100 @@ class HlsManager:
         stale_same_stream: list[HlsSession] = []
         dying: HlsSession | None = None
 
-        with self._lock:
-            existing = self._sessions.get(run_id)
-            if existing is not None and existing.stopped_reason and not existing.complete:
-                dying = self._sessions.pop(run_id)
-            elif existing is not None and not existing.failed and (existing.is_active() or existing.complete):
-                has_data = (existing.output_dir / "init.mp4").is_file() or existing.is_active()
-                if has_data:
-                    existing.last_access = time.time()
-                    return existing
-                self._sessions.pop(run_id, None)
-            elif existing is not None:
-                self._sessions.pop(run_id, None)
+        while True:
+            waiter: threading.Event | None = None
+            with self._lock:
+                existing = self._sessions.get(run_id)
+                if existing is not None and existing.stopped_reason and not existing.complete:
+                    dying = self._sessions.pop(run_id)
+                elif existing is not None and not existing.failed and (existing.is_active() or existing.complete):
+                    has_data = (existing.output_dir / "init.mp4").is_file() or existing.is_active()
+                    if has_data:
+                        existing.last_access = time.time()
+                        return existing
+                    self._sessions.pop(run_id, None)
+                elif existing is not None:
+                    self._sessions.pop(run_id, None)
 
-            for other_id, other in list(self._sessions.items()):
-                if (other.stream_key == stream_key and other_id != run_id
-                        and other.is_active() and not self._watched(other_id)):
-                    stale_same_stream.append(other)
-
-        if dying is not None:
-            # Wait for it to exit, or its last writes land in the new run's folder.
-            self._stop_session_process(dying)
-        for stale in stale_same_stream:
-            self._stop_session_process(stale, reason="replaced by seek")
-
-        self._enforce_quota()
-        self._ensure_reaper()
-
-        self.reclaim_if_full()
-        if not self.tools.transcode_sem.acquire(timeout=15.0):
-            raise RuntimeError("Too many concurrent transcodes")
-
-        run_dir = self.hls_dir / run_id
-        acquired = True
-        try:
-            shutil.rmtree(run_dir, ignore_errors=True)
-            run_dir.mkdir(parents=True, exist_ok=True)
-            (run_dir / META_FILE).write_text(
-                json.dumps({
-                    "video_id": video_id,
-                    "stream_key": stream_key,
-                    "anchor": float(anchor),
-                    "created_at": time.time(),
-                }),
-                encoding="utf-8",
-            )
-            cmd = cmd_factory(run_dir)
-            proc = popen_quiet(
-                cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-            )
-            if not self._track_stream(proc):
-                terminate_process(proc)
+                waiter = self._starting.get(run_id)
+                if waiter is None:
+                    my_event = threading.Event()
+                    self._starting[run_id] = my_event
+                    for other_id, other in list(self._sessions.items()):
+                        if (other.stream_key == stream_key and other_id != run_id
+                                and other.is_active() and not self._watched(other_id)):
+                            stale_same_stream.append(other)
+                    break
+            # Another request is already starting this exact run_id; wait for it and reuse.
+            waiter.wait(timeout=15.0)
+            if self._stop.is_set():
                 raise RuntimeError("Server is shutting down")
 
-            sess = HlsSession(
-                run_id=run_id,
-                stream_key=stream_key,
-                video_id=video_id,
-                anchor=float(anchor),
-                output_dir=run_dir,
-                proc=proc,
-            )
-            with self._lock:
-                self._sessions[run_id] = sess
+        try:
+            if dying is not None:
+                # Wait for it to exit, or its last writes land in the new run's folder.
+                self._stop_session_process(dying)
+            for stale in stale_same_stream:
+                self._stop_session_process(stale, reason="replaced by seek")
 
-            acquired = False  # Ownership transfers to watcher thread
-            threading.Thread(
-                target=self._watch_process,
-                args=(sess, proc),
-                name=f"hls-{run_id}",
-                daemon=True,
-            ).start()
-            if client:
-                # The player may have left while this request waited for a slot.
-                self._stop_if_unwatched(run_id, "viewer left")
-            return sess
+            self._enforce_quota()
+            self._ensure_reaper()
+
+            self.reclaim_if_full()
+            if not self.tools.transcode_sem.acquire(timeout=15.0):
+                raise RuntimeError("Too many concurrent transcodes")
+
+            run_dir = self.hls_dir / run_id
+            acquired = True
+            try:
+                shutil.rmtree(run_dir, ignore_errors=True)
+                run_dir.mkdir(parents=True, exist_ok=True)
+                (run_dir / META_FILE).write_text(
+                    json.dumps({
+                        "video_id": video_id,
+                        "stream_key": stream_key,
+                        "anchor": float(anchor),
+                        "created_at": time.time(),
+                    }),
+                    encoding="utf-8",
+                )
+                cmd = cmd_factory(run_dir)
+                proc = popen_quiet(
+                    cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                )
+                if not self._track_stream(proc):
+                    terminate_process(proc)
+                    raise RuntimeError("Server is shutting down")
+
+                sess = HlsSession(
+                    run_id=run_id,
+                    stream_key=stream_key,
+                    video_id=video_id,
+                    anchor=float(anchor),
+                    output_dir=run_dir,
+                    proc=proc,
+                )
+                with self._lock:
+                    self._sessions[run_id] = sess
+
+                acquired = False  # Ownership transfers to watcher thread
+                threading.Thread(
+                    target=self._watch_process,
+                    args=(sess, proc),
+                    name=f"hls-{run_id}",
+                    daemon=True,
+                ).start()
+                if client:
+                    # The player may have left while this request waited for a slot.
+                    self._stop_if_unwatched(run_id, "viewer left")
+                return sess
+            finally:
+                if acquired:
+                    self.tools.transcode_sem.release()
         finally:
-            if acquired:
-                self.tools.transcode_sem.release()
+            with self._lock:
+                self._starting.pop(run_id, None)
+            my_event.set()
 
     def _watch_process(self, sess: HlsSession, proc: subprocess.Popen) -> None:
         stderr_chunks: list[bytes] = []

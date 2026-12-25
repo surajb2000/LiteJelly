@@ -1834,7 +1834,8 @@
    if (state.upNextDismissed || pendingUpNext()) return;
    if (remaining > lead) return;
 
-   const following = state.videos.find(item => item.id === plan.next_id);
+   const following = state.videos.find(item => item.id === plan.next_id)
+    || (plan.is_extension ? { id: plan.next_id, title: plan.next_title || 'Next episode', is_extension: true } : null);
    if (following) showUpNext(following);
   }
 
@@ -1846,7 +1847,11 @@
    if (video.episode_title) parts.push(video.episode_title);
    el.upNextSub.textContent = parts.join(' \u00b7 ');
 
-   el.upNextStill.src = API.thumbnail + '?id=' + encodeURIComponent(video.id);
+   if (video.is_extension) {
+    el.upNextStill.removeAttribute('src');
+   } else {
+    el.upNextStill.src = API.thumbnail + '?id=' + encodeURIComponent(video.id);
+   }
    el.upNext.dataset.videoId = video.id;
    el.upNext.classList.remove('hidden');
    renderUpNextCountdown();
@@ -4220,9 +4225,7 @@
     finished: true, updated_at: Date.now() / 1000
    };
 
-   const following = nextId && state.videos.find(item => item.id === nextId);
-   // The card has normally been on screen through the credits already, so
-   // reaching the end is the cue to go, not to start a countdown.
+   const following = nextId && (state.videos.find(item => item.id === nextId) || state.playback.is_extension);
    if (following && !state.upNextDismissed) {
     playUpNext(nextId);
     return;

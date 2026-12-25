@@ -141,7 +141,10 @@ class Config:
             "mdns_enabled": self.mdns_enabled,
             "port": self.port,
             "host": self.host,
-            "media_dirs": [entry.to_dict() for entry in self.media_dirs],
+            "media_dirs": [
+                {**entry.to_dict(), "available": Path(entry.path).is_dir()}
+                for entry in self.media_dirs
+            ],
             "scan_interval": self.scan_interval,
             "auto_scan": self.auto_scan,
             "thumbnail_workers": self.thumbnail_workers,
@@ -245,8 +248,12 @@ def _resolve_media_dirs(raw_dirs: list, warnings: list[str]) -> list[MediaDir]:
 
         path, kind, err = resolve_media_dir(cleaned)
         if path is None:
-            if kind == "missing":
-                warnings.append(f"Directory not found or inaccessible: {cleaned}")
+            if kind in ("missing", "permission"):
+                warnings.append(err or f"Directory not found or inaccessible: {cleaned}")
+                norm = cleaned.strip()
+                if norm.lower() not in seen:
+                    seen.add(norm.lower())
+                    resolved.append(MediaDir(path=norm, content_type=content_type, label=label))
             else:
                 warnings.append(err or f"Not a directory: {cleaned}")
             continue

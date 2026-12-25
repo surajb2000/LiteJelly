@@ -68,6 +68,13 @@
           signal: operation.signal
         });
         if (resp.status === 409) return;
+        if (resp.status === 503 && (hls.busyRetries || 0) < 2) {
+          hls.busyRetries = (hls.busyRetries || 0) + 1;
+          if (ctx.showToast) ctx.showToast('Server busy, retrying stream…', 2000);
+          await new Promise(r => setTimeout(r, 1500));
+          if (!ctx.session.current(operation) || state.playback !== plan) return;
+          return startHlsStream(ctx);
+        }
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         sessData = await resp.json();
         if (!sessData || !sessData.ok || !sessData.playlist_url) {
