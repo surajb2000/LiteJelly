@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.10.5 — 2026-12-25
+- Removed the excess bottom gap between **Top artists** and the footer on `/music` and reserved mini-player footer clearance only while the mini-player bar is visible.
+
 ## 0.10.4 — 2026-12-25
 - Moved shared `.hero-play` / `.hero-browse` button styles into `tokens.css` so Music Spotlight, Album, and Playlist hero buttons match Home hero buttons identically (`8px` radius, icons, shadows, hover/focus states).
 - Cleaned up Music track rows to match Stitch: removed circular borders from row action buttons (now bare `playlist_play` & `playlist_add` ghost icons), right-aligned compact `FLAC` format pills next to duration, and stretched the playing/selected highlight across the entire row (including right-side actions and Up Next rows).

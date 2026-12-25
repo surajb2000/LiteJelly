@@ -65,7 +65,7 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
   .icon-btn.is-spinning svg { animation: none; }
 }
 
-.music-wrap { position: relative; z-index: 1; max-width: 1320px; margin: 0 auto; padding: var(--space-6) var(--space-6) 132px; }
+.music-wrap { position: relative; z-index: 1; max-width: 1320px; margin: 0 auto; padding: var(--space-6) var(--space-6) var(--space-6); }
 .music-gate { max-width: 480px; margin-top: 8vh; }
 .music-panel { padding: var(--space-6); border-radius: var(--radius-md); background: var(--card-bg); border: 1px solid var(--card-border); }
 .music-empty { text-align: center; padding: 48px 24px; }
@@ -197,6 +197,7 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
 
 /* Listen Now Sections, Quick Tracks Card Box, Album/Artist/Playlist Rails */
 .music-sec { margin-bottom: var(--space-8); }
+.music-sec:last-child { margin-bottom: 0; }
 .music-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
 .music-sec-meta { font-size: var(--fs-meta); color: var(--text-muted); }
 .music-sec-title { margin: 0; font-family: var(--font-display); font-size: 1.3rem; font-weight: 700; letter-spacing: -0.015em; }
@@ -221,7 +222,8 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
 @media (hover: hover) { .music-card-new-pl:hover .new-pl-icon { color: var(--accent); background: var(--accent-tint); } }
 .music-artist-card { align-items: center; text-align: center; padding: 16px 12px; gap: 10px; }
 .music-artist-card .card-art { width: 84px; height: 84px; border-radius: 50%; }
-.music-site-footer { padding-bottom: 112px; }
+.music-site-footer { padding-bottom: var(--space-6); }
+body:has(#mini-player:not([hidden])) .music-site-footer { padding-bottom: 104px; }
 
 /* --- Stitch Full-Screen Now Playing Overlay --- */
 .np-overlay { position: fixed; inset: 0; height: 100vh; height: 100svh; z-index: var(--z-player); background: var(--bg); color: var(--text-primary); overflow: hidden; isolation: isolate; display: flex; flex-direction: column; opacity: 1; transform: translateY(0); transition: opacity var(--duration-medium) var(--ease-smooth-out), transform var(--duration-medium) var(--ease-smooth-out); }
@@ -369,7 +371,9 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
   .mini-player { bottom: calc(60px + env(safe-area-inset-bottom)); }
   .queue-drawer { bottom: calc(172px + env(safe-area-inset-bottom)); }
   .music-toast { bottom: calc(180px + env(safe-area-inset-bottom)); }
-  .music-wrap { padding: var(--space-4) 14px calc(200px + env(safe-area-inset-bottom)); }
+  .music-wrap { padding: var(--space-4) 14px var(--space-6); }
+  body:has(#mini-player:not([hidden])) .music-site-footer { padding-bottom: calc(148px + env(safe-area-inset-bottom)); }
+  .music-site-footer { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   .music-seg { width: 100%; max-width: 100%; justify-content: space-between; overflow-x: auto; scrollbar-width: none; }
   .music-seg::-webkit-scrollbar { display: none; }
   .music-tab { flex: 1 1 0; justify-content: center; padding: 6px 8px; font-size: 0.82rem; min-width: 0; min-height: 44px; }
