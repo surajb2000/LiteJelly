@@ -268,6 +268,7 @@ class HlsUnitTests(unittest.TestCase):
     def test_hls_ensure_session_spawns_real_subprocess_with_stderr_pipe(self):
         with tempfile.TemporaryDirectory() as td:
             tools = FFmpegTools(ROOT)
+            tools.ffmpeg = "ffmpeg"  # The commands below are Python stand-ins.
             mgr = HlsManager(Path(td), tools, max_cache_bytes=64 * 1024 * 1024)
             ok_script = (
                 "import sys, pathlib; "
@@ -557,6 +558,9 @@ class HlsHttpTests(unittest.TestCase):
         # Re-enable HLS and verify a stopped/failed session returns 410 Gone on assets/playlist.
         st, _, _ = self._req("POST", "/api/admin/settings", {"hls_enabled": True}, cookie=admin_cookie)
         self.assertEqual(st, 200)
+        # Saving settings rebuilt the tools, which drops the fake binary on a machine without one.
+        self.app.tools.ffmpeg = "/usr/bin/ffmpeg"
+        self.app.tools.ffprobe = None
         hung = []
 
         def _fake_hung(cmd, **_kwargs):

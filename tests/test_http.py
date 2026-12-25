@@ -1332,6 +1332,8 @@ class ShutdownTests(unittest.TestCase):
         self.app = Application(config)
 
     def tearDown(self):
+        # Windows cannot delete the database while it is still open.
+        self.app.shutdown()
         self._tmp.cleanup()
 
     def test_shutdown_reaps_a_running_encoder(self):

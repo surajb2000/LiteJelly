@@ -100,12 +100,14 @@ class ResolveMediaDirTests(unittest.TestCase):
             self.assertEqual(err, "Permission denied: /storage/emulated/0/Songs")
 
             # Directory names with a legitimate trailing space (e.g. "Songs ") are preserved.
-            spaced = root / "Songs "
-            spaced.mkdir()
-            resolved, kind, err = resolve_media_dir(str(spaced))
-            self.assertEqual(resolved, spaced.resolve())
-            self.assertIsNone(kind)
-            self.assertIsNone(err)
+            # Windows strips trailing spaces itself, so no such folder can exist there.
+            if os.name != "nt":
+                spaced = root / "Songs "
+                spaced.mkdir()
+                resolved, kind, err = resolve_media_dir(str(spaced))
+                self.assertEqual(resolved, spaced.resolve())
+                self.assertIsNone(kind)
+                self.assertIsNone(err)
 
             # Accidental surrounding spaces still fall back to the trimmed path if exact doesn't exist.
             resolved, kind, err = resolve_media_dir(f"  {folder}  ")
