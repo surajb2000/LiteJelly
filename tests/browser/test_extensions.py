@@ -315,8 +315,10 @@ class ExtensionsBrowserTests(unittest.TestCase):
         alice_page.keyboard.press("Escape")
         expect(alice_page.locator(".ts-overlay")).to_have_count(0)
 
-        # Return to hub, then check favorites tab contains Starlight Voyager
+        # Return to hub: Browse card is dimmed with "In library" badge, Library tab contains it
         alice_page.click("#ext-detail-back")
+        expect(alice_page.locator("#ext-browse-grid .ext-card").first).to_have_class("ext-card in-library")
+        expect(alice_page.locator("#ext-browse-grid .ext-card .ext-card-inlib").first).to_contain_text("In library")
         alice_page.click("#ext-tab-library")
         expect(alice_page.locator("#ext-fav-grid")).to_contain_text("Starlight Voyager")
         alice_page.click("#ext-fav-grid .ext-card")

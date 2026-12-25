@@ -161,8 +161,15 @@ def parse_anilist(payload: dict) -> SeriesInfo:
     if isinstance(score, (int, float)):
         # AniList scores out of 100; everything else here is out of 10.
         info.rating = round(float(score) / 10.0, 1)
+    start_year = (media.get("startDate") or {}).get("year")
+    if isinstance(start_year, int):
+        info.year = start_year
+    genres = media.get("genres")
+    if isinstance(genres, list):
+        info.genres = [str(g).strip() for g in genres if str(g).strip()]
     info.mal_id = media.get("idMal") if isinstance(media.get("idMal"), int) else None
     info.poster_url = str((media.get("coverImage") or {}).get("large") or "")
+    info.backdrop_url = str(media.get("bannerImage") or "")
     return info
 
 

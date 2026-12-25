@@ -77,9 +77,12 @@ query ($search: String) {
   Media(search: $search, type: ANIME) {
     idMal
     title { romaji english }
+    startDate { year }
     averageScore
+    genres
     description(asHtml: false)
     coverImage { large }
+    bannerImage
   }
 }
 """

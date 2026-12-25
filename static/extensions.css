@@ -382,6 +382,38 @@ select:focus,
   background: linear-gradient(to right, var(--accent), var(--accent-secondary));
 }
 
+.ext-card.in-library .ext-card-poster {
+  opacity: 0.52;
+  filter: saturate(0.55);
+}
+
+.ext-card.in-library:hover .ext-card-poster,
+.ext-card.in-library:focus .ext-card-poster {
+  opacity: 0.92;
+  filter: none;
+}
+
+.ext-card.in-library .ext-card-title {
+  color: var(--text-secondary);
+}
+
+.ext-card-inlib {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-xs);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  backdrop-filter: blur(8px);
+  z-index: 2;
+  background: rgba(8, 12, 16, 0.82);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
 .ext-card-watched {
   position: absolute;
   top: var(--space-2);
@@ -594,6 +626,17 @@ select:focus,
 
 .ext-ep-title {
   font-weight: 600;
+}
+
+.ext-ep-desc {
+  margin-top: 2px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .ext-ep-sub {

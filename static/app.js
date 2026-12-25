@@ -6,39 +6,6 @@
 (function () {
  'use strict';
 
- // Android TV browsers are often several years behind desktop Chrome.
- (function polyfillLegacy() {
-   if (!Element.prototype.replaceChildren) {
-   const replaceChildren = function () {
-    while (this.firstChild) this.removeChild(this.firstChild);
-    for (let i = 0; i < arguments.length; i++) {
-     const node = arguments[i];
-     this.appendChild(typeof node === 'string' ? document.createTextNode(node) : node);
-    }
-   };
-   [Element, Document, DocumentFragment].forEach(ctor => {
-    if (ctor && ctor.prototype && !ctor.prototype.replaceChildren) {
-     ctor.prototype.replaceChildren = replaceChildren;
-    }
-   });
-  }
-
-   if (!String.prototype.padStart) {
-   String.prototype.padStart = function (length, pad) {
-    let text = String(this);
-    pad = pad === undefined ? ' ' : String(pad);
-    while (text.length < length && pad.length) text = pad + text;
-    return text.slice(-Math.max(length, String(this).length));
-   };
-  }
-
-   if (!Element.prototype.remove) {
-   Element.prototype.remove = function () {
-    if (this.parentNode) this.parentNode.removeChild(this);
-   };
-  }
- })();
-
    /* Which kind of screen is this, judged by capability rather than identity.
    *
    * No browser reports "I am a television", and user-agent strings lie, so
@@ -4288,19 +4255,6 @@
    });
   }
 
- // Flexbox gap landed well after grid gap; older TV browsers need margins.
- function detectFlexGap() {
-   const probe = document.createElement('div');
-   probe.style.cssText =
-   'display:flex;flex-direction:column;row-gap:12px;position:absolute;visibility:hidden';
-   probe.appendChild(document.createElement('div'));
-   probe.appendChild(document.createElement('div'));
-   document.body.appendChild(probe);
-   const supported = probe.scrollHeight === 12;
-   probe.parentNode.removeChild(probe);
-   if (!supported) document.documentElement.classList.add('no-flex-gap');
-  }
-
  // The stats overlay is diagnostics-only, so its code loads on first use.
  function loadStats(then) {
    const s = document.createElement('script'); s.src = '/static/player-stats.js';
@@ -4427,7 +4381,6 @@
    if (!uiOverride) watchInputModality();
    cacheElements();
    initModules();
-   detectFlexGap();
    setupThumbObserver();
    bindLibraryEvents();
    bindPlayerEvents();

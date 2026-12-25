@@ -1,7 +1,6 @@
 /* Admin and Settings pages. Denser than the TV UI because they are driven
    with a pointer, while sharing tokens.css surfaces, spacing, motion, and type
-   so the whole product speaks one visual language. Avoids clamp/inset outside
-   @supports so older browser engines keep rendering cleanly. */
+   so the whole product speaks one visual language. */
 
 * {
   box-sizing: border-box;

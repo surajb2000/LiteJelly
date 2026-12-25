@@ -17,7 +17,8 @@
     detailToken: 0,
     detailPollTimer: null,
     trackerItemKey: '',
-    trackerTitle: ''
+    trackerTitle: '',
+    libraryKeys: {}
   };
 
   function $(id) { return document.getElementById(id); }
@@ -308,7 +309,11 @@
           renderDetail(d, extId, itemId);
           return;
         }
-        if (d.refreshing) {
+        if (d.meta_pending === false && state.detail && state.detail.meta_pending) {
+          renderDetail(d, extId, itemId);
+          return;
+        }
+        if (d.refreshing || d.meta_pending) {
           scheduleDetailPoll(extId, itemId, token, prevCachedAt, triesLeft - 1);
         } else {
           var statusEl = $('ext-cache-status');
@@ -340,11 +345,47 @@
     return apiGet(detailUrl(extId, itemId));
   }
 
-  function makeCard(item, onSelect, onHint) {
+  function applyCardInLibrary(card, inLib) {
+    if (!card) { return; }
+    card.classList.toggle('in-library', !!inLib);
+    var posterBox = card.querySelector('.ext-card-poster');
+    if (!posterBox) { return; }
+    var existing = posterBox.querySelector('.ext-card-inlib');
+    if (inLib) {
+      if (!existing) {
+        var badge = document.createElement('span');
+        badge.className = 'ext-card-inlib';
+        setText(badge, '\u2713 In library');
+        posterBox.appendChild(badge);
+      }
+    } else if (existing && existing.parentNode) {
+      existing.parentNode.removeChild(existing);
+    }
+  }
+
+  function syncCardLibraryStates() {
+    var grids = ['ext-browse-grid', 'ext-search-groups'];
+    for (var g = 0; g < grids.length; g++) {
+      var host = $(grids[g]);
+      if (!host) { continue; }
+      var cards = host.querySelectorAll('.ext-card[data-item-key]');
+      for (var i = 0; i < cards.length; i++) {
+        var key = cards[i].getAttribute('data-item-key');
+        if (key) { applyCardInLibrary(cards[i], !!state.libraryKeys[key]); }
+      }
+    }
+  }
+
+  function makeCard(item, onSelect, onHint, opts) {
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'ext-card';
     btn.setAttribute('role', 'listitem');
+    if (item.item_key) { btn.setAttribute('data-item-key', item.item_key); }
+    var isLibraryTab = !!(opts && opts.isLibraryTab);
+    if (!isLibraryTab && item.item_key && item.in_library != null) {
+      state.libraryKeys[item.item_key] = !!item.in_library;
+    }
 
     var posterBox = document.createElement('div');
     posterBox.className = 'ext-card-poster';
@@ -377,6 +418,13 @@
         setText(wBadge, '\u2713 Watched');
         posterBox.appendChild(wBadge);
       }
+    }
+    if (!isLibraryTab && (item.in_library || (item.item_key && state.libraryKeys[item.item_key]))) {
+      btn.classList.add('in-library');
+      var inLibBadge = document.createElement('span');
+      inLibBadge.className = 'ext-card-inlib';
+      setText(inLibBadge, '\u2713 In library');
+      posterBox.appendChild(inLibBadge);
     }
 
     var body = document.createElement('div');
@@ -627,6 +675,11 @@
 
     setText($('ext-detail-title'), anime.title || itemId);
     var metaParts = [];
+    if (anime.rating != null && anime.rating > 0) {
+      var ratingText = '\u2605 ' + Number(anime.rating).toFixed(1);
+      if (anime.meta_source) { ratingText += ' (' + anime.meta_source + ')'; }
+      metaParts.push(ratingText);
+    }
     if (anime.year) { metaParts.push(String(anime.year)); }
     if (anime.status) { metaParts.push(anime.status); }
     if (anime.genres && anime.genres.length) { metaParts.push(anime.genres.join(', ')); }
@@ -642,8 +695,10 @@
     backdrop.hidden = !backdropUrl;
     if (backdropUrl) { backdrop.src = backdropUrl; } else { backdrop.removeAttribute('src'); }
 
-    setText($('ext-fav-btn'), data.in_library ? '\u2713 In library' : '+ Add to library');
-    $('ext-fav-btn').classList.toggle('primary', !!data.in_library);
+    var inLib = !!data.in_library;
+    if (data.item_key) { state.libraryKeys[data.item_key] = inLib; }
+    setText($('ext-fav-btn'), inLib ? '\u2713 In library' : '+ Add to library');
+    $('ext-fav-btn').classList.toggle('primary', inLib);
     setRefreshBusy(false, 'Refresh');
 
     var eps = data.episodes || [];
@@ -734,6 +789,12 @@
         et.className = 'ext-ep-title';
         setText(et, (ep.episode_number ? 'Ep ' + ep.episode_number + ' \u00b7 ' : '') + (ep.title || 'Episode'));
         main.appendChild(et);
+        if (ep.description) {
+          var edesc = document.createElement('div');
+          edesc.className = 'ext-ep-desc';
+          setText(edesc, ep.description);
+          main.appendChild(edesc);
+        }
         if (prog && prog.position > 0 && !prog.finished) {
           var sub = document.createElement('div');
           sub.className = 'ext-ep-sub';
@@ -805,7 +866,7 @@
       }
       var detailData = res.data || {};
       renderDetail(detailData, extId, itemId);
-      if (detailData.cached && detailData.refreshing) {
+      if ((detailData.cached && detailData.refreshing) || detailData.meta_pending) {
         scheduleDetailPoll(extId, itemId, token, detailData.cached_at || 0, 5);
       }
       autoTrackerSync(detailData.item_key);
@@ -875,9 +936,10 @@
       $('ext-fav-empty').hidden = items.length > 0;
       for (var j = 0; j < items.length; j++) {
         (function (fav) {
+          if (fav.item_key) { state.libraryKeys[fav.item_key] = true; }
           favGrid.appendChild(makeCard(fav, function () {
             openDetail(fav.ext_id, fav.item_id, 'library', { preview: fav });
-          }));
+          }, null, { isLibraryTab: true }));
         })(items[j]);
       }
     });
@@ -1116,18 +1178,24 @@
     $('ext-fav-btn').addEventListener('click', function () {
       if (!state.detail || !state.detail.anime) { return; }
       var remove = !!state.detail.in_library;
+      var saveItemId = state.detailItemId || state.detail.anime.id;
+      var extId = state.detail.ext_id;
       apiPost('/api/extensions/library', {
         action: remove ? 'remove' : 'add',
-        ext_id: state.detail.ext_id,
-        item_id: state.detail.anime.id,
+        ext_id: extId,
+        item_id: saveItemId,
         title: state.detail.anime.title || '',
         poster_url: state.detail.anime.poster_url || '',
         media_type: state.detail.anime.media_type || 'anime'
       }).then(function (res) {
         if (!res.ok) { return; }
-        state.detail.in_library = !!res.data.in_library;
-        setText($('ext-fav-btn'), state.detail.in_library ? '✓ In library' : '+ Add to library');
-        $('ext-fav-btn').classList.toggle('primary', !!state.detail.in_library);
+        delete detailCache[extId + '\n' + saveItemId];
+        var nextInLib = !!res.data.in_library;
+        state.detail.in_library = nextInLib;
+        if (state.detail.item_key) { state.libraryKeys[state.detail.item_key] = nextInLib; }
+        setText($('ext-fav-btn'), nextInLib ? '\u2713 In library' : '+ Add to library');
+        $('ext-fav-btn').classList.toggle('primary', nextInLib);
+        syncCardLibraryStates();
       });
     });
     $('ext-tracker-btn').addEventListener('click', openTrackerModal);

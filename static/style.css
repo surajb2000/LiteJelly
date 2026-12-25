@@ -1,7 +1,7 @@
 /* ==========================================================================
    LiteJelly Main Client Stylesheet (Library, Showcase, Player OSD & Modals)
    Consumes centralized design tokens from /static/tokens.css.
-   Zero external URLs; Chrome 60+ baseline with @supports upgrades.
+   Zero external URLs; modern evergreen browser baseline (Chrome/Edge 90+, Firefox 90+, Safari 15+).
    ========================================================================== */
 
 /* Surface-specific light-mode component overrides that depend on component classes */
@@ -405,7 +405,7 @@ button:focus:not(:focus-visible),select:focus:not(:focus-visible){outline:none;}
 [data-profile="phone"] .paused-idle-content{padding-bottom:0;}
 [data-profile="phone"] .paused-idle-plot{display:none;}
 
-/* Subtitle Layer & ASS Canvas Stage (keeps strict Chrome 55 compat in .subtitle-layer) */
+/* Subtitle Layer & ASS Canvas Stage */
 .subtitle-layer {position:absolute;left:0;right:0;bottom:8%;bottom:var(--subtitle-rest,8%);z-index:15;display:flex;flex-direction:column;align-items:center;gap:2px;padding:0 10%;pointer-events:none;transition:bottom var(--duration-normal) var(--ease-smooth-out);}
 .subtitle-layer.raised {bottom:20%;bottom:var(--subtitle-raised,20%);}
 .subtitle-cue{background:none;color:#fff;font-family:var(--font-stack);font-size:30px;font-size:clamp(18px,3.1vw,46px);font-weight:500;line-height:1.28;text-align:center;letter-spacing:0.01em;white-space:pre-line;padding:0;border-radius:0;max-width:100%;text-shadow:-2px -2px 2px rgba(0,0,0,0.75),2px -2px 2px rgba(0,0,0,0.75),-2px 2px 2px rgba(0,0,0,0.75),2px 2px 2px rgba(0,0,0,0.75),0 2px 6px rgba(0,0,0,0.9);}
@@ -486,31 +486,13 @@ button:focus:not(:focus-visible),select:focus:not(:focus-visible){outline:none;}
 }
 
 /* ==========================================================================
-   Legacy Engine Fallbacks (.no-flex-gap for Chrome < 84)
+   Modern Layout Features (aspect-ratio & content-visibility)
    ========================================================================== */
-html.no-flex-gap .brand > * + *{margin-left:10px;}
-html.no-flex-gap .topbar-left > * + *{margin-left:var(--space-6);}
-html.no-flex-gap .topbar-right > * + *{margin-left:14px;}
-html.no-flex-gap .library-header > * + *{margin-left:var(--space-5);}
-html.no-flex-gap .library-tools > * + *{margin-left:var(--space-3);}
-html.no-flex-gap .filter-chips > .chip + .chip{margin-left:var(--space-2);}
-html.no-flex-gap .rail > * + *{margin-left:var(--space-4);}
-html.no-flex-gap .card-meta > * + *{margin-left:6px;}
-html.no-flex-gap .osd-top > * + *{margin-left:var(--space-4);}
-html.no-flex-gap .osd-title-group > * + *{margin-left:14px;}
-html.no-flex-gap .osd-bottom > * + *{margin-top:var(--space-4);}
-html.no-flex-gap .controls-left > * + *,
-html.no-flex-gap .controls-right > * + *{margin-left:var(--space-3);}
-html.no-flex-gap .volume-control > * + *{margin-left:var(--space-2);}
-html.no-flex-gap .popup-item > * + *{margin-left:14px;}
-html.no-flex-gap .loading-container > * + *{margin-top:var(--space-4);}
-html.no-flex-gap .subtitle-layer > * + *{margin-top:2px;}
-
-/* ==========================================================================
-   Progressive Enhancement (@supports feature queries)
-   ========================================================================== */
-@supports (aspect-ratio:16 / 9){.card-thumb{padding-top:0;aspect-ratio:16 / 9;}.shape-poster .card-thumb{padding-top:0;aspect-ratio:2 / 3;}.shape-still .card-thumb{padding-top:0;aspect-ratio:16 / 9;}}
-@supports (content-visibility:auto){.rail-section,.card{content-visibility:auto;}.card{contain-intrinsic-size:auto 320px;}}
+.card-thumb{padding-top:0;aspect-ratio:16 / 9;}
+.shape-poster .card-thumb{padding-top:0;aspect-ratio:2 / 3;}
+.shape-still .card-thumb{padding-top:0;aspect-ratio:16 / 9;}
+.rail-section,.card{content-visibility:auto;}
+.card{contain-intrinsic-size:auto 320px;}
 
 /* ==========================================================================
    Home: Hero, Category Rails & Navigation Pills
@@ -568,7 +550,6 @@ html.no-flex-gap .subtitle-layer > * + *{margin-top:2px;}
 
 /* Capsule Nav & Account Dropdown */
 .main-nav{display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1);border-radius:var(--radius-pill);background:var(--surface-low);border:1px solid var(--card-border);}
-html.no-flex-gap .main-nav > .nav-link + .nav-link{margin-left:var(--space-1);}
 .main-nav .pill-glider{background:var(--surface-highest);border:1px solid var(--card-border);box-shadow:var(--shadow-sm);view-transition-name:nav-pill;}
 .nav-link{position:relative;display:inline-flex;align-items:center;white-space:nowrap;text-decoration:none;background:none;border:1px solid transparent;color:var(--text-secondary);font-size:var(--fs-control);font-weight:600;padding:7px 14px;border-radius:var(--radius-pill);cursor:pointer;transition:color var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard);}
 .nav-link.active{background:var(--surface-highest);color:var(--text-primary);border-color:var(--card-border);}
@@ -674,7 +655,6 @@ body.playing #topbar .main-nav{display:none;}
 .series-summary{font-size:var(--fs-body);line-height:var(--lh-relaxed);color:var(--text-secondary);margin-bottom:var(--space-5);max-height:4.8em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;}
 .series-summary.is-empty{color:var(--text-secondary);font-style:italic;}
 .series-actions{display:flex;gap:14px;flex-wrap:wrap;}
-html.no-flex-gap .series-actions > * + *{margin-left:14px;}
 [data-profile="phone"] .series-summary{display:none;}
 [data-profile="phone"] .series-hero-body > * + *{margin-left:0;margin-top:14px;}
 @media (max-width:600px){.series-hero-body{flex-direction:column;align-items:flex-start;padding:18px;}.series-poster{flex-basis:120px;}.series-hero-body > * + *{margin-left:0;margin-top:14px;}.episode-still{flex-basis:120px;}}
@@ -684,7 +664,6 @@ html.no-flex-gap .series-actions > * + *{margin-left:14px;}
 .episode-section-head .rail-title{margin-bottom:0;}
 .episode-count{font-size:var(--fs-meta);font-weight:600;color:var(--text-muted);font-variant-numeric:tabular-nums;}
 .episode-list{display:flex;flex-direction:column;gap:var(--space-4);}
-html.no-flex-gap .episode-list > * + *{margin-top:var(--space-4);}
 .episode-row{display:flex;align-items:center;width:100%;background:var(--surface-low);border:1px solid var(--card-border);border-radius:var(--radius-md);padding:14px var(--space-4);transition:border-color var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard);}
 .episode-main{display:flex;align-items:stretch;flex:1 1 auto;min-width:0;text-align:left;color:inherit;background:transparent;border:0;border-radius:10px;padding:0;cursor:pointer;overflow:hidden;transition:transform var(--duration-fast) var(--ease-standard);}
 .episode-main > * + *{margin-left:var(--space-5);}
@@ -746,7 +725,6 @@ html.no-flex-gap .episode-list > * + *{margin-top:var(--space-4);}
 .osd::after{bottom:0;height:46%;background:linear-gradient(to top,rgba(10,15,18,0.94) 0%,rgba(10,15,18,0.56) 52%,rgba(10,15,18,0) 100%);}
 .osd-top,.osd-bottom{position:relative;z-index:1;}
 .osd-transport{display:flex;align-items:center;justify-content:center;gap:var(--space-7);margin:0;align-self:center;}
-html.no-flex-gap .osd-transport > * + *{margin-left:var(--space-7);}
 .transport-btn{display:flex;align-items:center;justify-content:center;flex-direction:column;width:64px;height:64px;border-radius:50%;border:2px solid var(--border-strong);background:rgba(0,0,0,0.42);color:#fff;cursor:pointer;transition:transform var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard);}
 .transport-main{width:88px;height:88px;background:var(--accent);border-color:var(--accent);color:var(--accent-ink);}
 .transport-btn:focus{outline:none;transform:scale(1.06);box-shadow:var(--shadow-focus);}

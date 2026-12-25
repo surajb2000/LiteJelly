@@ -3,7 +3,7 @@
    Single source of truth for colors, surfaces, seeds, typography,
    4px/8px spacing grid, radii, shadows, z-layers, and motion curves.
    Shared across Library/TV (/), User Settings (/user), and Admin (/admin).
-   Zero external URLs; strict Chrome 60+ baseline with @supports upgrades.
+   Zero external URLs; modern evergreen browser baseline (Chrome/Edge 90+, Firefox 90+, Safari 15+).
    ========================================================================== */
 
 /* --- 1. Bundled Typography ------------------------------------------------ */

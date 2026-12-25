@@ -10,6 +10,7 @@ from . import ext_proxy
 from .ext_crypto import ExtensionDependencyError
 from .extensions import ExtensionAccessError, ext_item_key
 from .paths import resolve_within
+from .provider_parsers import episode_key
 
 
 def _tokenize_artwork(app, raw_url: str, *, allowed_hosts: tuple[str, ...] = (),
@@ -38,6 +39,96 @@ def _original_artwork_url(app, raw_url) -> str:
         if entry is not None and entry.kind == "art":
             return entry.url
     return ""
+
+
+def _saved_library_keys(app, profile: int, ext_id: str | None = None) -> set[str]:
+    """Return ``ext_item_key`` values saved in this viewer's extension library."""
+    keys: set[str] = set()
+    for row in app.progress.list_ext_library(profile, ext_id=ext_id):
+        keys.add(ext_item_key(row["ext_id"], row["item_id"]))
+    return keys
+
+
+def _enrich_extension_details(app, payload: dict) -> bool:
+    """Fill missing rating/description/genres/episode synopses from cached providers.
+
+    Never blocks the HTTP handler: uncached lookups are queued via ``app.enrich``.
+    Returns ``True`` if a background lookup was just enqueued.
+    """
+    providers = getattr(app, "providers", None)
+    enrich = getattr(app, "enrich", None)
+    if providers is None:
+        return False
+
+    anime = payload.get("anime") or {}
+    title = str(anime.get("title") or "").strip()
+    if not title:
+        return False
+
+    is_anime = str(anime.get("media_type") or "anime").strip().lower() == "anime"
+    episodes = payload.get("episodes") or []
+    need_show_meta = (
+        not str(anime.get("description") or "").strip()
+        or anime.get("rating") is None
+        or not anime.get("genres")
+        or not anime.get("year")
+        or not str(anime.get("banner_url") or "").strip()
+    )
+    need_ep_desc = any(not str(ep.get("description") or "").strip() for ep in episodes)
+    if not need_show_meta and not need_ep_desc:
+        return False
+
+    pending = False
+    info = providers.cached_series(title, anime=is_anime)
+    if info is None and not providers.has_looked_up(title, anime=is_anime):
+        if enrich is not None and enrich.enqueue_series(title, anime=is_anime):
+            pending = True
+
+    if info is not None:
+        if not str(anime.get("description") or "").strip() and info.summary:
+            anime["description"] = info.summary
+        if anime.get("rating") is None and (info.imdb_rating or info.rating):
+            anime["rating"] = info.imdb_rating or info.rating
+        if not anime.get("genres") and info.genres:
+            anime["genres"] = list(info.genres)
+        if not anime.get("year") and info.year:
+            anime["year"] = info.year
+        if not str(anime.get("banner_url") or "").strip() and info.backdrop_url:
+            anime["banner_url"] = info.backdrop_url
+        if not anime.get("meta_source") and info.source:
+            anime["meta_source"] = info.source
+        if info.mal_id and not anime.get("mal_id"):
+            anime["mal_id"] = info.mal_id
+
+    # AniList omits per-episode synopses; fall back to TVmaze cache for episode descriptions.
+    ep_source = info.episodes if (info is not None and info.episodes) else {}
+    if need_ep_desc and not ep_source and is_anime:
+        tv_info = providers.cached_series(title, anime=False)
+        if tv_info is not None and tv_info.episodes:
+            ep_source = tv_info.episodes
+        elif not providers.has_looked_up(title, anime=False) and enrich is not None:
+            if enrich.enqueue_series(title, anime=False):
+                pending = True
+
+    if ep_source:
+        for ep in episodes:
+            season = int(ep.get("season_number") or 1)
+            raw_num = ep.get("episode_number") or 0
+            try:
+                ep_num = int(raw_num) if float(raw_num).is_integer() else 0
+            except (TypeError, ValueError):
+                ep_num = 0
+            if ep_num <= 0:
+                continue
+            ep_meta = ep_source.get(episode_key(season, ep_num))
+            if not ep_meta:
+                continue
+            if not str(ep.get("description") or "").strip() and ep_meta.get("summary"):
+                ep["description"] = str(ep_meta["summary"]).strip()
+            cur_title = str(ep.get("title") or "").strip()
+            if (not cur_title or cur_title.lower() == f"episode {ep_num}") and ep_meta.get("title"):
+                ep["title"] = str(ep_meta["title"]).strip()
+    return pending
 
 
 def _rewrite_anime_images(app, item: dict, *, allowed_hosts: tuple[str, ...] = (),
@@ -155,6 +246,7 @@ class ExtRoutes:
         item_keys = [item.get("item_key", "") for item in result["items"]]
         ep_counts = app.progress.list_ext_episode_counts(item_keys)
         watched_counts = app.progress.list_ext_watched_counts(profile, item_keys)
+        saved_keys = _saved_library_keys(app, profile, ext_id=ext_id)
         rewritten = []
         for item in result["items"]:
             entry = _rewrite_anime_images(app, item, allowed_hosts=hosts, headers=img_headers, ext_id=ext_id)
@@ -163,6 +255,7 @@ class ExtRoutes:
             watched = watched_counts.get(ikey, 0)
             entry["total_episodes"] = total
             entry["watched_count"] = min(watched, total) if total > 0 else watched
+            entry["in_library"] = ikey in saved_keys
             rewritten.append(entry)
         result["items"] = rewritten
         h.send_json(result)
@@ -190,6 +283,7 @@ class ExtRoutes:
             _handle_ext_error(h, exc)
             return
 
+        payload["meta_pending"] = _enrich_extension_details(app, payload)
         hosts, img_headers = app.extensions.artwork_policy(rec)
         payload["anime"] = _rewrite_anime_images(
             app, payload["anime"], allowed_hosts=hosts, headers=img_headers, ext_id=ext_id,
@@ -215,6 +309,7 @@ class ExtRoutes:
             return
         app = h.app
         groups = app.extensions.global_search(profile, q)
+        saved_keys = _saved_library_keys(app, profile)
         for grp in groups:
             rec = app.progress.get_installed_extension(grp["ext_id"]) or {}
             hosts, img_headers = app.extensions.artwork_policy(rec)
@@ -229,6 +324,7 @@ class ExtRoutes:
                 watched = watched_counts.get(ikey, 0)
                 entry["total_episodes"] = total
                 entry["watched_count"] = min(watched, total) if total > 0 else watched
+                entry["in_library"] = ikey in saved_keys
                 rewritten.append(entry)
             grp["items"] = rewritten
         h.send_json({"results": groups})

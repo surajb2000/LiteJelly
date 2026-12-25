@@ -1485,6 +1485,86 @@ class CacheTestSource(AnimeSource):
                 server.server_close()
                 thread.join(timeout=2)
 
+    def test_in_library_matches_alternate_anime_id_and_enriches_missing_metadata(self):
+        from litejelly.ext_routes import _enrich_extension_details
+        from litejelly.provider_parsers import SeriesInfo
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(app_dir=Path(tmp))
+            store = ProgressStore(cfg.db_path)
+            mgr = ExtensionManager(store, cfg)
+            pid = store.default_profile()
+
+            src_py = """
+from litejelly.ext_sdk import AnimeSource, PageResult, RemoteAnime, RemoteEpisode
+
+class MismatchSource(AnimeSource):
+    id = "mismatch_src"
+    name = "Mismatch"
+    lang = "en"
+    version = "1.0.0"
+
+    def popular(self, page=1, filters=None):
+        return PageResult(items=[], has_next=False)
+
+    def search(self, query, page=1, filters=None):
+        return PageResult(items=[], has_next=False)
+
+    def details(self, anime_id):
+        # Deliberately returns a different id than requested item_id
+        return RemoteAnime(id="canonical-slug", title="Frieren", media_type="anime")
+
+    def episodes(self, anime_id):
+        return [RemoteEpisode(id="ep1", title="Episode 1", episode_number=1.0)]
+
+    def video_links(self, episode_id):
+        return []
+"""
+            manifest = {
+                "id": "mismatch_src", "name": "Mismatch", "version": "1.0.0",
+                "lang": "en", "entry": "source.py", "class_name": "MismatchSource",
+            }
+            mgr.install_zip_bytes(_make_zip_bytes({
+                "manifest.json": json.dumps(manifest).encode("utf-8"),
+                "source.py": src_py.encode("utf-8"),
+            }))
+
+            # Saved under canonical anime.id while caller opens with request id
+            store.upsert_ext_library(pid, "mismatch_src", "canonical-slug", title="Frieren")
+            det = mgr.details(pid, "mismatch_src", "req-slug")
+            self.assertTrue(det["in_library"])
+
+            # Verify metadata enrichment fills rating, description, genres, year, and episode description
+            class _FakeProviders:
+                def cached_series(self, _title, anime=False):
+                    if anime:
+                        return SeriesInfo(
+                            source="AniList", title="Frieren", summary="An elf mage journeys north.",
+                            rating=9.1, year=2023, genres=["Fantasy", "Adventure"],
+                            backdrop_url="https://cdn.anilist.test/banner.jpg",
+                        )
+                    return SeriesInfo(
+                        source="TVmaze", title="Frieren",
+                        episodes={"s1e1": {"title": "The Journey's End", "summary": "The party defeats the Demon King."}},
+                    )
+
+                def has_looked_up(self, _title, anime=False):
+                    return True
+
+            class _FakeApp:
+                providers = _FakeProviders()
+                enrich = None
+
+            pending = _enrich_extension_details(_FakeApp(), det)
+            self.assertFalse(pending)
+            self.assertEqual(det["anime"]["rating"], 9.1)
+            self.assertEqual(det["anime"]["description"], "An elf mage journeys north.")
+            self.assertEqual(det["anime"]["year"], 2023)
+            self.assertEqual(det["anime"]["genres"], ["Fantasy", "Adventure"])
+            self.assertEqual(det["anime"]["meta_source"], "AniList")
+            self.assertEqual(det["episodes"][0]["title"], "The Journey's End")
+            self.assertEqual(det["episodes"][0]["description"], "The party defeats the Demon King.")
+
 
 if __name__ == "__main__":
     unittest.main()
