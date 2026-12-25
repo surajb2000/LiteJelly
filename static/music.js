@@ -846,9 +846,13 @@
     $('spotlight-queue').onclick = function () { appendToQueue(tracks, pick.title); };
   }
 
+  var TRACK_CHUNK_SIZE = 120;
+  var tracksObserver = null;
+
   function renderTracks() {
     renderSpotlight();
     var list = $('tracks-list');
+    if (tracksObserver) { tracksObserver.disconnect(); tracksObserver = null; }
     clear(list);
     var items = state.tracks.filter(function (t) {
       if (!matchesFormatFilter(t)) { return false; }
@@ -856,9 +860,46 @@
     }).slice().sort(function (a, b) {
       return String(a.title || '').localeCompare(String(b.title || ''), undefined, { sensitivity: 'base' });
     });
-    var frag = document.createDocumentFragment();
-    items.forEach(function (t, i) { frag.appendChild(buildTrackRow(t, i, items)); });
-    list.appendChild(frag);
+    var rendered = 0;
+    var sentinel = null;
+    function appendMore() {
+      if (rendered >= items.length) { return; }
+      var end = Math.min(items.length, rendered + TRACK_CHUNK_SIZE);
+      var frag = document.createDocumentFragment();
+      for (var i = rendered; i < end; i++) {
+        frag.appendChild(buildTrackRow(items[i], i, items));
+      }
+      rendered = end;
+      if (sentinel && sentinel.parentNode === list) {
+        list.insertBefore(frag, sentinel);
+      } else {
+        list.appendChild(frag);
+      }
+      if (rendered >= items.length && sentinel && sentinel.parentNode) {
+        sentinel.parentNode.removeChild(sentinel);
+        sentinel = null;
+        if (tracksObserver) { tracksObserver.disconnect(); tracksObserver = null; }
+      }
+    }
+    if (items.length > TRACK_CHUNK_SIZE) {
+      sentinel = document.createElement('button');
+      sentinel.type = 'button';
+      sentinel.className = 'music-btn grid-sentinel';
+      sentinel.textContent = 'Show more tracks';
+      sentinel.addEventListener('click', appendMore);
+      list.appendChild(sentinel);
+      appendMore();
+      if (window.IntersectionObserver && sentinel) {
+        tracksObserver = new IntersectionObserver(function (entries) {
+          for (var j = 0; j < entries.length; j++) {
+            if (entries[j].isIntersecting) { appendMore(); break; }
+          }
+        }, { rootMargin: '400px 0px' });
+        tracksObserver.observe(sentinel);
+      }
+    } else {
+      appendMore();
+    }
   }
 
   function openAlbum(albumId) {

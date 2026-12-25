@@ -4388,9 +4388,19 @@
    startViewer();
   }
 
+ let sseHiddenTimer = null;
+ function disconnectEvents() {
+   if (sseHiddenTimer) { clearTimeout(sseHiddenTimer); sseHiddenTimer = null; }
+   if (state.eventSource) {
+   try { state.eventSource.close(); } catch (err) { /* ignore */ }
+   state.eventSource = null;
+  }
+  }
+
  function connectEvents() {
    if (!window.EventSource || state.eventSource) return;
    if (state.authRequired && !state.authUser) return;
+   if (document.hidden) return;
    try {
    const source = new window.EventSource(API.events);
    state.eventSource = source;
@@ -4404,6 +4414,17 @@
    source.addEventListener('enrichment', refresh);
    } catch (err) { /* SSE optional */ }
   }
+
+ window.addEventListener('pagehide', disconnectEvents);
+ window.addEventListener('pageshow', () => { if (!document.hidden) connectEvents(); });
+ document.addEventListener('visibilitychange', () => {
+   if (document.hidden) {
+   if (!sseHiddenTimer) sseHiddenTimer = setTimeout(disconnectEvents, 30000);
+  } else {
+   if (sseHiddenTimer) { clearTimeout(sseHiddenTimer); sseHiddenTimer = null; }
+   connectEvents();
+  }
+  });
 
  if (document.readyState === 'loading') {
    document.addEventListener('DOMContentLoaded', init);

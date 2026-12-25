@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 from dataclasses import dataclass, field, asdict
@@ -63,6 +64,8 @@ class Config:
     # Extra host names (or "*.suffix" patterns) the server answers to, e.g. a
     # reverse-proxy domain; IPs, single-label and LAN suffixes are always allowed.
     trusted_hosts: list[str] = field(default_factory=list)
+    # Exact IPs or CIDR ranges allowed to supply X-Forwarded-Proto / proxy headers.
+    trusted_proxies: list[str] = field(default_factory=list)
     media_dirs: list[MediaDir] = field(default_factory=list)
     scan_interval: int = 60
     auto_scan: bool = True
@@ -72,6 +75,7 @@ class Config:
     hls_enabled: bool = True
     hls_max_cache_mb: int = 1024
     allow_hevc_direct: bool = False
+    auto_deinterlace: bool = False
     trickplay: bool = True
     trickplay_interval: int = 10
     online_metadata: bool = False
@@ -266,6 +270,29 @@ def _resolve_media_dirs(raw_dirs: list, warnings: list[str]) -> list[MediaDir]:
     return resolved
 
 
+def is_trusted_proxy(peer_ip: str, trusted_proxies: list[str] | tuple[str, ...]) -> bool:
+    """Return True only when ``peer_ip`` matches an explicit trusted proxy IP or CIDR."""
+    if not peer_ip or not trusted_proxies:
+        return False
+    try:
+        addr = ipaddress.ip_address(str(peer_ip).strip())
+    except ValueError:
+        return False
+    for entry in trusted_proxies:
+        text = str(entry or "").strip()
+        if not text:
+            continue
+        try:
+            if "/" in text:
+                if addr in ipaddress.ip_network(text, strict=False):
+                    return True
+            elif addr == ipaddress.ip_address(text):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
     """Load config.json, merge settings.json, and apply CLI overrides."""
     warnings: list[str] = []
@@ -285,6 +312,8 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
         mdns_enabled=bool(raw.get("mdns_enabled", True)),
         trusted_hosts=[str(h).strip().lower().rstrip(".") for h in (raw.get("trusted_hosts") or [])
                        if isinstance(h, str) and h.strip()],
+        trusted_proxies=[str(p).strip() for p in (raw.get("trusted_proxies") or [])
+                         if isinstance(p, str) and p.strip()],
         scan_interval=max(5, _coerce_int(raw.get("scan_interval"), 60)),
         auto_scan=bool(raw.get("auto_scan", True)),
         thumbnail_workers=max(1, _coerce_int(raw.get("thumbnail_workers"), default_thumb_workers)),
@@ -293,6 +322,7 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
         hls_enabled=bool(raw.get("hls_enabled", True)),
         hls_max_cache_mb=min(102400, max(128, _coerce_int(raw.get("hls_max_cache_mb"), 1024))),
         allow_hevc_direct=bool(raw.get("allow_hevc_direct", False)),
+        auto_deinterlace=bool(raw.get("auto_deinterlace", False)),
         trickplay=bool(raw.get("trickplay", True)),
         trickplay_interval=max(2, _coerce_int(raw.get("trickplay_interval"), 10)),
         online_metadata=bool(raw.get("online_metadata", False)),

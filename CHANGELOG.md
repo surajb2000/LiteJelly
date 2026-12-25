@@ -3,6 +3,14 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.10.0 — 2026-12-25
+- Added `trusted_proxies` IP/CIDR allowlist in `config.json` so `X-Forwarded-Proto` is only honored from configured reverse proxies (Quick Connect QR URLs and OAuth redirect URIs).
+- Added Linux **VAAPI** (`h264_vaapi` via `/dev/dri/renderD128`) and ARM **V4L2 M2M** (`h264_v4l2m2m`) hardware encoder support with safe device checks and timed self-testing.
+- Added opt-in `auto_deinterlace` in `config.json` to transcode and deinterlace interlaced H.264 streams (`bwdif`/`yadif`) instead of stream-copying.
+- Closed background-tab and `pagehide` SSE `EventSource` connections automatically and reconnected on visibility return.
+- Added chunked track list rendering (`120` tracks per chunk with scroll-load + Show more button) on `/music` for large audio libraries.
+- Added thread-safe `TTLCache` helper in `ext_sdk.py` and opt-in `serialized: true` locking for extension sources.
+
 ## 0.9.2 — 2026-12-25
 - Wired the shared `static/ui-shell.js` helper across all pages (`/`, `/music`, `/books`, `/extensions`, `/user`, `/admin`) and moved the Theme Studio dialog to lazy-loaded `theme-studio.js`/`theme-studio.css` (reclaiming raw payload headroom on `/`).
 - Added the full account dropdown menu (`Home`, `User settings`, `Admin panel`, `Sign out`) across `/music`, `/books`, and `/extensions` via shared `user-menu.js` and `tokens.css`.

@@ -42,11 +42,13 @@ HWACCELS = {
     "amf": ("h264_amf", ["-rc", "cqp", "-qp_i", "{crf}", "-qp_p", "{crf}"]),
     "mediafoundation": ("h264_mf", ["-rate_control", "quality", "-quality", "{mfq}"]),
     "videotoolbox": ("h264_videotoolbox", ["-q:v", "{crf}"]),
+    "vaapi": ("h264_vaapi", ["-qp", "{crf}"]),
+    "v4l2m2m": ("h264_v4l2m2m", ["-b:v", "{bitrate}"]),
     "mediacodec": ("h264_mediacodec", ["-b:v", "{bitrate}"]),
 }
 # Tried in this order for "auto"; the software encoder always ends the list.
-HWACCEL_ORDER = ("nvenc", "qsv", "amf", "videotoolbox", "mediacodec",
-                 "mediafoundation")
+HWACCEL_ORDER = ("nvenc", "qsv", "amf", "videotoolbox", "vaapi", "v4l2m2m",
+                 "mediacodec", "mediafoundation")
 HWACCEL_CHOICES = ("none", "auto") + tuple(HWACCELS)
 
 # Evening out a film whose whispers are inaudible and whose explosions are not.

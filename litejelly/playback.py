@@ -82,8 +82,11 @@ def _selection(tools: FFmpegTools, config: Config, path: Path, query: dict
     audio_index = _audio_index(info, query)
     audio_mode = _audio_mode(query)
     caps = caps_from_query(query)
-    plan = tools.plan_playback(info, config.allow_hevc_direct, quality, audio_index, audio_mode,
-                               _audio_delay_ms(info, None, query), caps=caps)
+    plan = tools.plan_playback(
+        info, config.allow_hevc_direct, quality, audio_index, audio_mode,
+        _audio_delay_ms(info, None, query), caps=caps,
+        auto_deinterlace=bool(getattr(config, "auto_deinterlace", False)),
+    )
     return info, quality, audio_index, audio_mode, plan
 
 

@@ -11,6 +11,7 @@ from http import HTTPStatus
 from . import admin as admin_auth
 from . import auth as admin_accounts
 from .admin_routes import get_local_ip
+from .config import is_trusted_proxy
 from .qr import qr_svg
 from .store import ALL_USER_CATEGORIES, ProfileError
 
@@ -305,7 +306,10 @@ class AuthRoutes:
         raw_host = (h.headers.get("Host") or "").strip()
         if not raw_host:
             raw_host = f"{get_local_ip()}:{h.app.config.port}"
-        scheme = "https" if (h.headers.get("X-Forwarded-Proto") or "").lower() == "https" else "http"
+        peer_ip = h.client_address[0] if getattr(h, "client_address", None) else ""
+        fwd_proto = (h.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        trusted = is_trusted_proxy(peer_ip, getattr(h.app.config, "trusted_proxies", ()))
+        scheme = "https" if (trusted and fwd_proto == "https") else "http"
         pair_url = f"{scheme}://{raw_host}/?pair={urllib.parse.quote(code)}"
         h.send_json({
             "ok": True,

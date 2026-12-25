@@ -388,6 +388,36 @@ class _MediaToken:
     ext_id: str = ""
 
 
+class _SerializedSourceProxy:
+    """Serialize all method calls on an extension that opts into ``serialized: true``."""
+
+    def __init__(self, target: AnimeSource) -> None:
+        self._target = target
+        self._lock = threading.RLock()
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._target, name)
+        if not callable(attr):
+            return attr
+
+        def _locked(*args, **kwargs):
+            with self._lock:
+                return attr(*args, **kwargs)
+
+        return _locked
+
+
+def _manifest_requests_serialized(ext_dir: Path) -> bool:
+    manifest_path = resolve_within(ext_dir, "manifest.json")
+    if manifest_path is None or not manifest_path.is_file():
+        return False
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        return bool(isinstance(data, dict) and data.get("serialized"))
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
 class ExtensionManager:
     """Thread-safe coordinator for installed Python extensions, repos, and caches."""
 
@@ -963,7 +993,10 @@ class ExtensionManager:
         cls = _find_source_class(mod, record.get("class_name") or "")
         cls_hosts = tuple(getattr(cls, "allowed_hosts", ()) or ())
         http = HttpClient(allowed_hosts=self.host_policy(record, cls_hosts), _opener=self._remote_opener)
-        return cls(http=http, settings=record.get("settings") or {}, hosters=self._hosters)
+        instance = cls(http=http, settings=record.get("settings") or {}, hosters=self._hosters)
+        if bool(getattr(instance, "serialized", False)) or _manifest_requests_serialized(ext_dir):
+            return _SerializedSourceProxy(instance)  # type: ignore[return-value]
+        return instance
 
     def _get_source(self, ext_id: str) -> AnimeSource:
         rec = self.store.get_installed_extension(ext_id)

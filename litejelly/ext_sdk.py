@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass, field
 from http.cookiejar import CookieJar
 import json
 import re
+import threading
+import time
 from typing import Any, Callable, Iterable
 from urllib.parse import urlencode, urljoin
 import urllib.request
@@ -543,6 +545,42 @@ class BaseHosterRegistry:
         return self._fallback.extract(url, http, headers=headers)
 
 
+class TTLCache:
+    """Thread-safe bounded TTL cache for extension authors."""
+
+    def __init__(self, ttl_seconds: float = 300.0, max_entries: int = 256) -> None:
+        self.ttl_seconds = max(1.0, float(ttl_seconds))
+        self.max_entries = max(1, int(max_entries))
+        self._lock = threading.Lock()
+        self._data: dict[Any, tuple[float, Any]] = {}
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        now = time.monotonic()
+        with self._lock:
+            entry = self._data.get(key)
+            if entry is None:
+                return default
+            if (now - entry[0]) >= self.ttl_seconds:
+                self._data.pop(key, None)
+                return default
+            return entry[1]
+
+    def set(self, key: Any, value: Any) -> None:
+        now = time.monotonic()
+        with self._lock:
+            if len(self._data) >= self.max_entries and key not in self._data:
+                cutoff = now - self.ttl_seconds
+                self._data = {k: v for k, v in self._data.items() if v[0] > cutoff}
+                if len(self._data) >= self.max_entries:
+                    oldest = min(self._data.items(), key=lambda kv: kv[1][0])[0]
+                    self._data.pop(oldest, None)
+            self._data[key] = (now, value)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
+
 class AnimeSource:
     """Base class for all LiteJelly Aniyomi-style Python extensions."""
 
@@ -553,6 +591,7 @@ class AnimeSource:
     supports_latest: bool = True
     supports_search: bool = True
     nsfw: bool = False
+    serialized: bool = False
     allowed_hosts: tuple[str, ...] = ()
     required_packages: tuple[str, ...] = ()
 

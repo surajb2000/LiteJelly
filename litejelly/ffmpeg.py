@@ -260,11 +260,20 @@ class FFmpegTools:
             return {"ok": False, "encoder": encoder,
                     "detail": "This ffmpeg build has no such encoder"}
 
-        cmd = [
-            self.ffmpeg, "-hide_banner", "-nostdin", "-y",
+        vaapi_dev = "/dev/dri/renderD128"
+        if encoder == "h264_vaapi" and not os.path.exists(vaapi_dev):
+            return {"ok": False, "encoder": encoder,
+                    "detail": f"VAAPI render device {vaapi_dev} not found"}
+
+        cmd = [self.ffmpeg, "-hide_banner", "-nostdin", "-y"]
+        if encoder == "h264_vaapi":
+            cmd += ["-vaapi_device", vaapi_dev]
+        cmd += [
             "-f", "lavfi", "-i", f"testsrc2=size=1280x720:rate=30:duration={seconds}",
-            "-c:v", encoder, *rate_args,
         ]
+        if encoder == "h264_vaapi":
+            cmd += ["-vf", "format=nv12,hwupload"]
+        cmd += ["-c:v", encoder, *rate_args]
         if hwaccel in ("none", ""):
             cmd += ["-pix_fmt", "yuv420p"]
         cmd += ["-f", "mp4", os.devnull]
@@ -409,9 +418,13 @@ class FFmpegTools:
                       audio_index: int | None = None,
                       audio_mode: str = "off",
                       audio_delay_ms: float = 0.0,
-                      caps: frozenset[str] = frozenset()) -> PlaybackPlan:
+                      caps: frozenset[str] = frozenset(),
+                      auto_deinterlace: bool = False) -> PlaybackPlan:
         """Pick the cheapest playback path the browser will accept."""
-        plan = self._natural_plan(info, allow_hevc_direct, audio_index, caps=caps)
+        plan = self._natural_plan(
+            info, allow_hevc_direct, audio_index,
+            caps=caps, auto_deinterlace=auto_deinterlace,
+        )
 
         # Levelling and manual delay are filters, and a filter needs the audio rebuilt.
         levelling = bool(AUDIO_MODES.get(audio_mode or "off"))
@@ -490,7 +503,8 @@ class FFmpegTools:
 
     def _natural_plan(self, info: MediaInfo, allow_hevc_direct: bool,
                       audio_index: int | None = None,
-                      caps: frozenset[str] = frozenset()) -> PlaybackPlan:
+                      caps: frozenset[str] = frozenset(),
+                      auto_deinterlace: bool = False) -> PlaybackPlan:
         if not self.available:
             return PlaybackPlan("direct", "copy", "copy", "ffmpeg unavailable", True)
 
@@ -511,6 +525,13 @@ class FFmpegTools:
             if "zscale" in avail and "tonemap" in avail:
                 video_ok = False
                 hdr_needs_tonemap = True
+        # Opt-in auto-deinterlace forces transcode so bwdif/yadif runs (XC3).
+        deint_needs_encode = False
+        if video_ok and auto_deinterlace and info.is_interlaced:
+            avail = self.available_filters()
+            if "bwdif" in avail or "yadif" in avail:
+                video_ok = False
+                deint_needs_encode = True
         track = info.audio(audio_index)
         audio_codec = track.codec if track is not None else info.audio_codec
         audio_ok = (
@@ -534,8 +555,9 @@ class FFmpegTools:
         return PlaybackPlan(
             "transcode", "encode", "encode",
             "Tone-mapped HDR to SDR" if hdr_needs_tonemap
-            else ("Transcoded from 10-bit h264" if info.is_10bit_h264
-                  else f"Transcoded from {info.video_codec or 'unknown'}"),
+            else ("Deinterlaced video" if deint_needs_encode
+                  else ("Transcoded from 10-bit h264" if info.is_10bit_h264
+                        else f"Transcoded from {info.video_codec or 'unknown'}")),
             False,
         )
 
@@ -669,6 +691,10 @@ class FFmpegTools:
         scale = _scale_filter(width, height)
         cmd = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
                "-fflags", "+genpts"]
+        if plan.video_action != "copy" or burning:
+            enc, _ = self.video_encoder(settings)
+            if enc == "h264_vaapi" and os.path.exists("/dev/dri/renderD128"):
+                cmd += ["-vaapi_device", "/dev/dri/renderD128"]
         if start > 0:
             # Accurate seek trims the audio to the exact timestamp, but copied
             # video can only begin at a keyframe, which splits them by up to a
@@ -811,6 +837,8 @@ class FFmpegTools:
             vf_parts: list[str] = list(prep_filters or ())
             if not keep_source:
                 vf_parts.append(scale)
+            if encoder == "h264_vaapi":
+                vf_parts.append("format=nv12,hwupload")
             if vf_parts:
                 args += ["-vf", ",".join(vf_parts)]
         return args
