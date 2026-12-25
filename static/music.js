@@ -574,6 +574,7 @@
     if ($('np-settings-btn')) { $('np-settings-btn').setAttribute('aria-expanded', 'false'); }
     setMobileNowPlayingView('player');
     overlay.hidden = false;
+    document.documentElement.classList.add('np-scroll-lock');
     document.body.style.overflow = 'hidden';
     if ($('np-queue-panel')) { $('np-queue-panel').hidden = false; }
     if ($('np-lyrics-panel')) { $('np-lyrics-panel').hidden = false; }
@@ -644,6 +645,7 @@
 
     if (prefersReducedMotion() || typeof overlay.animate !== 'function') {
       overlay.hidden = true;
+      document.documentElement.classList.remove('np-scroll-lock');
       document.body.style.overflow = '';
       return;
     }
@@ -679,6 +681,7 @@
     var done = function () {
       if (npTransition !== token) { return; }
       overlay.hidden = true;
+      document.documentElement.classList.remove('np-scroll-lock');
       document.body.style.overflow = '';
       cancelNpTransition();
     };
