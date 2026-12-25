@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.10.10 — 2026-12-25
+- Fixed synced lyrics highlighting and smooth center-scrolling in full-screen **Now Playing** (removed the stale `npTab === 'lyrics'` guard left over from the removed pill toggle and supported `[mm:ss:xx]` LRC timestamps).
+- Matched Stitch **Now Playing** transport icons (`replay_10`, `forward_10` circular SVGs instead of `-10`/`+10` text, and `volume_up` icon flanking the volume slider).
+- Enabled full-screen **Now Playing** keyboard controls even when buttons have focus: `ArrowLeft`/`ArrowRight` (±10 s seek), `ArrowUp`/`ArrowDown` (±5 % volume, preserving `ArrowUp`/`ArrowDown` queue reordering on drag handles), and `M` (mute).
+
 ## 0.10.9 — 2026-12-25
 - Removed the hardcoded `LRC` badge from the Music Now Playing **Synced Lyrics** header.
 

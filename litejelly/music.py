@@ -87,7 +87,7 @@ COVER_NAMES = (
 SKIP_DIRS = {".cache", ".thumbnails", "@eaDir", "$RECYCLE.BIN", "System Volume Information"}
 
 _TRACK_PREFIX_RE = re.compile(r"^\s*(\d{1,3})\s*[-._)\]]+\s*(.+)$")
-_LRC_TIME_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]")
+_LRC_TIME_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]")
 _TAG_CACHE_FILE = "music_tags.json"
 
 
