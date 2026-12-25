@@ -1292,23 +1292,156 @@
     else { renderTracks(); }
   }
 
+  function makeDragHandleSvg() {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('fill', 'currentColor');
+    svg.setAttribute('aria-hidden', 'true');
+    var pts = [[9, 6], [15, 6], [9, 12], [15, 12], [9, 18], [15, 18]];
+    for (var p = 0; p < pts.length; p++) {
+      var c = document.createElementNS(ns, 'circle');
+      c.setAttribute('cx', String(pts[p][0]));
+      c.setAttribute('cy', String(pts[p][1]));
+      c.setAttribute('r', '1.6');
+      svg.appendChild(c);
+    }
+    return svg;
+  }
+
+  function moveQueueItem(fromIdx, toIdx, focusHandleIndex) {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= state.queue.length || toIdx >= state.queue.length) {
+      return;
+    }
+    var item = state.queue.splice(fromIdx, 1)[0];
+    state.queue.splice(toIdx, 0, item);
+    if (state.queueIndex === fromIdx) {
+      state.queueIndex = toIdx;
+    } else if (fromIdx < state.queueIndex && toIdx >= state.queueIndex) {
+      state.queueIndex -= 1;
+    } else if (fromIdx > state.queueIndex && toIdx <= state.queueIndex) {
+      state.queueIndex += 1;
+    }
+    renderQueue();
+    scheduleSaveState();
+    if (typeof focusHandleIndex === 'number') {
+      var targetList = $('np-queue-list');
+      if (targetList) {
+        var handles = targetList.querySelectorAll('.queue-drag-handle');
+        if (handles[focusHandleIndex]) { handles[focusHandleIndex].focus(); }
+      }
+    }
+  }
+
+  function wireQueueDrag(handle, wrap, list, idx) {
+    var dragging = false;
+    var startY = 0;
+    var dropIdx = idx;
+
+    function clearIndicators() {
+      var rows = list.querySelectorAll('.queue-row-wrap');
+      for (var r = 0; r < rows.length; r++) {
+        rows[r].classList.remove('is-drop-before', 'is-drop-after');
+      }
+    }
+
+    handle.addEventListener('keydown', function (ev) {
+      if (ev.key === 'ArrowUp' && idx > 0) {
+        ev.preventDefault();
+        moveQueueItem(idx, idx - 1, idx - 1);
+      } else if (ev.key === 'ArrowDown' && idx < state.queue.length - 1) {
+        ev.preventDefault();
+        moveQueueItem(idx, idx + 1, idx + 1);
+      }
+    });
+
+    handle.addEventListener('pointerdown', function (ev) {
+      if (ev.button !== 0 && ev.pointerType === 'mouse') { return; }
+      ev.preventDefault();
+      ev.stopPropagation();
+      dragging = true;
+      startY = ev.clientY;
+      dropIdx = idx;
+      wrap.classList.add('is-dragging');
+      if (handle.setPointerCapture) {
+        try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
+      }
+    });
+
+    handle.addEventListener('pointermove', function (ev) {
+      if (!dragging) { return; }
+      var dy = ev.clientY - startY;
+      wrap.style.transform = 'translate3d(0,' + dy + 'px,0)';
+      clearIndicators();
+      var rows = Array.prototype.slice.call(list.querySelectorAll('.queue-row-wrap'));
+      var target = idx;
+      for (var r = 0; r < rows.length; r++) {
+        if (r === idx) { continue; }
+        var rect = rows[r].getBoundingClientRect();
+        var mid = rect.top + rect.height / 2;
+        if (ev.clientY < mid) {
+          rows[r].classList.add('is-drop-before');
+          target = r > idx ? r - 1 : r;
+          break;
+        }
+        target = r > idx ? r : r + 1;
+      }
+      if (target === rows.length - 1 && rows.length > 0 && idx !== rows.length - 1) {
+        var lastRect = rows[rows.length - 1].getBoundingClientRect();
+        if (ev.clientY >= lastRect.top + lastRect.height / 2) {
+          rows[rows.length - 1].classList.add('is-drop-after');
+        }
+      }
+      dropIdx = Math.max(0, Math.min(rows.length - 1, target));
+    });
+
+    function finish(ev) {
+      if (!dragging) { return; }
+      dragging = false;
+      clearIndicators();
+      wrap.classList.remove('is-dragging');
+      wrap.style.transform = '';
+      if (handle.releasePointerCapture && ev && ev.pointerId != null) {
+        try { handle.releasePointerCapture(ev.pointerId); } catch (e) {}
+      }
+      if (dropIdx !== idx) {
+        moveQueueItem(idx, dropIdx);
+      }
+    }
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
+  }
+
   function renderQueueInto(list) {
     if (!list) { return; }
     clear(list);
     var aEl = activeAudio();
     state.queue.forEach(function (t, i) {
       var wrap = document.createElement('div');
-      wrap.className = 'queue-row-wrap';
-      wrap.setAttribute('role', 'listitem');
       var isCur = i === state.queueIndex;
       wrap.className = 'queue-row-wrap' + (isCur ? ' is-playing' : '');
+      wrap.setAttribute('role', 'listitem');
+
+      var handle = document.createElement('button');
+      handle.type = 'button';
+      handle.className = 'queue-drag-handle';
+      handle.setAttribute('aria-label', 'Reorder ' + t.title);
+      handle.title = 'Drag to reorder';
+      handle.appendChild(makeDragHandleSvg());
+      wireQueueDrag(handle, wrap, list, i);
+      wrap.appendChild(handle);
+
       var row = document.createElement('button');
       row.type = 'button';
       row.className = 'track-row';
-      var num = document.createElement('span');
-      num.className = 'track-num';
-      if (isCur) { num.appendChild(makeEqNode(!aEl || aEl.paused)); }
-      else { num.appendChild(document.createTextNode(String(i + 1))); }
+      if (isCur) {
+        var eqWrap = document.createElement('span');
+        eqWrap.className = 'track-num';
+        eqWrap.appendChild(makeEqNode(!aEl || aEl.paused));
+        row.appendChild(eqWrap);
+      }
       var thumb = document.createElement('span');
       thumb.className = 'track-thumb';
       thumb.setAttribute('aria-hidden', 'true');
@@ -1334,7 +1467,6 @@
       var dur = document.createElement('span');
       dur.className = 'track-dur';
       dur.appendChild(document.createTextNode(t.duration > 0 ? formatTime(t.duration) : '\u2014'));
-      row.appendChild(num);
       row.appendChild(thumb);
       row.appendChild(info);
       row.appendChild(dur);
@@ -1343,7 +1475,7 @@
       if (!isCur) {
         var rm = document.createElement('button');
         rm.type = 'button';
-        rm.className = 'icon-btn queue-remove-btn';
+        rm.className = 'queue-remove-btn';
         rm.setAttribute('aria-label', 'Remove from queue');
         rm.title = 'Remove';
         rm.appendChild(document.createTextNode('\u00d7'));

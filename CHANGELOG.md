@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.10.7 — 2026-12-25
+- Replaced track numbers in the **Up Next** queue with the Stitch 6-dot drag handle (`drag_indicator`) so you can reorder queued tracks by dragging (mouse or touch) or pressing `ArrowUp`/`ArrowDown` on the handle without interrupting the currently playing track.
+
 ## 0.10.6 — 2026-12-25
 - Fixed the mini-player volume popover closing when moving the cursor upward toward the vertical slider (removed the stacking-context trap beneath the top seek overlay and added a seamless hover bridge).
 
