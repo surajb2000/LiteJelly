@@ -384,6 +384,18 @@ body.playing .lj-site-footer,body.auth-screen .lj-site-footer{display:none;}
 }
 [data-profile="tv"] .user-menu-admin{display:none !important;}
 
+/* Shared hero action buttons across Home (/), Series Detail, and Music (/music). */
+.hero-play,.hero-browse{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-family:inherit;font-size:var(--fs-control);font-weight:700;line-height:1.2;white-space:nowrap;padding:11px 22px;border-radius:var(--radius-sm);cursor:pointer;transition:transform var(--duration-fast) var(--ease-standard),box-shadow var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard);}
+.hero-play{background:var(--accent);border:2px solid var(--accent);color:var(--accent-ink);box-shadow:var(--shadow-accent);}
+.hero-browse{background:var(--card-bg);border:1px solid var(--border-strong);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:var(--text-primary);}
+[data-theme="daylight"] .hero-browse{border-color:var(--border-strong);background:var(--surface-lowest);color:var(--text-primary);}
+.hero-play:focus,.hero-browse:focus,.hero-play:focus-visible,.hero-browse:focus-visible{outline:none;box-shadow:var(--shadow-focus);}
+.hero-play:not(:disabled):active,.hero-browse:not(:disabled):active{transform:scale(0.96);}
+@media (hover: hover){
+  .hero-play:hover{transform:translateY(-1px);}
+  .hero-browse:hover{background:var(--surface-highest);border-color:var(--border-strong);}
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-instant: 0.01ms;

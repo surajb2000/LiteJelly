@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.10.4 — 2026-12-25
+- Moved shared `.hero-play` / `.hero-browse` button styles into `tokens.css` so Music Spotlight, Album, and Playlist hero buttons match Home hero buttons identically (`8px` radius, icons, shadows, hover/focus states).
+- Cleaned up Music track rows to match Stitch: removed circular borders from row action buttons (now bare `playlist_play` & `playlist_add` ghost icons), right-aligned compact `FLAC` format pills next to duration, and stretched the playing/selected highlight across the entire row (including right-side actions and Up Next rows).
+- Replaced the primitive native `<select>` dropdowns in the Now Playing audio settings popover with Cinema Obsidian segmented pill selectors (`Crossfade`, `Normalize`, `Visualizer`) that stay open and apply immediately when clicked.
+
 ## 0.10.3 — 2026-12-25
 - Aligned the **Music Hub (`/music`)** and **Now Playing** screens with the *Media Server UI Polish* Stitch designs:
   - Added a dedicated **Songs** tab for the full A–Z chunked track list and capped **Quick tracks** on **Listen Now** to 4 songs so **Recently added albums**, **Playlists & mixes**, and **Top artists** stay visible without long scrolling.

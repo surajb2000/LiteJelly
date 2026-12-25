@@ -138,8 +138,15 @@ class MusicBrowserTests(unittest.TestCase):
         self.assertLessEqual(vol_box["y"] + vol_box["height"], ov_box["y"] + ov_box["height"])
         page.set_viewport_size({"width": 1280, "height": 900})
 
-        # Audio settings popover toggles from the tune button.
+        # Audio settings popover toggles from the tune button and updates segmented chips cleanly.
         page.click("#np-settings-btn")
+        expect(page.locator("#np-settings-pop")).to_be_visible()
+        page.click("#np-crossfade-group button[data-cf='4']")
+        expect(page.locator("#np-crossfade-group button[data-cf='4']")).to_have_attribute("aria-checked", "true")
+        page.click("#np-replaygain-group button[data-rg='album']")
+        expect(page.locator("#np-replaygain-group button[data-rg='album']")).to_have_attribute("aria-checked", "true")
+        page.click("#np-viz-toggle")
+        expect(page.locator("#np-viz-toggle")).to_have_attribute("aria-pressed", "false")
         expect(page.locator("#np-settings-pop")).to_be_visible()
         page.click("#np-settings-btn")
         expect(page.locator("#np-settings-pop")).to_be_hidden()
