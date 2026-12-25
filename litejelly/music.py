@@ -346,6 +346,9 @@ class MusicLibrary:
         ffmpeg_bin: str = "",
     ) -> None:
         self._lock = threading.RLock()
+        self._scan_cv = threading.Condition(threading.Lock())
+        self._scanning = False
+        self._rescan_pending = False
         self.media_dirs = list(media_dirs or [])
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.ffprobe_bin = str(ffprobe_bin or "")
@@ -382,6 +385,9 @@ class MusicLibrary:
             self.ffprobe_bin = str(ffprobe_bin or "")
             self.ffmpeg_bin = str(ffmpeg_bin or "")
             self._load_tag_cache()
+        with self._scan_cv:
+            if self._scanning:
+                self._rescan_pending = True
 
     def _cache_path(self) -> Path | None:
         return (self.cache_dir / _TAG_CACHE_FILE) if self.cache_dir else None
@@ -631,6 +637,32 @@ class MusicLibrary:
         return tags, emb_cover
 
     def scan(self, force: bool = False) -> list[MusicTrack]:
+        with self._scan_cv:
+            if self._scanning:
+                if force:
+                    self._rescan_pending = True
+                while self._scanning:
+                    self._scan_cv.wait()
+                return self.tracks
+            self._scanning = True
+        try:
+            while True:
+                tracks = self._scan_inner(force=force)
+                with self._scan_cv:
+                    if self._rescan_pending:
+                        self._rescan_pending = False
+                        force = True
+                        continue
+                    self._scanning = False
+                    self._scan_cv.notify_all()
+                    return tracks
+        except BaseException:
+            with self._scan_cv:
+                self._scanning = False
+                self._scan_cv.notify_all()
+            raise
+
+    def _scan_inner(self, force: bool = False) -> list[MusicTrack]:
         del force
         with self._lock:
             dirs = list(self.media_dirs)

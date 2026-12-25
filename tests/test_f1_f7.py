@@ -46,22 +46,40 @@ class F1CapabilitiesTests(unittest.TestCase):
         self.assertEqual(tools.plan_playback(h10).mode, "transcode")
         self.assertEqual(tools.plan_playback(h10, caps=frozenset({"h10"})).mode, "direct")
 
-    def test_hdr_skips_tonemap_when_client_supports_hdr(self):
+    def test_hdr_always_tonemaps_for_8bit_and_preserves_tags_when_not_8bit(self):
         tools = self._tools()
         hdr_info = MediaInfo(
             probed=True, video_codec="hevc",
             color_transfer="smpte2084", color_primaries="bt2020", color_space="bt2020nc",
         )
-        sdr_filters, sdr_tags = tools._video_prep_filters(hdr_info, caps=frozenset())
-        self.assertTrue(any("tonemap=" in f for f in sdr_filters))
-        self.assertIn("bt709", sdr_tags)
+        # XC1: 8-bit yuv420p output must ALWAYS tone-map to bt709 even if client declares hdr.
+        f8, t8 = tools._video_prep_filters(hdr_info, caps=frozenset({"hdr"}), output_8bit=True)
+        self.assertTrue(any("tonemap=" in f for f in f8))
+        self.assertIn("bt709", t8)
+        self.assertNotIn("smpte2084", t8)
 
-        hdr_filters, hdr_tags = tools._video_prep_filters(hdr_info, caps=frozenset({"hdr"}))
-        self.assertFalse(any("tonemap=" in f for f in hdr_filters))
-        self.assertIn("smpte2084", hdr_tags)
-        self.assertIn("bt2020", hdr_tags)
+        # Non-8bit output may preserve HDR tags for HDR-capable clients.
+        f10, t10 = tools._video_prep_filters(hdr_info, caps=frozenset({"hdr"}), output_8bit=False)
+        self.assertFalse(any("tonemap=" in f for f in f10))
+        self.assertIn("smpte2084", t10)
+        self.assertIn("bt2020", t10)
 
-    def test_preserve_channels_omits_stereo_downmix_and_bumps_bitrate(self):
+    def test_xc2_hdr_hevc_forces_transcode_on_sdr_clients(self):
+        tools = self._tools()
+        hdr_hevc = MediaInfo(
+            probed=True, container="mp4", video_codec="hevc",
+            color_transfer="smpte2084", color_primaries="bt2020",
+            audio_codec="aac",
+            audios=[AudioStream(index=1, codec="aac", channels=2, default=True)],
+        )
+        sdr_plan = tools.plan_playback(hdr_hevc, caps=frozenset({"hevc"}))
+        self.assertEqual(sdr_plan.mode, "transcode")
+        self.assertIn("HDR", sdr_plan.reason)
+
+        hdr_plan = tools.plan_playback(hdr_hevc, caps=frozenset({"hevc", "hdr"}))
+        self.assertEqual(hdr_plan.mode, "direct")
+
+    def test_preserve_channels_omits_stereo_downmix_and_clamps_7_1_to_6(self):
         settings = types.SimpleNamespace(audio_codec="aac", audio_bitrate="128k")
         plan = types.SimpleNamespace(audio_action="encode")
 
@@ -70,9 +88,97 @@ class F1CapabilitiesTests(unittest.TestCase):
         self.assertIn("2", stereo)
         self.assertIn("128k", stereo)
 
-        surround = _stream_audio_args(plan, settings, False, 0.0, "off", preserve_channels=True)
-        self.assertNotIn("-ac", surround)
-        self.assertIn("384k", surround)
+        surround_51 = _stream_audio_args(
+            plan, settings, False, 0.0, "off", preserve_channels=True, source_channels=6,
+        )
+        self.assertNotIn("-ac", surround_51)
+        self.assertIn("384k", surround_51)
+
+        surround_71 = _stream_audio_args(
+            plan, settings, False, 0.0, "off", preserve_channels=True, source_channels=8,
+        )
+        ac_idx = surround_71.index("-ac")
+        self.assertEqual(surround_71[ac_idx + 1], "6")
+        self.assertIn("384k", surround_71)
+
+    def test_st2_scan_coalescing_and_st3_ext_proxy_cap(self):
+        import threading
+        from http import HTTPStatus
+        from litejelly import ext_proxy
+        from litejelly.music import MusicLibrary
+        from litejelly.books import BookLibrary
+
+        ml = MusicLibrary([])
+        started = threading.Event()
+        release = threading.Event()
+        calls = 0
+
+        def _fake_music_scan(force=False):
+            nonlocal calls
+            calls += 1
+            started.set()
+            release.wait(timeout=2)
+            with ml._lock:
+                ml._tracks = ["track-1"]
+                return list(ml._tracks)
+
+        ml._scan_inner = _fake_music_scan
+        results = []
+        t1 = threading.Thread(target=lambda: results.append(ml.scan()))
+        t2 = threading.Thread(target=lambda: results.append(ml.scan()))
+        t1.start()
+        self.assertTrue(started.wait(timeout=2))
+        t2.start()
+        release.set()
+        t1.join(timeout=2)
+        t2.join(timeout=2)
+        self.assertEqual(calls, 1)
+        self.assertEqual(results, [["track-1"], ["track-1"]])
+
+        bl = BookLibrary([])
+        b_started = threading.Event()
+        b_release = threading.Event()
+        b_calls = 0
+
+        def _fake_book_scan():
+            nonlocal b_calls
+            b_calls += 1
+            b_started.set()
+            b_release.wait(timeout=2)
+            with bl._lock:
+                bl._items = ["book-1"]
+                return list(bl._items)
+
+        bl._scan_inner = _fake_book_scan
+        b_results = []
+        bt1 = threading.Thread(target=lambda: b_results.append(bl.scan()))
+        bt2 = threading.Thread(target=lambda: b_results.append(bl.scan()))
+        bt1.start()
+        self.assertTrue(b_started.wait(timeout=2))
+        bt2.start()
+        b_release.set()
+        bt1.join(timeout=2)
+        bt2.join(timeout=2)
+        self.assertEqual(b_calls, 1)
+        self.assertEqual(b_results, [["book-1"], ["book-1"]])
+
+        errors = []
+        class _Sink:
+            def send_api_error(self, status, message):
+                errors.append((status, message))
+
+        locked_sem = threading.BoundedSemaphore(1)
+        locked_sem.acquire()
+        orig = ext_proxy._EXT_PROXY_SEM
+        ext_proxy._EXT_PROXY_SEM = locked_sem
+        try:
+            ext_proxy.proxy_stream(_Sink(), {}, "https://example.invalid/a.mp4")
+            ext_proxy.proxy_hls_asset(_Sink(), "https://example.invalid/s.ts")
+        finally:
+            ext_proxy._EXT_PROXY_SEM = orig
+        self.assertEqual(len(errors), 2)
+        self.assertEqual(errors[0][0], HTTPStatus.SERVICE_UNAVAILABLE)
+        self.assertEqual(errors[1][0], HTTPStatus.SERVICE_UNAVAILABLE)
 
 
 class F7ReplayGainTests(unittest.TestCase):

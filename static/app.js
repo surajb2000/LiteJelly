@@ -1589,11 +1589,15 @@
    if (c) query += '&caps=' + encodeURIComponent(c);
    return query;
   }
- let capsLoaded = 0;
+ let capsLoaded = 0, capsP = null;
  function capsParam() {
-  if (!capsLoaded) { capsLoaded = 1; const s = document.createElement('script'); s.src = '/static/capabilities.js'; s.async = 1; document.head.appendChild(s); }
-  try { return sessionStorage.getItem('litejelly_caps_v1') || ''; } catch (e) { return ''; }
+  if (!capsLoaded) {
+   capsLoaded = 1;
+   capsP = new Promise(r => { const s = document.createElement('script'); s.src = '/static/capabilities.js'; s.async = 1; s.onload = () => { const p = window.LiteJelly && window.LiteJelly.capsReady; if (p && p.then) p.then(r, r); else r(); }; s.onerror = r; document.head.appendChild(s); });
+  }
+  try { const v = sessionStorage.getItem('litejelly_caps_v1') || ''; return v === 'none' ? '' : v; } catch (e) { return ''; }
  }
+ if (window.requestIdleCallback) window.requestIdleCallback(capsParam); else setTimeout(capsParam, 400);
 
  async function openVideo(videoId, options) {
    let video = state.videos.find(item => item.id === videoId);
@@ -1623,6 +1627,7 @@
    showOSD(true);
 
    const planStart = Date.now();
+   if (!capsParam() && capsP) await Promise.race([capsP, new Promise(r => setTimeout(r, 150))]);
    const planUrl = playbackQuery(videoId, { audio: -1 });
    try {
    let plan = takePreloadedPlan(videoId, planUrl);

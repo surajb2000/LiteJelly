@@ -408,6 +408,9 @@ class BookLibrary:
 
     def __init__(self, media_dirs: list, *, cache_dir: Path | None = None) -> None:
         self._lock = threading.RLock()
+        self._scan_cv = threading.Condition(threading.Lock())
+        self._scanning = False
+        self._rescan_pending = False
         self.media_dirs = list(media_dirs or [])
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self._items: list[BookItem] = []
@@ -430,8 +433,37 @@ class BookLibrary:
         with self._lock:
             self.media_dirs = list(media_dirs or [])
             self.cache_dir = Path(cache_dir) if cache_dir else None
+        with self._scan_cv:
+            if self._scanning:
+                self._rescan_pending = True
 
-    def scan(self) -> list[BookItem]:
+    def scan(self, force: bool = False) -> list[BookItem]:
+        with self._scan_cv:
+            if self._scanning:
+                if force:
+                    self._rescan_pending = True
+                while self._scanning:
+                    self._scan_cv.wait()
+                return self.items
+            self._scanning = True
+        try:
+            while True:
+                items = self._scan_inner()
+                with self._scan_cv:
+                    if self._rescan_pending:
+                        self._rescan_pending = False
+                        force = True
+                        continue
+                    self._scanning = False
+                    self._scan_cv.notify_all()
+                    return items
+        except BaseException:
+            with self._scan_cv:
+                self._scanning = False
+                self._scan_cv.notify_all()
+            raise
+
+    def _scan_inner(self) -> list[BookItem]:
         with self._lock:
             dirs = list(self.media_dirs)
         found: list[BookItem] = []

@@ -455,7 +455,8 @@ class FFmpegTools:
         return found
 
     def _video_prep_filters(self, info: MediaInfo | None,
-                            caps: frozenset[str] = frozenset()) -> tuple[list[str], list[str]]:
+                            caps: frozenset[str] = frozenset(),
+                            output_8bit: bool = True) -> tuple[list[str], list[str]]:
         """Return (pre_scale_filters, extra_output_tags) for interlaced/HDR sources."""
         if info is None:
             return [], []
@@ -468,7 +469,8 @@ class FFmpegTools:
             elif "yadif" in avail:
                 filters.append("yadif")
         if info.is_hdr:
-            if "hdr" in caps:
+            # Never emit PQ/BT.2020 HDR tags on 8-bit yuv420p H.264 output (XC1).
+            if not output_8bit and "hdr" in caps:
                 if info.color_primaries:
                     tags += ["-color_primaries", info.color_primaries]
                 if info.color_transfer:
@@ -502,6 +504,13 @@ class FFmpegTools:
         )
         if not video_ok and info.video_codec == "hevc" and (allow_hevc_direct or "hevc" in caps):
             video_ok = True
+        # Don't direct-play/remux HDR video to an SDR client when we can tone-map it (XC2).
+        hdr_needs_tonemap = False
+        if video_ok and info.is_hdr and "hdr" not in caps:
+            avail = self.available_filters()
+            if "zscale" in avail and "tonemap" in avail:
+                video_ok = False
+                hdr_needs_tonemap = True
         track = info.audio(audio_index)
         audio_codec = track.codec if track is not None else info.audio_codec
         audio_ok = (
@@ -524,8 +533,9 @@ class FFmpegTools:
 
         return PlaybackPlan(
             "transcode", "encode", "encode",
-            "Transcoded from 10-bit h264" if info.is_10bit_h264
-            else f"Transcoded from {info.video_codec or 'unknown'}",
+            "Tone-mapped HDR to SDR" if hdr_needs_tonemap
+            else ("Transcoded from 10-bit h264" if info.is_10bit_h264
+                  else f"Transcoded from {info.video_codec or 'unknown'}"),
             False,
         )
 
@@ -671,7 +681,9 @@ class FFmpegTools:
         # Map the track the plan was made for: the file's default is not always the first.
         track = info.audio(audio_index) if info is not None else None
         will_encode_v = plan.video_action != "copy" or burning
-        prep_filters, color_tags = self._video_prep_filters(info, caps=caps) if will_encode_v else ([], [])
+        prep_filters, color_tags = (
+            self._video_prep_filters(info, caps=caps, output_8bit=True) if will_encode_v else ([], [])
+        )
         cmd += _stream_mapping_args(
             burn_subtitle_index, keep_source, scale,
             track.index if track is not None else audio_index,
@@ -690,6 +702,7 @@ class FFmpegTools:
         cmd += _stream_audio_args(
             plan, settings, burning, audio_delay_ms, audio_mode,
             preserve_channels=preserve_channels,
+            source_channels=track.channels if track is not None else 0,
         )
         cmd += ["-avoid_negative_ts", negative_ts, "-max_muxing_queue_size", "1024"]
         return cmd
@@ -915,7 +928,8 @@ def _stream_mapping_args(burn_subtitle_index: int | None, keep_source: bool,
 
 def _stream_audio_args(plan: PlaybackPlan, settings, burning: bool,
                        audio_delay_ms: float, audio_mode: str,
-                       preserve_channels: bool = False) -> list[str]:
+                       preserve_channels: bool = False,
+                       source_channels: int = 0) -> list[str]:
     if plan.audio_action == "copy":
         return ["-c:a", "copy"]
     bitrate = "384k" if preserve_channels else settings.audio_bitrate
@@ -925,6 +939,9 @@ def _stream_audio_args(plan: PlaybackPlan, settings, burning: bool,
     ]
     if not preserve_channels:
         args += ["-ac", "2"]
+    elif source_channels > 6:
+        # capabilities.js probes 6-channel (5.1) support only; clamp 7.1+ (A2).
+        args += ["-ac", "6"]
     args += ["-ar", str(AUDIO_SAMPLE_RATE)]
     # Copied video keeps source timestamps while the audio is rebuilt,
     # so pad/trim the audio to stay locked to the video clock.

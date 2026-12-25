@@ -1,22 +1,31 @@
-/* Lazy-loaded device media capability probe (F1: HEVC, 10-bit H.264, HDR, AC-3/EAC-3, 5.1). */
+/* Lazy-loaded device media capability probe (F1/AV1: HEVC, 10-bit H.264, HDR, AC-3/EAC-3, 5.1). */
 (function () {
   'use strict';
 
   var CACHE_KEY = 'litejelly_caps_v1';
-  var cachedParam = null;
+  var NONE_SENTINEL = 'none';
+  var cachedRaw = null;
+  var inflight = null;
 
   function save(val) {
-    cachedParam = val;
-    try { sessionStorage.setItem(CACHE_KEY, val); } catch (e) {}
+    var stored = val || NONE_SENTINEL;
+    cachedRaw = stored;
+    try { sessionStorage.setItem(CACHE_KEY, stored); } catch (e) {}
+    return stored === NONE_SENTINEL ? '' : stored;
   }
 
-  function loadCached() {
-    if (cachedParam !== null) { return cachedParam; }
+  function loadRaw() {
+    if (cachedRaw !== null) { return cachedRaw; }
     try {
       var stored = sessionStorage.getItem(CACHE_KEY);
-      if (stored !== null) { cachedParam = stored; return stored; }
+      if (stored !== null) { cachedRaw = stored; return stored; }
     } catch (e) {}
-    return '';
+    return null;
+  }
+
+  function loadParam() {
+    var raw = loadRaw();
+    return (!raw || raw === NONE_SENTINEL) ? '' : raw;
   }
 
   function canVideo(video, mime) {
@@ -26,8 +35,7 @@
       }
     } catch (e) {}
     try {
-      var res = video.canPlayType(mime);
-      return res === 'probably';
+      return video.canPlayType(mime) === 'probably';
     } catch (e) {
       return false;
     }
@@ -47,6 +55,7 @@
   }
 
   function probeAll() {
+    if (inflight) { return inflight; }
     var video = document.createElement('video');
     var caps = [];
     if (canVideo(video, 'video/mp4; codecs="hvc1.1.6.L120.B0"')) { caps.push('hevc'); }
@@ -58,7 +67,7 @@
     } catch (e) {}
 
     var mc = navigator.mediaCapabilities;
-    return Promise.all([
+    inflight = Promise.all([
       probeAudio(mc, video, 'audio/mp4; codecs="ac-3"', 6),
       probeAudio(mc, video, 'audio/mp4; codecs="ec-3"', 6),
       probeAudio(mc, video, 'audio/mp4; codecs="mp4a.40.2"', 6)
@@ -66,19 +75,15 @@
       if (res[0]) { caps.push('ac3'); }
       if (res[1]) { caps.push('eac3'); }
       if (res[2]) { caps.push('s51'); }
-      var joined = caps.join(',');
-      save(joined);
-      return joined;
+      return save(caps.join(','));
     }).catch(function () {
-      var joined = caps.join(',');
-      save(joined);
-      return joined;
+      return save(caps.join(','));
     });
+    return inflight;
   }
 
   window.LiteJelly = window.LiteJelly || {};
-  window.LiteJelly.getCapsParam = function () { return loadCached(); };
+  window.LiteJelly.getCapsParam = loadParam;
   window.LiteJelly.probeCapabilities = probeAll;
-
-  if (loadCached() === '') { probeAll(); }
+  window.LiteJelly.capsReady = loadRaw() !== null ? Promise.resolve(loadParam()) : probeAll();
 })();

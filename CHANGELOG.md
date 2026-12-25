@@ -3,6 +3,13 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.9.1 — 2026-12-25
+- Fixed HDR video transcoding so 8-bit `yuv420p` H.264 output always tone-maps to BT.709 (never tagged as PQ/BT.2020 even if the client reports HDR display support).
+- Forced HDR-to-SDR tone mapping instead of direct play/remux when an SDR client plays HDR HEVC (when `zscale` and `tonemap` are available).
+- Clamped 7.1 surround audio encodes to 5.1 (`-ac 6`) when the client reports 6-channel support.
+- Pre-warmed client media capability probing on idle (with a `'none'` sentinel and brief 150 ms wait) so the very first playback in a new tab gets the right codec/audio plan.
+- Coalesced overlapping Music/Books background scans and capped concurrent external media proxy streams (`12` max) to keep local LAN playback responsive.
+
 ## 0.9.0 — 2026-12-25
 - Replaced the single daily Home spotlight with a **6-slide Home Hero Carousel** mixing recently added and unwatched titles, with previous/next arrows, slide progress dots, a shuffle button, eased scrim gradients, and auto-rotation paused on hover, focus, or reduced motion.
 - Redesigned the **Music Hub (`/music`)** and full-screen **Now Playing** overlay with a Featured Album spotlight banner, Hi-Res/Lossless filter chips, 40 px track thumbnails, animated 3-bar playing equalizer bars, 2×2 playlist cover mosaics, ambient album detail headers, a live 24-bar spectrum visualizer, and a quick Like button.

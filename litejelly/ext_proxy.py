@@ -12,6 +12,7 @@ import hashlib
 import logging
 from pathlib import Path
 import re
+import threading
 from typing import Any
 from urllib.parse import urljoin, urlparse
 import urllib.error
@@ -89,6 +90,10 @@ def _read_bounded(resp, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
+MAX_EXT_PROXY_STREAMS = 12
+_EXT_PROXY_SEM = threading.BoundedSemaphore(MAX_EXT_PROXY_STREAMS)
+
+
 def proxy_stream(
     sink: ResponseSink,
     client_headers: Any,
@@ -99,6 +104,24 @@ def proxy_stream(
     opener=None,
 ) -> None:
     """Stream remote MP4/WebM media through LiteJelly with HTTP Range forwarding."""
+    if not _EXT_PROXY_SEM.acquire(blocking=False):
+        sink.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, "Too many active external streams; retry shortly")
+        return
+    try:
+        _proxy_stream_inner(sink, client_headers, url, cdn_headers, allowed_hosts, opener=opener)
+    finally:
+        _EXT_PROXY_SEM.release()
+
+
+def _proxy_stream_inner(
+    sink: ResponseSink,
+    client_headers: Any,
+    url: str,
+    cdn_headers: dict[str, str] | None = None,
+    allowed_hosts: tuple[str, ...] = (),
+    *,
+    opener=None,
+) -> None:
     req_headers = sanitize_cdn_headers(cdn_headers)
     req_headers.setdefault("User-Agent", "LiteJelly/1.0")
     range_hdr = client_headers.get("Range") if client_headers is not None else None
@@ -274,6 +297,23 @@ def _segment_content_type(url: str, upstream: str) -> str:
 
 
 def proxy_hls_asset(
+    sink: ResponseSink,
+    url: str,
+    cdn_headers: dict[str, str] | None = None,
+    allowed_hosts: tuple[str, ...] = (),
+    *,
+    opener=None,
+) -> None:
+    if not _EXT_PROXY_SEM.acquire(blocking=False):
+        sink.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, "Too many active external segment requests; retry shortly")
+        return
+    try:
+        _proxy_hls_asset_inner(sink, url, cdn_headers, allowed_hosts, opener=opener)
+    finally:
+        _EXT_PROXY_SEM.release()
+
+
+def _proxy_hls_asset_inner(
     sink: ResponseSink,
     url: str,
     cdn_headers: dict[str, str] | None = None,
