@@ -696,7 +696,7 @@
     var metaParts = [];
     if (anime.rating != null && anime.rating > 0) {
       var rSpan = document.createElement('span');
-      rSpan.className = 'ext-meta-rating';
+      rSpan.className = 'meta-rating';
       setText(rSpan, '\u2605 ' + Number(anime.rating).toFixed(1));
       if (anime.meta_source) { rSpan.title = anime.meta_source; }
       $('ext-detail-meta').appendChild(rSpan);

@@ -70,11 +70,11 @@ def _base_series_title_and_season(title: str) -> tuple[str, int]:
 def _enrich_extension_details(app, payload: dict) -> bool:
     """Fill missing rating/description/genres/episode synopses from cached providers.
 
-    Never blocks the HTTP handler: uncached lookups are queued via ``app.enrich``.
+    Never blocks the HTTP handler: uncached lookups are queued via ``app.enricher``.
     Returns ``True`` if a background lookup was just enqueued.
     """
-    providers = getattr(app, "providers", None)
-    enrich = getattr(app, "enrich", None)
+    providers = getattr(app, "metadata", None)
+    enrich = getattr(app, "enricher", None)
     if providers is None:
         return False
 
@@ -320,7 +320,7 @@ class ExtRoutes:
             return
 
         payload["meta_pending"] = _enrich_extension_details(app, payload)
-        payload["online_metadata"] = getattr(app, "providers", None) is not None
+        payload["online_metadata"] = getattr(app, "metadata", None) is not None
         hosts, img_headers = app.extensions.artwork_policy(rec)
         payload["anime"] = _rewrite_anime_images(
             app, payload["anime"], allowed_hosts=hosts, headers=img_headers, ext_id=ext_id,

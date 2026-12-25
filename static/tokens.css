@@ -523,6 +523,29 @@ html.lj-theme-switching *, html.lj-theme-switching *::before, html.lj-theme-swit
 .episode-progress.is-inline { position: relative; left: auto; right: auto; bottom: auto; margin-top: 6px; max-width: 240px; height: 4px; border-radius: var(--radius-pill); background: var(--surface-highest); overflow: hidden; display: block; }
 .episode-progress span { display: block; height: 100%; background: linear-gradient(to right, var(--accent), var(--accent-secondary)); }
 
+/* Shared Rating & Back Pill Controls (used by /, /extensions, /music, /books) */
+.meta-rating { color: var(--watched-color); font-weight: 700; }
+[data-theme="daylight"] .meta-rating { color: var(--warn); }
+.series-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: var(--space-3);
+  padding: 6px 14px 6px 10px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-pill);
+  background: var(--hover-bg);
+  color: var(--text-primary);
+  font: 600 0.85rem/1 var(--font-stack);
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+}
+.series-back:focus { outline: none; border-color: var(--accent); color: var(--accent); box-shadow: var(--shadow-focus); }
+.series-back:not(:disabled):active { transform: scale(0.96); }
+@media (hover: hover) { .series-back:hover { border-color: var(--accent); color: var(--accent); } }
+[data-theme="daylight"] .series-back { border-color: var(--border-strong); background: var(--surface-lowest); color: var(--text-primary); }
+[data-profile="phone"] .series-back { min-width: 48px; min-height: 48px; }
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-instant: 0.01ms;

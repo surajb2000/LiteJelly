@@ -41,7 +41,7 @@ class ExternalSeriesEnrichmentTests(unittest.TestCase):
             },
         )
         providers = _FakeProviders({("Black Clover", False): tv_info})
-        app = types.SimpleNamespace(providers=providers, enrich=None)
+        app = types.SimpleNamespace(metadata=providers, enricher=None)
         payload = {
             "anime": {
                 "title": "Black Clover Season 2",
@@ -62,6 +62,30 @@ class ExternalSeriesEnrichmentTests(unittest.TestCase):
         self.assertEqual(payload["anime"]["year"], 2017)
         self.assertEqual(payload["episodes"][0]["description"], "Season 2 kicks off.")
         self.assertEqual(payload["episodes"][0]["title"], "New Beginning")
+
+    def test_application_exposes_metadata_and_enricher_attributes_used_by_ext_routes(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from litejelly.config import load_config
+        from litejelly.web import Application
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            (root / "config.json").write_text(json.dumps({
+                "port": 0, "host": "127.0.0.1", "media_dirs": [],
+                "online_metadata": True,
+            }), encoding="utf-8")
+            cfg, _ = load_config(root)
+            cfg.cache_dir.mkdir(parents=True, exist_ok=True)
+            app = Application(cfg)
+            try:
+                self.assertIsNotNone(app.metadata)
+                self.assertIsNotNone(app.enricher)
+                self.assertFalse(hasattr(app, "providers"))
+                self.assertFalse(hasattr(app, "enrich"))
+            finally:
+                app.shutdown()
 
 
 if __name__ == "__main__":

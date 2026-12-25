@@ -1659,8 +1659,8 @@ class MismatchSource(AnimeSource):
                         return True
 
                 class _FakeApp:
-                    providers = _FakeProviders()
-                    enrich = None
+                    metadata = _FakeProviders()
+                    enricher = None
 
                 pending = _enrich_extension_details(_FakeApp(), det)
                 self.assertFalse(pending)

@@ -88,10 +88,7 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
 .music-btn:not(:disabled):active { transform: scale(0.96); }
 .music-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; box-shadow: 0 0 14px var(--accent-glow); }
 .music-btn.danger { color: var(--danger); border-color: var(--danger-border); background: var(--danger-surface); }
-.music-back { border: 1px solid var(--card-border); background: var(--card-bg); color: var(--text-primary); padding: 7px 14px; min-height: 38px; border-radius: var(--radius-pill); font: 600 var(--fs-control)/1 var(--font-stack); cursor: pointer; margin-bottom: 18px; transition: border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard); }
-.music-back:not(:disabled):active { transform: scale(0.96); }
-
-.music-btn:focus-visible, .music-tab:focus-visible, .music-back:focus-visible, .icon-btn:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.music-btn:focus-visible, .music-tab:focus-visible, .icon-btn:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 
 .music-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 18px; }
 .music-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md); background: var(--card-bg); border: 1px solid var(--card-border); cursor: pointer; text-align: left; color: inherit; font: inherit; transition: transform var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
@@ -215,7 +212,7 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
 @media (hover: hover) {
   .icon-btn:hover { border-color: var(--text-muted); background: var(--card-hover); }
   .nav-link:hover, .music-tab:hover { color: var(--text-primary); }
-  .music-btn:hover, .music-back:hover { border-color: var(--text-muted); }
+  .music-btn:hover { border-color: var(--text-muted); }
   .music-card:hover { transform: translateY(-2px); border-color: var(--accent); background: var(--card-hover); }
   .track-row:hover { background: var(--card-bg); border-color: var(--card-border); }
   .queue-remove-btn:hover { color: var(--danger); background: var(--danger-surface); border-color: var(--danger-border); }

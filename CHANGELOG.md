@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.7.3 — 2026-12-25
+- Fixed external media metadata enrichment silently skipping AniList and TVmaze lookups (`ext_routes.py` looked for `app.providers` / `app.enrich` instead of `Application`'s real `app.metadata` / `app.enricher` attributes). Ratings, genres, year, banner, and episode descriptions now populate automatically for external anime and shows when Online metadata is enabled.
+- Consolidated shared `.series-back` and `.meta-rating` styles into `tokens.css` so Home, Extensions, and Music share the exact same Back button and rating styling without duplicating CSS.
+
 ## 0.7.2 — 2026-12-25
 - Extracted shared series/episode watch controls (`static/series-ui.js` and `tokens.css`) so local and external series detail pages use the exact same watched/in-progress/not-started SVG icons, colors, tooltips, and progress bars.
 - Added an honest inline note on external detail pages when **Online metadata** is disabled in **Admin → Library** (explaining why ratings and episode descriptions are empty).
