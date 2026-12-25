@@ -209,6 +209,13 @@
   --muted: var(--text-secondary);
 }
 
+/* Shared Cinema Obsidian Scrollbars (eliminates harsh native grey tracks) */
+* { scrollbar-width: thin; scrollbar-color: var(--surface-highest) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: var(--surface-highest); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+*::-webkit-scrollbar-thumb:hover { background: var(--text-muted); border: 2px solid transparent; background-clip: content-box; }
+
 /* --- 3. Surface Variants -------------------------------------------------- */
 [data-theme="oled"]{color-scheme:dark;--bg:#000;--surface-lowest:#000;--surface-low:#0a0c10;--card-bg:#11141a;--card-hover:#191e26;--surface-highest:#232934;--glass-bg:rgba(0,0,0,.88);--scrim-edge:rgba(0,0,0,.98);--scrim-mid:rgba(0,0,0,.68);}
 [data-theme="slate"]{color-scheme:dark;--bg:#121923;--surface-lowest:#0c121a;--surface-low:#182230;--card-bg:#1e2a3b;--card-hover:#27364b;--surface-highest:#31435c;--card-border:rgba(148,163,184,.22);--glass-bg:rgba(18,25,35,.88);--scrim-edge:rgba(18,25,35,.97);--scrim-mid:rgba(18,25,35,.6);}

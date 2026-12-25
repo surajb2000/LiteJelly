@@ -480,6 +480,64 @@ class BooksHttpRoutesTests(unittest.TestCase):
             self.assertEqual(cov[1], "image/jpeg")
             self.assertTrue(cov[0].startswith(b"\xff\xd8"))
 
+    def test_single_file_epub_splits_by_ncx_anchors_and_serves_slices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            epub_path = root / "books" / "SingleFile.epub"
+            epub_path.parent.mkdir(parents=True)
+            container = (
+                '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
+            )
+            opf = (
+                '<?xml version="1.0"?><package xmlns="http://www.idpf.org/opf" version="2.0">'
+                '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Single File Book</dc:title></metadata>'
+                '<manifest>'
+                '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'
+                '<item id="cover" href="Text/cover_page.xhtml" media-type="application/xhtml+xml"/>'
+                '<item id="part0" href="Text/part0000.xhtml" media-type="application/xhtml+xml"/>'
+                '</manifest>'
+                '<spine toc="ncx"><itemref idref="cover" linear="no"/><itemref idref="part0"/></spine></package>'
+            )
+            ncx = (
+                '<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">'
+                '<navMap>'
+                '<navPoint id="np1"><navLabel><text>Introduction</text></navLabel><content src="Text/part0000.xhtml#ch1"/></navPoint>'
+                '<navPoint id="np2"><navLabel><text>First Conversation</text></navLabel><content src="Text/part0000.xhtml#ch2"/></navPoint>'
+                '<navPoint id="np3"><navLabel><text>Closing Thoughts</text></navLabel><content src="Text/part0000.xhtml#ch3"/></navPoint>'
+                '</navMap></ncx>'
+            )
+            part0 = (
+                '<html><head><title>Book</title></head><body>'
+                '<h2 id="ch1">Introduction</h2><p>Welcome to chapter one.</p>'
+                '<h2 id="ch2">First Conversation</h2><p>Talk with confidence.</p>'
+                '<h2 id="ch3">Closing Thoughts</h2><p>Good luck out there.</p>'
+                '</body></html>'
+            )
+            with zipfile.ZipFile(epub_path, "w") as zf:
+                zf.writestr("mimetype", "application/epub+zip")
+                zf.writestr("META-INF/container.xml", container)
+                zf.writestr("OEBPS/content.opf", opf)
+                zf.writestr("OEBPS/toc.ncx", ncx)
+                zf.writestr("OEBPS/Text/cover_page.xhtml", "<html><body><img src='../cover.jpg'/></body></html>")
+                zf.writestr("OEBPS/Text/part0000.xhtml", part0)
+
+            chapters, meta = inspect_epub(epub_path)
+            self.assertEqual(len(chapters), 3)
+            self.assertEqual(meta["chapter_titles"], ["Introduction", "First Conversation", "Closing Thoughts"])
+            lib = BookLibrary([MediaDir(path=str(root / "books"), content_type="books")])
+            items = lib.scan()
+            self.assertEqual(len(items), 1)
+            book = items[0]
+            self.assertEqual(book.page_count, 3)
+            ch2 = lib.read_chapter(book, 2)
+            self.assertIsNotNone(ch2)
+            self.assertEqual(ch2["title"], "First Conversation")
+            joined = " ".join(b["text"] for b in ch2["blocks"])
+            self.assertIn("Talk with confidence.", joined)
+            self.assertNotIn("Welcome to chapter one.", joined)
+            self.assertNotIn("Good luck out there.", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -138,6 +138,7 @@ body.is-leaving .books-wrap { opacity: 0; transform: translateY(var(--distance-s
 .book-sub { color: var(--text-secondary); font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 0.76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Full-screen reader (Stitch Book Reader — Cinema Obsidian / Daylight surface-aware) */
+html.reader-scroll-lock, html.reader-scroll-lock body { overflow: hidden; overscroll-behavior: none; }
 .reader { position: fixed; inset: 0; height: 100vh; height: 100svh; z-index: var(--z-modal); background: var(--bg); color: var(--text-primary); display: flex; flex-direction: column; isolation: isolate; overflow: hidden; }
 .reader[data-reader-surface="daylight"] {
   --bg: #f5f2eb;

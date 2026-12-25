@@ -337,21 +337,32 @@ def _find_zip_member(zf: zipfile.ZipFile, target_path: str) -> zipfile.ZipInfo |
     return exact
 
 
-def _parse_epub_nav_titles(
+def _parse_epub_nav_entries(
     zf: zipfile.ZipFile,
     manifest: dict[str, tuple[str, str, str]],
     toc_id: str,
-) -> dict[str, str]:
-    """Build ``{normalized_member_path_lower: title}`` from EPUB3 nav or EPUB2 NCX."""
-    titles: dict[str, str] = {}
+) -> list[tuple[str, str, str]]:
+    """Return ordered ``[(member_path_lower, fragment, label), ...]`` from EPUB3 nav or EPUB2 NCX."""
+    entries: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
 
-    def _record(base_file: str, href: str, label: str) -> None:
+    def _record(base_file: str, raw_href: str, label: str) -> None:
         clean_label = re.sub(r"\s+", " ", str(label or "")).strip()[:160]
-        if not href or not clean_label:
+        if not raw_href or not clean_label:
             return
-        resolved = _resolve_zip_rel(base_file, href).lower()
-        if resolved and resolved not in titles:
-            titles[resolved] = clean_label
+        frag = ""
+        if "#" in raw_href:
+            frag = raw_href.split("#", 1)[1].split("?", 1)[0].strip()
+            try:
+                from urllib.parse import unquote
+                frag = unquote(frag)
+            except Exception:
+                pass
+        resolved = _resolve_zip_rel(base_file, raw_href).lower()
+        key = (resolved, frag)
+        if resolved and key not in seen:
+            seen.add(key)
+            entries.append((resolved, frag, clean_label))
 
     # 1. EPUB 3 nav document (properties="nav")
     for member_path, mtype, props in manifest.values():
@@ -373,8 +384,8 @@ def _parse_epub_nav_titles(
                         href = (a.attrib.get("href") or "").strip()
                         lbl = "".join(a.itertext())
                         _record(nav_info.filename, href, lbl)
-                if titles:
-                    return titles
+                if entries:
+                    return entries
         except (OSError, KeyError, ET.ParseError, zipfile.BadZipFile):
             pass
 
@@ -407,7 +418,78 @@ def _parse_epub_nav_titles(
                     _record(ncx_info.filename, href, label)
             except (OSError, KeyError, ET.ParseError, zipfile.BadZipFile):
                 pass
+    return entries
+
+
+def _parse_epub_nav_titles(
+    zf: zipfile.ZipFile,
+    manifest: dict[str, tuple[str, str, str]],
+    toc_id: str,
+) -> dict[str, str]:
+    """Build ``{normalized_member_path_lower: title}`` from EPUB3 nav or EPUB2 NCX."""
+    titles: dict[str, str] = {}
+    for resolved, _frag, label in _parse_epub_nav_entries(zf, manifest, toc_id):
+        if resolved not in titles:
+            titles[resolved] = label
     return titles
+
+
+def _split_xhtml_by_anchors(
+    html_text: str,
+    member_name: str,
+    toc_anchors: list[tuple[str, str]],
+) -> list[tuple[str, int, int, str]]:
+    """Split a large single-file XHTML chapter into ``(member, start, end, title)`` slices."""
+    body_m = re.search(r"<body[^>]*>", html_text, re.IGNORECASE)
+    body_start = body_m.end() if body_m else 0
+    body_end_m = re.search(r"</body\s*>", html_text, re.IGNORECASE)
+    body_end = body_end_m.start() if body_end_m else len(html_text)
+
+    found: list[tuple[int, str]] = []
+    seen_pos: set[int] = set()
+    # 1. Try explicit TOC #fragment anchors first (handles Calibre/NCX single-file EPUBs).
+    for frag, label in toc_anchors:
+        if not frag:
+            continue
+        pat = re.compile(rf'\b(?:id|name)\s*=\s*["\']{re.escape(frag)}["\']', re.IGNORECASE)
+        m = pat.search(html_text, body_start, body_end)
+        if not m:
+            continue
+        tag_open = html_text.rfind("<", body_start, m.start())
+        pos = tag_open if tag_open >= body_start else m.start()
+        if pos not in seen_pos:
+            seen_pos.add(pos)
+            found.append((pos, label))
+
+    # 2. Fallback: split large single-file EPUBs (>= 40 KB) on <h1>/<h2> headings.
+    if len(found) < 2 and (body_end - body_start) >= 40 * 1024:
+        found.clear()
+        seen_pos.clear()
+        for m in re.finditer(r"<(h[12])\b[^>]*>(.*?)</\1>", html_text[body_start:body_end], re.IGNORECASE | re.DOTALL):
+            txt = re.sub(r"<[^>]+>", " ", m.group(2))
+            txt = re.sub(r"\s+", " ", txt).strip()[:120]
+            if not txt or txt.isdigit():
+                continue
+            pos = body_start + m.start()
+            if pos not in seen_pos:
+                seen_pos.add(pos)
+                found.append((pos, txt))
+
+    if len(found) < 2:
+        return []
+
+    found.sort(key=lambda item: item[0])
+    slices: list[tuple[str, int, int, str]] = []
+    # Include substantial leading frontmatter before the first anchor/heading.
+    if found[0][0] - body_start > 500:
+        lead_text = re.sub(r"<[^>]+>", " ", html_text[body_start:found[0][0]]).strip()
+        if len(lead_text) > 120:
+            slices.append((member_name, body_start, found[0][0], "Front Matter"))
+    for idx, (pos, label) in enumerate(found):
+        end = found[idx + 1][0] if idx + 1 < len(found) else body_end
+        if end > pos:
+            slices.append((member_name, pos, end, label))
+    return slices
 
 
 _GENERIC_TITLES = {"", "cover", "title", "untitled", "index", "contents", "toc", "start", "chapter", "page"}
@@ -535,11 +617,40 @@ def inspect_epub(path: Path) -> tuple[list[str], dict[str, Any]]:
                             break
             meta["cover_member"] = cover_member
 
-            # Resolve real chapter titles: EPUB3 nav -> EPUB2 NCX -> heading/title -> filename stem.
-            nav_titles = _parse_epub_nav_titles(zf, manifest, toc_id)
-            ch_titles = []
+            # Resolve real chapter titles AND split single-file EPUBs by #fragment TOC anchors (or headings).
+            nav_entries = _parse_epub_nav_entries(zf, manifest, toc_id)
+            nav_titles: dict[str, str] = {}
+            anchors_by_file: dict[str, list[tuple[str, str]]] = {}
+            for resolved, frag, label in nav_entries:
+                if resolved not in nav_titles:
+                    nav_titles[resolved] = label
+                if frag:
+                    anchors_by_file.setdefault(resolved, []).append((frag, label))
+
+            expanded_chapters: list[str] = []
+            ch_titles: list[str] = []
+            ch_slices: list[tuple[str, int, int]] = []
             for idx, ch_path in enumerate(chapters, 1):
                 norm_key = ch_path.replace("\\", "/").lstrip("/").lower()
+                file_anchors = anchors_by_file.get(norm_key, [])
+                should_try_split = len(file_anchors) >= 2 or len(chapters) <= 2
+                split_parts: list[tuple[str, int, int, str]] = []
+                if should_try_split:
+                    try:
+                        zinfo = zf.getinfo(ch_path)
+                        if _is_safe_zip_member(zinfo) and zinfo.file_size <= MAX_EPUB_CHAPTER_BYTES:
+                            html_text = zf.read(zinfo).decode("utf-8", errors="replace")
+                            split_parts = _split_xhtml_by_anchors(html_text, ch_path, file_anchors)
+                    except (OSError, KeyError, zipfile.BadZipFile, ValueError):
+                        split_parts = []
+                if split_parts:
+                    for m_name, start_off, end_off, lbl in split_parts:
+                        expanded_chapters.append(m_name)
+                        ch_titles.append(lbl[:120])
+                        ch_slices.append((m_name, start_off, end_off))
+                    continue
+                expanded_chapters.append(ch_path)
+                ch_slices.append((ch_path, 0, 0))
                 title = nav_titles.get(norm_key, "")
                 if not title:
                     title = _peek_xhtml_title(zf, ch_path)
@@ -548,7 +659,8 @@ def inspect_epub(path: Path) -> tuple[list[str], dict[str, Any]]:
                     title = stem.title() if stem and not stem.isdigit() and stem.lower() not in _GENERIC_TITLES else f"Chapter {idx}"
                 ch_titles.append(title[:120])
             meta["chapter_titles"] = ch_titles
-            return chapters, meta
+            meta["chapter_slices"] = ch_slices
+            return expanded_chapters, meta
     except (OSError, KeyError, ET.ParseError, zipfile.BadZipFile, ValueError):
         return [], {}
 
@@ -716,8 +828,13 @@ class _EpubTextExtractor(HTMLParser):
         return {"title": self.title, "blocks": self.blocks}
 
 
-def read_epub_chapter(path: Path, chapter_name: str) -> dict[str, Any] | None:
-    """Safely parse one EPUB spine chapter into structured, script-free blocks."""
+def read_epub_chapter(
+    path: Path,
+    chapter_name: str,
+    *,
+    char_slice: tuple[int, int] | None = None,
+) -> dict[str, Any] | None:
+    """Safely parse one EPUB spine chapter (or anchor slice) into structured, script-free blocks."""
     try:
         with zipfile.ZipFile(path, "r") as zf:
             info = zf.getinfo(chapter_name)
@@ -736,12 +853,16 @@ def read_epub_chapter(path: Path, chapter_name: str) -> dict[str, Any] | None:
                 raw = src.read(MAX_EPUB_CHAPTER_BYTES + 1)
             if len(raw) > MAX_EPUB_CHAPTER_BYTES:
                 return None
+            html_text = raw.decode("utf-8", errors="replace")
+            if char_slice is not None and (char_slice[0] > 0 or char_slice[1] > 0):
+                s_off, e_off = char_slice
+                html_text = html_text[max(0, s_off):e_off if e_off > 0 else len(html_text)]
             parser = _EpubTextExtractor(
                 chapter_member=info.filename,
                 valid_images=valid_images,
                 member_lookup=member_lookup,
             )
-            parser.feed(raw.decode("utf-8", errors="replace"))
+            parser.feed(html_text)
             parser.close()
             return parser.finalize()
     except (OSError, KeyError, zipfile.BadZipFile, ValueError):
@@ -784,10 +905,11 @@ class BookItem:
     pages: tuple[str, ...] = ()
     cover_member: str = ""
     chapter_titles: tuple[str, ...] = ()
+    chapter_slices: tuple[tuple[str, int, int], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
-        for internal in ("path", "root_path", "pages", "cover_member", "chapter_titles"):
+        for internal in ("path", "root_path", "pages", "cover_member", "chapter_titles", "chapter_slices"):
             data.pop(internal, None)
         return data
 
@@ -913,6 +1035,7 @@ class BookLibrary:
                             title = meta.get("title") or fb_title
                             cover_member = str(meta.get("cover_member") or "")
                             ch_titles = tuple(meta.get("chapter_titles") or ())
+                            ch_slices = tuple(meta.get("chapter_slices") or ())
                             found.append(BookItem(
                                 id=_make_id(root_key, rel),
                                 title=title,
@@ -935,6 +1058,7 @@ class BookLibrary:
                                 pages=tuple(chapters),
                                 cover_member=cover_member,
                                 chapter_titles=ch_titles,
+                                chapter_slices=ch_slices,
                             ))
                             continue
 
@@ -994,12 +1118,22 @@ class BookLibrary:
         idx = int(chapter_number) - 1
         if idx < 0 or idx >= len(book.pages):
             return None
-        data = read_epub_chapter(Path(book.path), book.pages[idx])
+        char_slice = None
+        if idx < len(book.chapter_slices):
+            _m, s_off, e_off = book.chapter_slices[idx]
+            if s_off > 0 or e_off > 0:
+                char_slice = (s_off, e_off)
+        data = read_epub_chapter(Path(book.path), book.pages[idx], char_slice=char_slice)
         if data is None:
             return None
+        fallback_title = (
+            book.chapter_titles[idx]
+            if idx < len(book.chapter_titles) and book.chapter_titles[idx]
+            else f"Chapter {chapter_number}"
+        )
         return {
             "chapter": chapter_number,
             "total_chapters": len(book.pages),
-            "title": data["title"] or f"Chapter {chapter_number}",
+            "title": data["title"] or fallback_title,
             "blocks": data["blocks"],
         }

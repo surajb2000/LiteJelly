@@ -1096,6 +1096,7 @@
     state.direction = (prog && prog.direction) || (book.manga_hint ? 'rtl' : 'ltr');
     $('reader').hidden = false;
     $('reader').classList.remove('controls-hidden');
+    document.documentElement.classList.add('reader-scroll-lock');
     toggleDrawer(false);
     toggleAppearancePopover(false);
     toggleSearchBar(false);
@@ -1117,6 +1118,7 @@
       try { document.exitFullscreen(); } catch (e) {}
     }
     $('reader').hidden = true;
+    document.documentElement.classList.remove('reader-scroll-lock');
     state.book = null;
     if (!options.fromUrl) {
       syncReaderUrl('', 0, 'replace');
