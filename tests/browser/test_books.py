@@ -173,7 +173,13 @@ class BooksBrowserTests(unittest.TestCase):
         page.fill("#reader-search-input", "Orbit")
         expect(page.locator("#reader-search-count")).to_contain_text("1 /")
         page.click("#reader-search-close")
+        # Reloading /books?read=... keeps the open book open instead of returning to the hub.
+        self.assertIn("read=", page.url)
+        page.reload()
+        expect(page.locator("#reader")).to_be_visible()
+        expect(page.locator(".reader-epub-body")).to_contain_text("Hello from Orbit.")
         page.click("#reader-close")
+        self.assertNotIn("read=", page.url)
 
         # Check phone viewport has zero horizontal overflow
         page.set_viewport_size({"width": 375, "height": 812})

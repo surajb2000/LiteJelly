@@ -918,6 +918,7 @@
     reader.classList.toggle('fit-width', !isEpub && !isPdf && state.fit === 'width');
     reader.classList.toggle('fit-orig', !isEpub && !isPdf && state.fit === 'orig');
     $('reader-title').textContent = book.title;
+    syncReaderUrl(book.id, state.page, 'replace');
     if ($('reader-fmt-badge')) {
       $('reader-fmt-badge').textContent = (book.format || '').toUpperCase();
     }
@@ -1056,11 +1057,41 @@
     renderReader();
   }
 
-  function openReader(book) {
-    if (state.book && state.book.id !== book.id) { flushSaveProgress(); }
+  function syncReaderUrl(bookId, pageNum, mode) {
+    if (!window.history || !window.location) { return; }
+    try {
+      var params = new URLSearchParams(window.location.search);
+      if (bookId) {
+        params.set('read', bookId);
+        if (pageNum && pageNum > 0) { params.set('page', String(pageNum)); }
+        else { params.delete('page'); }
+      } else {
+        params.delete('read');
+        params.delete('page');
+      }
+      var qs = params.toString();
+      var nextUrl = window.location.pathname + (qs ? '?' + qs : '') + (window.location.hash || '');
+      if (nextUrl === window.location.pathname + window.location.search + (window.location.hash || '')) { return; }
+      if (mode === 'push') {
+        window.history.pushState({ bookId: bookId || '' }, '', nextUrl);
+      } else {
+        window.history.replaceState({ bookId: bookId || '' }, '', nextUrl);
+      }
+    } catch (e) {}
+  }
+
+  function openReader(book, opts) {
+    var options = opts || {};
+    var switching = !!(state.book && state.book.id !== book.id);
+    if (switching) { flushSaveProgress(); }
     state.book = book;
     var prog = book.progress;
-    state.page = prog && prog.page_number > 0 ? Math.min(book.page_count, prog.page_number) : 1;
+    var urlPage = Number(options.page || 0);
+    if (urlPage > 0) {
+      state.page = Math.min(book.page_count, urlPage);
+    } else {
+      state.page = prog && prog.page_number > 0 ? Math.min(book.page_count, prog.page_number) : 1;
+    }
     state.mode = (prog && prog.reading_mode) || 'single';
     state.direction = (prog && prog.direction) || (book.manga_hint ? 'rtl' : 'ltr');
     $('reader').hidden = false;
@@ -1069,11 +1100,15 @@
     toggleAppearancePopover(false);
     toggleSearchBar(false);
     setDrawerTab(book.format === 'epub' ? 'toc' : 'bookmarks');
+    if (!options.fromUrl) {
+      syncReaderUrl(book.id, state.page, switching ? 'replace' : 'push');
+    }
     renderReader();
     fetchBookDetails(book);
   }
 
-  function closeReader() {
+  function closeReader(opts) {
+    var options = opts || {};
     flushSaveProgress();
     toggleDrawer(false);
     toggleAppearancePopover(false);
@@ -1083,6 +1118,9 @@
     }
     $('reader').hidden = true;
     state.book = null;
+    if (!options.fromUrl) {
+      syncReaderUrl('', 0, 'replace');
+    }
     loadLibrary();
   }
 
@@ -1110,6 +1148,17 @@
           (state.continueReading.length ? (' \u00b7 ' + state.continueReading.length + ' reading') : '');
         $('books-empty').hidden = state.items.length > 0;
         renderHub();
+        if (!state.book && window.location && window.location.search) {
+          try {
+            var sp = new URLSearchParams(window.location.search);
+            var readId = sp.get('read') || '';
+            var readPage = parseInt(sp.get('page') || '0', 10) || 0;
+            if (readId) {
+              var targetBook = findBookById(readId);
+              if (targetBook) { openReader(targetBook, { fromUrl: true, page: readPage }); }
+            }
+          } catch (e) {}
+        }
       })
       .catch(function () { $('books-counts').textContent = 'Could not load books library.'; });
   }
@@ -1370,6 +1419,22 @@
         }
       }, { passive: true });
     }
+
+    window.addEventListener('popstate', function () {
+      try {
+        var sp = new URLSearchParams(window.location.search);
+        var readId = sp.get('read') || '';
+        var readPage = parseInt(sp.get('page') || '0', 10) || 0;
+        if (!readId) {
+          if (state.book) { closeReader({ fromUrl: true }); }
+          return;
+        }
+        var target = findBookById(readId);
+        if (target && (!state.book || state.book.id !== target.id || (readPage && state.page !== readPage))) {
+          openReader(target, { fromUrl: true, page: readPage });
+        }
+      } catch (e) {}
+    });
 
     loadSession();
     loadLibrary();
