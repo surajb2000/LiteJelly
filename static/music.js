@@ -1732,6 +1732,9 @@
           $('music-who-name').textContent = name;
           $('music-who-avatar').textContent = (name || '?').charAt(0).toUpperCase();
           $('music-who').hidden = false;
+          if (window.LiteJelly && window.LiteJelly.shell && window.LiteJelly.shell.mountUserMenu) {
+            window.LiteJelly.shell.mountUserMenu({ anchor: $('music-who'), user: data.user, isAdmin: !!data.is_admin });
+          }
         }
         if (data && data.is_admin) { $('music-admin-link').hidden = false; }
       })

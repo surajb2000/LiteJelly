@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.9.2 — 2026-12-25
+- Wired the shared `static/ui-shell.js` helper across all pages (`/`, `/music`, `/books`, `/extensions`, `/user`, `/admin`) and moved the Theme Studio dialog to lazy-loaded `theme-studio.js`/`theme-studio.css` (reclaiming raw payload headroom on `/`).
+- Added the full account dropdown menu (`Home`, `User settings`, `Admin panel`, `Sign out`) across `/music`, `/books`, and `/extensions` via shared `user-menu.js` and `tokens.css`.
+- Added in-flight OSD feedback (`"Applying audio offset…"`) when changing audio delay triggers a stream restart.
+- Switched external series metadata polling to a lightweight `?meta_only=1` request so waiting on ratings/synopses transfers under 1 KB instead of re-sending full episode lists.
+
 ## 0.9.1 — 2026-12-25
 - Fixed HDR video transcoding so 8-bit `yuv420p` H.264 output always tone-maps to BT.709 (never tagged as PQ/BT.2020 even if the client reports HDR display support).
 - Forced HDR-to-SDR tone mapping instead of direct play/remux when an SDR client plays HDR HEVC (when `zscale` and `tonemap` are available).

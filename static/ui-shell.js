@@ -52,7 +52,8 @@
 
     html.classList.add('lj-theme-switching');
     html.setAttribute('data-theme', theme);
-    html.setAttribute('data-seed', seed);
+    if (seed === 'sky') html.removeAttribute('data-seed');
+    else html.setAttribute('data-seed', seed);
 
     var rgb = (seed === 'custom' || (!SEED_HEX[seed] && custom)) ? parseHexRgb(custom) : null;
     if (rgb) {
@@ -125,7 +126,7 @@
       host.insertBefore(g, host.firstChild);
     }
     var active = activeEl || host.querySelector('.active, [aria-selected="true"], [aria-current="page"]');
-    if (!active || active.hidden || !active.offsetWidth || !host.getClientRects().length) {
+    if (!active || active.hidden || active.classList.contains('hidden') || host.classList.contains('hidden') || !active.offsetWidth || !host.getClientRects().length) {
       g.style.opacity = '0';
       return;
     }

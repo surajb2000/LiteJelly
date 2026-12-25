@@ -246,47 +246,7 @@
 </div>
 <div class="auth-gate-footbar"><div id="auth-gate-footer" class="auth-gate-footer">LiteJelly • Local Network</div><span class="lj-online-pill"><span class="lj-online-dot" aria-hidden="true"></span><span>Server online</span></span></div>
 </section>
-<div id="theme-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="theme-modal-title">
-<div class="identify-panel theme-panel">
-<div class="identify-head">
-<div class="identify-head-text"><h2 id="theme-modal-title">Themes &amp; Appearance</h2><p class="identify-sub">Choose your surface palette and Material You accent seed</p></div>
-<button id="theme-close" class="icon-btn identify-close" type="button" aria-label="Close theme dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
-</div>
-<div class="theme-studio-grid">
-<div class="theme-studio-controls">
-<div class="identify-field"><span class="identify-label">Surface</span>
-<div id="theme-surface-group" class="theme-surface-grid" role="radiogroup" aria-label="Surface style">
-<button type="button" class="surface-card active" data-surface="obsidian" aria-checked="true"><span class="surface-mini surface-mini-obsidian" aria-hidden="true"><span class="surface-mini-bar"></span><span class="surface-mini-card"></span></span><span class="surface-card-name">Obsidian</span><span class="surface-card-sub">Default Studio</span></button>
-<button type="button" class="surface-card" data-surface="oled" aria-checked="false"><span class="surface-mini surface-mini-oled" aria-hidden="true"><span class="surface-mini-bar"></span><span class="surface-mini-card"></span></span><span class="surface-card-name">OLED Black</span><span class="surface-card-sub">Pure #000</span></button>
-<button type="button" class="surface-card" data-surface="slate" aria-checked="false"><span class="surface-mini surface-mini-slate" aria-hidden="true"><span class="surface-mini-bar"></span><span class="surface-mini-card"></span></span><span class="surface-card-name">Cinema Slate</span><span class="surface-card-sub">Cool Dusk</span></button>
-<button type="button" class="surface-card" data-surface="daylight" aria-checked="false"><span class="surface-mini surface-mini-daylight" aria-hidden="true"><span class="surface-mini-bar"></span><span class="surface-mini-card"></span></span><span class="surface-card-name">Daylight</span><span class="surface-card-sub">High Contrast</span></button>
-</div></div>
-<div class="identify-field"><span class="identify-label">Material You Seed</span>
-<div id="theme-seed-group" class="theme-swatches" role="radiogroup" aria-label="Accent color preset">
-<button type="button" class="theme-swatch active" data-seed="sky" title="Glacier Sky" aria-label="Glacier Sky" style="background:#38bdf8"></button>
-<button type="button" class="theme-swatch" data-seed="amber" title="Cinema Amber" aria-label="Cinema Amber" style="background:#f59e0b"></button>
-<button type="button" class="theme-swatch" data-seed="rose" title="Sakura Rose" aria-label="Sakura Rose" style="background:#fb7185"></button>
-<button type="button" class="theme-swatch" data-seed="emerald" title="Sage Mint" aria-label="Sage Mint" style="background:#34d399"></button>
-<button type="button" class="theme-swatch" data-seed="violet" title="Twilight Violet" aria-label="Twilight Violet" style="background:#a78bfa"></button>
-<button type="button" class="theme-swatch" data-seed="cobalt" title="Cobalt" aria-label="Cobalt" style="background:#60a5fa"></button>
-<label class="theme-custom-wrap" title="Pick custom seed color"><span class="sr-only">Custom accent color</span><input id="theme-custom-color" type="color" value="#38bdf8"></label>
-<span id="theme-seed-label" class="theme-seed-label">Glacier Sky</span>
-</div></div>
-</div>
-<div class="theme-preview-col" aria-hidden="true">
-<div class="theme-preview-head"><span class="identify-label">Live preview</span><span id="theme-saved-note" class="theme-saved-note">Saved per user</span></div>
-<div class="theme-preview-stage">
-<div class="theme-preview-nav"><span class="theme-preview-dot"></span><span class="theme-preview-pill active">Home</span><span class="theme-preview-pill">Shows</span><span class="theme-preview-pill">Films</span></div>
-<div class="theme-preview-card">
-<div class="theme-preview-thumb"><span class="theme-preview-badge">MKV</span><span class="theme-preview-progress"><span></span></span></div>
-<div class="theme-preview-meta"><span class="theme-preview-title">Featured Showcase</span><span class="theme-preview-sub">4K HDR • 68% watched</span><span class="theme-preview-cta">▶ Resume</span></div>
-</div>
-</div>
-</div>
-</div>
-<div class="identify-actions theme-actions"><button id="theme-reset" class="identify-btn identify-btn-secondary" type="button">Reset default</button><button id="theme-done" class="identify-btn identify-btn-primary" type="button">Done</button></div>
-</div>
-</div>
+<div id="theme-modal" class="identify-modal hidden" role="dialog" aria-modal="true" aria-labelledby="theme-modal-title"></div>
 <div id="viewer-picker" class="viewer-picker hidden" role="dialog" aria-modal="true" aria-labelledby="viewer-picker-title">
 <div class="viewer-panel"><h2 id="viewer-picker-title">Who's watching?</h2><div id="viewer-list" class="viewer-list"></div><p class="viewer-hint">Profiles are added and renamed in Settings.</p></div>
 </div>
@@ -321,6 +281,7 @@
 </div>
 <template id="card-template"><button class="card" type="button" role="listitem"><span class="card-thumb"><img class="thumb-img" alt="" decoding="async"><span class="card-letter"></span><span class="card-status hidden"></span><span class="card-play-overlay" aria-hidden="true"><span class="card-play-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg></span></span><span class="card-progress hidden"><span class="card-progress-fill"></span></span></span><span class="card-info"><span class="card-title"></span><span class="card-subtitle hidden"></span><span class="card-meta"><span class="card-size"></span><span class="meta-dot" aria-hidden="true">•</span><span class="card-date"></span></span></span></button></template>
 
+  <script src="/static/ui-shell.js"></script>
   <script src="/static/player-session.js"></script>
   <script src="/static/transport.js"></script>
   <script src="/static/player-menus.js"></script>

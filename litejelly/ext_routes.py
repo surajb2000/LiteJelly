@@ -365,6 +365,7 @@ class ExtRoutes:
         ext_id = str(query.get("ext", [""])[0] or "").strip()
         item_id = str(query.get("item", [""])[0] or "").strip()
         refresh = str(query.get("refresh", [""])[0] or "").strip().lower() in ("1", "true", "yes")
+        meta_only = str(query.get("meta_only", [""])[0] or "").strip().lower() in ("1", "true", "yes")
         if not ext_id or not item_id:
             h.send_api_error(HTTPStatus.BAD_REQUEST, "Missing 'ext' or 'item' parameter")
             return
@@ -383,6 +384,22 @@ class ExtRoutes:
         payload["anime"] = _rewrite_anime_images(
             app, payload["anime"], allowed_hosts=hosts, headers=img_headers, ext_id=ext_id,
         )
+        if meta_only:
+            anime = payload["anime"]
+            h.send_json({
+                "meta_only": True,
+                "meta_pending": bool(payload.get("meta_pending")),
+                "online_metadata": bool(payload.get("online_metadata")),
+                "cached_at": payload.get("cached_at") or 0,
+                "refreshing": bool(payload.get("refreshing")),
+                "episodes_enriched": any(bool(ep.get("description")) for ep in payload.get("episodes") or []),
+                "anime": {
+                    k: anime.get(k)
+                    for k in ("rating", "year", "status", "genres", "description", "banner_url", "meta_source", "mal_id")
+                    if anime.get(k) not in (None, "", [])
+                },
+            })
+            return
         for ep in payload["episodes"]:
             if ep.get("thumbnail_url", "").startswith(("http://", "https://")):
                 ep["thumbnail_url"] = _tokenize_artwork(

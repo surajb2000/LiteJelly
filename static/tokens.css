@@ -356,6 +356,30 @@ html.lj-theme-switching *, html.lj-theme-switching *::before, html.lj-theme-swit
 .lj-eq span:nth-child(3){height:9px;animation:ljEqBar 1.05s ease-in-out .35s infinite;}
 .lj-eq.is-paused span{animation:none;transform:scaleY(.4);}
 
+/* Shared account menu dropdown across /, /music, /books, and /extensions. */
+.account-caret{margin-left:6px;opacity:0.72;transition:transform var(--duration-fast) var(--ease-standard);}
+.account-chip[aria-expanded="true"] .account-caret{transform:rotate(180deg);}
+.user-menu-wrap{position:relative;}
+.user-menu{position:absolute;top:calc(100% + 10px);right:0;min-width:244px;padding:6px;border-radius:var(--radius-md);background:var(--surface-low);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--card-border);box-shadow:var(--shadow-lg);z-index:var(--z-dropdown);display:flex;flex-direction:column;overscroll-behavior:contain;transform-origin:top right;opacity:1;transform:translateY(0) scale(1);transition:opacity var(--duration-normal) var(--ease-smooth-out),transform var(--duration-normal) var(--ease-smooth-out);}
+.user-menu.hidden{display:none;}
+@starting-style{.user-menu:not(.hidden){opacity:0;transform:translateY(calc(var(--distance-small) * -1)) scale(var(--scale-medium));}}
+.user-menu-head{padding:10px var(--space-3);border-bottom:1px solid var(--card-border);margin-bottom:var(--space-1);min-width:0;}
+.user-menu-name{font-weight:700;font-size:var(--fs-control);color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.user-menu-sub{font-size:0.76rem;color:var(--text-secondary);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.user-menu-item{display:flex;align-items:center;width:100%;padding:9px var(--space-3);border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-primary);text-decoration:none;text-align:left;font-family:inherit;font-size:var(--fs-control);font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard);}
+.user-menu-item svg{flex:0 0 auto;margin-right:10px;opacity:0.78;}
+.user-menu-label{flex:1 1 auto;min-width:0;}
+.user-menu-tag{margin-left:var(--space-2);padding:2px var(--space-2);border-radius:var(--radius-pill);background:var(--surface-highest);border:1px solid var(--card-border);font-size:0.68rem;font-weight:700;color:var(--text-secondary);}
+.user-menu-item:focus{outline:none;background:var(--hover-bg-strong);box-shadow:var(--shadow-focus);}
+.user-menu-divider{height:1px;background:var(--card-border);margin:var(--space-1) var(--space-2);}
+.user-menu-danger{color:var(--danger);}
+.user-menu-danger:focus{background:var(--danger-surface);color:var(--danger-text);}
+@media (hover: hover){
+  .user-menu-item:hover{background:var(--hover-bg);}
+  .user-menu-danger:hover{background:var(--danger-surface);color:var(--danger-text);}
+}
+[data-profile="tv"] .user-menu-admin{display:none !important;}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-instant: 0.01ms;

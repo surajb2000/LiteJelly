@@ -252,15 +252,16 @@
     state.detailPollTimer = setTimeout(function () {
       state.detailPollTimer = null;
       if (token !== state.detailToken || state.view !== 'detail') { return; }
-      apiGet(detailUrl(extId, itemId)).then(function (res) {
+      apiGet(detailUrl(extId, itemId) + '&meta_only=1').then(function (res) {
         if (token !== state.detailToken || state.view !== 'detail' || !res.ok) { return; }
         var d = res.data || {};
-        if (d.cached_at && d.cached_at > prevCachedAt) {
-          renderDetail(d, extId, itemId);
-          return;
-        }
-        if (d.meta_pending === false && state.detail && state.detail.meta_pending) {
-          renderDetail(d, extId, itemId);
+        var doneMeta = d.meta_pending === false && state.detail && state.detail.meta_pending;
+        var hasNewCache = d.cached_at && d.cached_at > prevCachedAt;
+        if (hasNewCache || doneMeta) {
+          apiGet(detailUrl(extId, itemId)).then(function (full) {
+            if (token !== state.detailToken || state.view !== 'detail' || !full.ok) { return; }
+            renderDetail(full.data || {}, extId, itemId);
+          });
           return;
         }
         if (d.refreshing || d.meta_pending) {
@@ -1308,9 +1309,12 @@
         var who = d.user.display_name || d.user.username || '';
         setText($('ext-who-name'), who);
         setText($('ext-who-avatar'), who.charAt(0).toUpperCase());
-        $('ext-who').title = 'User settings for @' + d.user.username;
+        $('ext-who').title = 'User menu for @' + d.user.username;
         $('ext-who').hidden = false;
         if (d.user.role === 'admin') { $('ext-admin-link').hidden = false; }
+        if (window.LiteJelly && window.LiteJelly.shell && window.LiteJelly.shell.mountUserMenu) {
+          window.LiteJelly.shell.mountUserMenu({ anchor: $('ext-who'), user: d.user, isAdmin: d.user.role === 'admin' });
+        }
       }
       apiGet('/api/extensions').then(function (eres) {
         if (!eres.ok) {

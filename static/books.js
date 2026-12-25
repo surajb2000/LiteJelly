@@ -718,6 +718,9 @@
           $('books-who-name').textContent = name;
           $('books-who-avatar').textContent = (name || '?').charAt(0).toUpperCase();
           $('books-who').hidden = false;
+          if (window.LiteJelly && window.LiteJelly.shell && window.LiteJelly.shell.mountUserMenu) {
+            window.LiteJelly.shell.mountUserMenu({ anchor: $('books-who'), user: data.user, isAdmin: !!data.is_admin });
+          }
         }
         if (data && data.is_admin) { $('books-admin-link').hidden = false; }
       })

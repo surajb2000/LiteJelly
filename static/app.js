@@ -227,13 +227,11 @@
  let playerStats = null;
 
  // --- Utilities -------------------------------------------------------
+ const ljShell = () => (window.LiteJelly && window.LiteJelly.shell) || null;
  function formatTime(seconds) {
-   if (!isFinite(seconds) || seconds < 0) return '0:00';
-   const h = Math.floor(seconds / 3600);
-   const m = Math.floor((seconds % 3600) / 60);
-   const s = Math.floor(seconds % 60);
-   const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
-   return (h > 0 ? h + ':' : '') + mm + ':' + String(s).padStart(2, '0');
+   const sh = ljShell();
+   if (sh) return sh.formatTime(seconds);
+   return '0:00';
   }
 
  function formatDate(iso) {
@@ -658,29 +656,8 @@
    const custom = seed === 'custom' ? String(raw.custom) : '';
    const next = { surface: surface, seed: seed, custom: custom };
    state.theme = next;
-
-   const root = document.documentElement;
-   root.setAttribute('data-theme', surface);
-   const hex = seed === 'custom' ? custom : SEED_HEX[seed];
-   if (seed !== 'custom') {
-   if (seed === 'sky') root.removeAttribute('data-seed');
-   else root.setAttribute('data-seed', seed);
-   root.style.removeProperty('--accent');
-   root.style.removeProperty('--accent-secondary');
-   root.style.removeProperty('--accent-glow');
-   root.style.removeProperty('--accent-ink');
-   } else if (hex) {
-   root.setAttribute('data-seed', 'custom');
-   const rgb = parseHexRgb(hex);
-   root.style.setProperty('--accent', hex);
-   root.style.setProperty('--accent-secondary', hex);
-   if (rgb) {
-    root.style.setProperty('--accent-glow', 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',0.35)');
-    const luma = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
-    root.style.setProperty('--accent-ink', luma > 0.55 ? '#04121f' : '#ffffff');
-   }
-  }
-
+   const sh = ljShell();
+   if (sh) sh.applyTheme(next, false);
    syncThemeControls(next);
    if (!persist) return;
    try {
@@ -701,43 +678,18 @@
    return DEFAULT_THEME;
   }
 
+ function themeWhoLabel() {
+   return (state.authUser && (state.authUser.display_name || state.authUser.username))
+    || (state.viewer && state.viewer.name) || '';
+  }
+
  function syncThemeControls(theme) {
-   if (el.themeSurfaceGroup) {
-   const btns = el.themeSurfaceGroup.querySelectorAll('button[data-surface]');
-   btns.forEach(btn => {
-    const active = btn.dataset.surface === theme.surface;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-checked', active ? 'true' : 'false');
-   });
-  }
-   if (el.themeSeedGroup) {
-   const swatches = el.themeSeedGroup.querySelectorAll('button[data-seed]');
-   swatches.forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.seed === theme.seed);
-   });
-  }
-   if (el.themeCustomColor) {
-   el.themeCustomColor.value = theme.seed === 'custom' && theme.custom
-    ? theme.custom
-    : (SEED_HEX[theme.seed] || '#38bdf8');
-  }
    if (el.menuThemeTag) {
    const surfNames = { obsidian: 'Obsidian', oled: 'OLED', slate: 'Slate', daylight: 'Daylight' };
    el.menuThemeTag.textContent = surfNames[theme.surface] || 'Obsidian';
   }
-   if (el.themeSeedLabel) {
-   const seedNames = {
-    sky: 'Glacier Sky', amber: 'Cinema Amber', rose: 'Sakura Rose',
-    emerald: 'Sage Mint', violet: 'Twilight Violet', cobalt: 'Cobalt'
-   };
-   el.themeSeedLabel.textContent = theme.seed === 'custom' && theme.custom
-    ? String(theme.custom).toUpperCase()
-    : (seedNames[theme.seed] || 'Glacier Sky');
-  }
-   if (el.themeSavedNote) {
-   const who = (state.authUser && (state.authUser.display_name || state.authUser.username))
-    || (state.viewer && state.viewer.name) || '';
-   el.themeSavedNote.textContent = who ? 'Saved for ' + who : 'Saved per user';
+   if (window.LiteJelly && window.LiteJelly.themeStudio) {
+   window.LiteJelly.themeStudio.sync(theme, themeWhoLabel());
   }
   }
 
@@ -745,12 +697,39 @@
    return !!el.themeModal && !el.themeModal.classList.contains('hidden');
   }
 
+ let themeStudioPromise = null;
+ function loadThemeStudio() {
+   if (window.LiteJelly && window.LiteJelly.themeStudio) return Promise.resolve(window.LiteJelly.themeStudio);
+   if (themeStudioPromise) return themeStudioPromise;
+   if (!document.querySelector('link[href="/static/theme-studio.css"]')) {
+   const link = document.createElement('link');
+   link.rel = 'stylesheet';
+   link.href = '/static/theme-studio.css';
+   document.head.appendChild(link);
+  }
+   themeStudioPromise = new Promise((resolve, reject) => {
+   const s = document.createElement('script');
+   s.src = '/static/theme-studio.js';
+   s.async = true;
+   s.onload = () => resolve(window.LiteJelly && window.LiteJelly.themeStudio);
+   s.onerror = reject;
+   document.head.appendChild(s);
+  }).catch(() => { themeStudioPromise = null; return null; });
+   return themeStudioPromise;
+  }
+
  function openThemeModal() {
    if (!el.themeModal) return;
    state.themeReturnFocus = document.activeElement !== document.body ? document.activeElement : el.accountBtn;
-   syncThemeControls(state.theme || DEFAULT_THEME);
-   el.themeModal.classList.remove('hidden');
-   if (el.themeClose) el.themeClose.focus();
+   loadThemeStudio().then(ts => {
+   if (!ts || !el.themeModal) return;
+   ts.open(el.themeModal, {
+    getTheme: () => state.theme || DEFAULT_THEME,
+    getWho: themeWhoLabel,
+    applyTheme: applyTheme,
+    onClose: closeThemeModal
+   });
+  });
   }
 
  function closeThemeModal() {
@@ -2794,6 +2773,7 @@
    if (!plan || value === state.appliedAudioOffset) return;
    if (isExt(plan) || !state.ffmpegAvailable) return rejectAudioOffset(plan);
 
+   showToast('Applying audio offset ' + formatDelay(value) + '\u2026', 8000);
    try {
    const next = await restartStream({ adelay: value });
    if (!next) return;
@@ -3451,14 +3431,6 @@
    el.menuLogoutDivider = $('#menu-logout-divider');
    el.menuLogout = $('#menu-logout');
    el.themeModal = $('#theme-modal');
-   el.themeClose = $('#theme-close');
-   el.themeDone = $('#theme-done');
-   el.themeReset = $('#theme-reset');
-   el.themeSurfaceGroup = $('#theme-surface-group');
-   el.themeSeedGroup = $('#theme-seed-group');
-   el.themeCustomColor = $('#theme-custom-color');
-   el.themeSeedLabel = $('#theme-seed-label');
-   el.themeSavedNote = $('#theme-saved-note');
    el.authGate = $('#auth-gate');
    el.authBackLibrary = $('#auth-back-library');
    el.authProfilesView = $('#auth-profiles-view');
@@ -3623,44 +3595,8 @@
   }
 
  function glidePill(container, activeEl, instant) {
-   if (!container) return;
-   container.classList.add('pill-glider-host');
-   let glider = null;
-   for (let i = 0; i < container.children.length; i++) {
-   if (container.children[i].classList && container.children[i].classList.contains('pill-glider')) {
-    glider = container.children[i];
-    break;
-   }
-  }
-   if (!glider) {
-   glider = document.createElement('span');
-   glider.className = 'pill-glider';
-   glider.setAttribute('aria-hidden', 'true');
-   container.insertBefore(glider, container.firstChild);
-  }
-   // offsetParent is null for position:fixed hosts (the phone tab bar), so ask for boxes instead.
-   const hidden = container.classList.contains('hidden') || !container.getClientRects().length
-   || !activeEl || activeEl.classList.contains('hidden')
-   || activeEl.offsetWidth === 0 || activeEl.offsetHeight === 0;
-   if (hidden) {
-   glider.style.opacity = '0';
-   return;
-  }
-   const x = activeEl.offsetLeft;
-   const y = activeEl.offsetTop;
-   const w = activeEl.offsetWidth;
-   const h = activeEl.offsetHeight;
-   const snap = !!instant || !glider.dataset.ready;
-   if (snap) glider.style.transition = 'none';
-   glider.style.width = w + 'px';
-   glider.style.height = h + 'px';
-   glider.style.transform = 'translate3d(' + x + 'px, ' + y + 'px, 0)';
-   glider.style.opacity = '1';
-   if (snap) {
-   void glider.offsetWidth;
-   glider.style.transition = '';
-   glider.dataset.ready = '1';
-  }
+   const sh = ljShell();
+   if (sh) sh.glidePill(container, activeEl, instant);
   }
 
  function refreshPillGliders(instant) {
@@ -3904,55 +3840,6 @@
    });
   }
    if (el.authLogoutAll) el.authLogoutAll.addEventListener('click', signOutAllAccounts);
-   if (el.themeClose) el.themeClose.addEventListener('click', closeThemeModal);
-   if (el.themeModal) {
-   el.themeModal.addEventListener('click', event => {
-    if (event.target === el.themeModal) closeThemeModal();
-   });
-  }
-   if (el.themeSurfaceGroup) {
-   el.themeSurfaceGroup.addEventListener('click', event => {
-    const btn = event.target.closest('button[data-surface]');
-    if (!btn) return;
-    const cur = state.theme || DEFAULT_THEME;
-    applyTheme({ surface: btn.dataset.surface, seed: cur.seed, custom: cur.custom }, true);
-   });
-  }
-   if (el.themeSeedGroup) {
-   el.themeSeedGroup.addEventListener('click', event => {
-    const btn = event.target.closest('button[data-seed]');
-    if (!btn) return;
-    const cur = state.theme || DEFAULT_THEME;
-    applyTheme({ surface: cur.surface, seed: btn.dataset.seed, custom: '' }, true);
-   });
-  }
-   if (el.themeCustomColor) {
-   let colorTimer = null;
-   el.themeCustomColor.addEventListener('input', () => {
-    const cur = state.theme || DEFAULT_THEME;
-    const next = { surface: cur.surface, seed: 'custom', custom: el.themeCustomColor.value };
-    applyTheme(next, 'local');
-    if (colorTimer) clearTimeout(colorTimer);
-    colorTimer = setTimeout(() => {
-     colorTimer = null;
-     applyTheme(next, true);
-    }, 300);
-   });
-   el.themeCustomColor.addEventListener('change', () => {
-    if (colorTimer) {
-     clearTimeout(colorTimer);
-     colorTimer = null;
-    }
-    const cur = state.theme || DEFAULT_THEME;
-    applyTheme({ surface: cur.surface, seed: 'custom', custom: el.themeCustomColor.value }, true);
-   });
-  }
-   if (el.themeReset) {
-   el.themeReset.addEventListener('click', () => applyTheme(DEFAULT_THEME, true));
-  }
-   if (el.themeDone) {
-   el.themeDone.addEventListener('click', closeThemeModal);
-  }
    if (el.authLoginForm) el.authLoginForm.addEventListener('submit', submitAuthLogin);
    if (el.authQcRefresh) el.authQcRefresh.addEventListener('click', refreshQuickConnect);
    if (el.authPasswordToggle && el.authPassword) {

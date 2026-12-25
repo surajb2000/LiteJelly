@@ -148,27 +148,17 @@
     };
     state.theme = next;
 
-    const root = document.documentElement;
-    if (next.surface === 'obsidian') root.removeAttribute('data-theme');
-    else root.setAttribute('data-theme', next.surface);
-
     const accentHex = (next.seed === 'custom' && parseHexRgb(next.custom))
       ? next.custom
       : (SEED_HEX[next.seed] || SEED_HEX.sky);
 
-    if (next.seed !== 'custom') {
+    if (window.LiteJelly && window.LiteJelly.shell) {
+      window.LiteJelly.shell.applyTheme(next, false);
+    } else {
+      const root = document.documentElement;
+      root.setAttribute('data-theme', next.surface);
       if (next.seed === 'sky') root.removeAttribute('data-seed');
       else root.setAttribute('data-seed', next.seed);
-      root.style.removeProperty('--accent');
-      root.style.removeProperty('--accent-ink');
-      root.style.removeProperty('--accent-glow');
-    } else {
-      root.setAttribute('data-seed', 'custom');
-      const rgb = parseHexRgb(accentHex) || [56, 189, 248];
-      const lum = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
-      root.style.setProperty('--accent', accentHex);
-      root.style.setProperty('--accent-ink', lum > 0.62 ? '#0b111b' : '#f8fafc');
-      root.style.setProperty('--accent-glow', 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0.28)');
     }
 
     syncThemeControls(next, accentHex);

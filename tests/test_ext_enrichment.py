@@ -127,6 +127,48 @@ class ExternalSeriesEnrichmentTests(unittest.TestCase):
         self.assertEqual(payload["episode_title"], "Beyond the Limit")
         self.assertEqual(payload["season"], 2)
 
+    def test_details_meta_only_omits_episode_list(self):
+        from litejelly.ext_routes import ExtRoutes
+
+        sent = []
+
+        class _FakeExt:
+            def require_profile_access(self, _p, _ext):
+                return {}
+
+            def artwork_policy(self, _rec):
+                return None, {}
+
+            def details(self, _p, _ext, _item, refresh=False):
+                del refresh
+                return {
+                    "anime": {"title": "One Piece", "rating": 8.9, "poster_url": ""},
+                    "episodes": [{"id": f"ep-{i}", "title": f"Ep {i}", "description": ""} for i in range(100)],
+                    "cached_at": 12345,
+                    "refreshing": False,
+                }
+
+        class _FakeHandler:
+            app = types.SimpleNamespace(extensions=_FakeExt(), metadata=None, enricher=None)
+
+            def require_viewer(self):
+                return True, {"id": 1}
+
+            def resolve_profile(self, _raw, viewer=None):
+                del viewer
+                return 1
+
+            def send_json(self, body):
+                sent.append(body)
+
+        ExtRoutes.details(_FakeHandler(), {"ext": ["anikoto"], "item": ["/watch/one-piece"], "meta_only": ["1"]})
+        self.assertEqual(len(sent), 1)
+        body = sent[0]
+        self.assertTrue(body["meta_only"])
+        self.assertNotIn("episodes", body)
+        self.assertEqual(body["anime"]["rating"], 8.9)
+        self.assertEqual(body["cached_at"], 12345)
+
 
 if __name__ == "__main__":
     unittest.main()
