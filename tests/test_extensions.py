@@ -1151,7 +1151,8 @@ class ExtensionNetworkPolicyTests(unittest.TestCase):
                 store.close()
 
     def test_extension_skip_segments_normalization(self):
-        from litejelly.playback import _normalize_ext_skip_segments
+        from litejelly.ext_sdk import SkipSegment, VideoSource
+        from litejelly.playback import _normalize_ext_skip_segments, build_extension_payload
 
         segs = _normalize_ext_skip_segments({
             "skip_segments": [
@@ -1167,6 +1168,53 @@ class ExtensionNetworkPolicyTests(unittest.TestCase):
         self.assertEqual(segs[0], {"start": 0.0, "end": 12.0, "label": "Skip recap", "kind": "intro"})
         self.assertEqual(segs[1], {"start": 10.0, "end": 95.0, "label": "Skip intro", "kind": "intro"})
         self.assertEqual(segs[2], {"start": 1300.0, "end": 1380.0, "label": "Skip credits", "kind": "credits"})
+
+        # End-to-end through VideoSource.to_dict() and build_extension_payload()
+        # accepting both typed SkipSegment instances and plain dicts.
+        src = VideoSource(
+            url="https://cdn.example.test/master.m3u8",
+            server="HD-1",
+            format="hls",
+            skip_segments=[
+                SkipSegment(start=60, end=149, kind="intro"),
+                {"start": 1337, "end": 1420, "kind": "outro", "label": "Skip ED"},
+            ],
+        )
+        serialized = src.to_dict()
+        self.assertEqual(len(serialized["skip_segments"]), 2)
+        self.assertEqual(serialized["skip_segments"][0], {"start": 60, "end": 149, "kind": "intro"})
+
+        class _FakeExtMgr:
+            def resolve_video_sources(self, _pid, _vid):
+                return {
+                    "episode": {
+                        "ext_id": "test_ext",
+                        "item_id": "show_1",
+                        "episode_id": "ep_1",
+                        "title": "Episode 1",
+                        "series_title": "Test Show",
+                        "duration": 0.0,
+                    },
+                    "sources": [serialized],
+                    "allowed_hosts": (),
+                }
+
+            def issue_media_token(self, **_kw):
+                return "tok123"
+
+        class _FakeStore:
+            def list_ext_episode_index_for_item(self, *_a):
+                return []
+
+            def get_ext_progress(self, *_a):
+                return {}
+
+        payload = build_extension_payload(_FakeExtMgr(), 1, "ext:test_ext:ep1", {}, _FakeStore())
+        self.assertEqual(payload["skip_segments"], [
+            {"start": 60.0, "end": 149.0, "label": "Skip intro", "kind": "intro"},
+            {"start": 1337.0, "end": 1420.0, "label": "Skip ED", "kind": "credits"},
+        ])
+        self.assertFalse(payload["skip_pending"])
 
 
 if __name__ == "__main__":

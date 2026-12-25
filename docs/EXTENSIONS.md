@@ -200,6 +200,8 @@ Artwork (`poster_url`, `thumbnail_url`) is fetched through the image proxy and c
 - **`RemoteEpisode`**: `id`, `title`, `episode_number`, `season_number`, `url`, `thumbnail_url`, `duration`, `upload_date`, `scanlator`.
   - When `thumbnail_url` is set, the `/extensions` detail view renders a lazy-loaded 16:9 thumbnail beside the episode title (and hides it automatically on error).
 - **`RemoteSubtitle`**: `url`, `label`, `language`, `format` (`vtt`/`srt`/`ass`), `headers`.
+- **`SkipSegment`**: `start` (seconds), `end` (seconds), `kind` (`"intro"`, `"op"`, `"opening"`, `"recap"`, `"outro"`, `"ed"`, `"ending"`, `"credits"`), optional `label`.
+  - Normalized by LiteJelly into seek-bar markers and skip buttons during playback. Segments shorter than 2 seconds, invalid values, and duplicates are dropped.
 - **`VideoSource`**:
   - `url`: Final playable media URL (`.m3u8`, `.mp4`, `.webm`, `.mkv`) — **not** an HTML embed page.
   - `quality`: `"Auto"` for adaptive HLS playlists, or a real resolution label such as `"1080p"` / `"720p"` when returning separate stream candidates.
@@ -209,6 +211,7 @@ Artwork (`poster_url`, `thumbnail_url`) is fetched through the image proxy and c
   - `format`: `"hls"`, `"mp4"`, `"webm"`, or `"mkv"` (inferred from URL path if blank).
   - `headers`: Custom headers required by the CDN (`Referer`, `Origin`, `User-Agent`, `Cookie`, `Authorization`, `Accept`, `Accept-Language`).
   - `subtitles`: List of `RemoteSubtitle` objects.
+  - `skip_segments`: Optional list of `SkipSegment` objects (or dicts with `start`, `end`, `kind`/`type`, optional `label`).
   - `direct_ok`: Set `True` only if the browser can load `url` directly with **no** custom headers and permissive CORS. Otherwise leave `False` so LiteJelly proxies it.
 - **`ExtSetting`**: Admin-editable setting rendered automatically in **Admin → Extensions**:
   - `kind`: `"text"`, `"url"`, `"password"`, `"toggle"`, or `"select"`.

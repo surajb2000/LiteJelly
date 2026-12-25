@@ -174,6 +174,26 @@ class RemoteSubtitle:
 
 
 @dataclass
+class SkipSegment:
+    """Optional skip interval (intro, recap, outro/credits) attached to a ``VideoSource``."""
+
+    start: float
+    end: float
+    kind: str = "intro"  # intro | op | opening | recap | outro | ed | ending | credits
+    label: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "start": self.start,
+            "end": self.end,
+            "kind": self.kind,
+        }
+        if self.label:
+            out["label"] = self.label
+        return out
+
+
+@dataclass
 class VideoSource:
     """Resolved media stream candidate from an extension or hoster extractor."""
 
@@ -186,6 +206,7 @@ class VideoSource:
     direct_ok: bool = False
     server_id: str = ""
     audio_type: str = ""
+    skip_segments: list[SkipSegment | dict[str, Any]] = field(default_factory=list)
 
     def inferred_format(self) -> str:
         fmt = str(self.format or "").strip().lower()
@@ -201,6 +222,12 @@ class VideoSource:
         return "mp4"
 
     def to_dict(self) -> dict[str, Any]:
+        serialized_skips: list[dict[str, Any]] = []
+        for seg in (self.skip_segments or ()):
+            if isinstance(seg, SkipSegment):
+                serialized_skips.append(seg.to_dict())
+            elif isinstance(seg, dict):
+                serialized_skips.append(dict(seg))
         return {
             "url": self.url,
             "quality": self.quality,
@@ -211,6 +238,7 @@ class VideoSource:
             "headers": dict(self.headers),
             "subtitles": [sub.to_dict() for sub in self.subtitles],
             "direct_ok": bool(self.direct_ok),
+            "skip_segments": serialized_skips,
         }
 
 

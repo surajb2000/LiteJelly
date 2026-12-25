@@ -1794,7 +1794,7 @@
    if (!bar) return;
    while (bar.firstChild) bar.removeChild(bar.firstChild);
 
-   const duration = plan && plan.duration;
+   const duration = (plan && plan.duration > 0) ? plan.duration : displayDuration();
    const segments = (plan && plan.skip_segments) || [];
    if (!duration || !segments.length) return;
 
@@ -4128,7 +4128,10 @@
    placeSubtitleLayer();
    });
    video.addEventListener('progress', updateOSD);
-   video.addEventListener('durationchange', updateOSD);
+   video.addEventListener('durationchange', () => {
+   if (state.playback && !state.playback.duration) renderSegmentMarkers(state.playback);
+   updateOSD();
+   });
    video.addEventListener('waiting', () => {
    el.buffering.classList.remove('hidden');
    if (transport && transport.markStall) transport.markStall();
