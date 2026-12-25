@@ -233,55 +233,51 @@
   <div id="np-overlay" class="np-overlay" role="dialog" aria-modal="true" aria-label="Now playing" hidden>
     <div class="np-bg" aria-hidden="true"><img id="np-bg-img" alt=""></div>
     <div class="np-shell">
-      <div class="np-topbar">
-        <button type="button" class="icon-btn np-close" id="np-close" aria-label="Collapse player" title="Collapse">
-          <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="np-head-center">
-          <span class="np-kicker">Now playing</span>
-          <span id="np-album-top" class="np-album-top"></span>
-        </div>
-        <div class="np-top-actions">
-          <button type="button" class="icon-btn" id="np-like" aria-label="Like track" aria-pressed="false" title="Like track">
-            <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-          </button>
-          <button type="button" class="icon-btn" id="np-add-playlist" aria-label="Add to playlist" title="Add to playlist">
-            <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11M3 12h11M3 18h7"/><line x1="18" y1="14" x2="18" y2="20"/><line x1="15" y1="17" x2="21" y2="17"/></svg>
-          </button>
-          <div class="np-settings-wrap">
-            <button type="button" class="icon-btn" id="np-settings-btn" aria-label="Audio settings" aria-expanded="false" aria-controls="np-settings-pop" title="Audio settings">
-              <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2" fill="var(--surface-low)"/><circle cx="15" cy="12" r="2" fill="var(--surface-low)"/><circle cx="10" cy="17" r="2" fill="var(--surface-low)"/></svg>
+      <div class="np-grid">
+        <div class="np-stage np-stage-card lj-specular-top">
+          <div class="np-card-top">
+            <button type="button" class="icon-btn np-close" id="np-close" aria-label="Collapse player" title="Collapse">
+              <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
-            <div id="np-settings-pop" class="np-settings-pop" role="dialog" aria-label="Audio settings" hidden>
-              <div class="np-set-head">Audio settings</div>
-              <div class="np-set-row">
-                <span class="np-set-label">Crossfade</span>
-                <div id="np-crossfade-group" class="np-chip-group" role="radiogroup" aria-label="Crossfade duration">
-                  <button type="button" class="np-chip" data-cf="0" role="radio" aria-checked="false">Off</button>
-                  <button type="button" class="np-chip" data-cf="2" role="radio" aria-checked="false">2s</button>
-                  <button type="button" class="np-chip" data-cf="4" role="radio" aria-checked="false">4s</button>
-                  <button type="button" class="np-chip" data-cf="6" role="radio" aria-checked="false">6s</button>
-                  <button type="button" class="np-chip" data-cf="8" role="radio" aria-checked="false">8s</button>
+            <div class="np-top-actions">
+              <button type="button" class="icon-btn" id="np-like" aria-label="Like track" aria-pressed="false" title="Like track">
+                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+              </button>
+              <button type="button" class="icon-btn" id="np-add-playlist" aria-label="Add to playlist" title="Add to playlist">
+                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11M3 12h11M3 18h7"/><line x1="18" y1="14" x2="18" y2="20"/><line x1="15" y1="17" x2="21" y2="17"/></svg>
+              </button>
+              <div class="np-settings-wrap">
+                <button type="button" class="icon-btn" id="np-settings-btn" aria-label="Audio settings" aria-expanded="false" aria-controls="np-settings-pop" title="Audio settings">
+                  <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2" fill="var(--surface-low)"/><circle cx="15" cy="12" r="2" fill="var(--surface-low)"/><circle cx="10" cy="17" r="2" fill="var(--surface-low)"/></svg>
+                </button>
+                <div id="np-settings-pop" class="np-settings-pop" role="dialog" aria-label="Audio settings" hidden>
+                  <div class="np-set-head">Audio settings</div>
+                  <div class="np-set-row">
+                    <span class="np-set-label">Crossfade</span>
+                    <div id="np-crossfade-group" class="np-chip-group" role="radiogroup" aria-label="Crossfade duration">
+                      <button type="button" class="np-chip" data-cf="0" role="radio" aria-checked="false">Off</button>
+                      <button type="button" class="np-chip" data-cf="2" role="radio" aria-checked="false">2s</button>
+                      <button type="button" class="np-chip" data-cf="4" role="radio" aria-checked="false">4s</button>
+                      <button type="button" class="np-chip" data-cf="6" role="radio" aria-checked="false">6s</button>
+                      <button type="button" class="np-chip" data-cf="8" role="radio" aria-checked="false">8s</button>
+                    </div>
+                  </div>
+                  <div class="np-set-row">
+                    <span class="np-set-label">Normalize (ReplayGain)</span>
+                    <div id="np-replaygain-group" class="np-chip-group" role="radiogroup" aria-label="ReplayGain volume normalization">
+                      <button type="button" class="np-chip" data-rg="off" role="radio" aria-checked="false">Off</button>
+                      <button type="button" class="np-chip" data-rg="track" role="radio" aria-checked="false">Track</button>
+                      <button type="button" class="np-chip" data-rg="album" role="radio" aria-checked="false">Album</button>
+                    </div>
+                  </div>
+                  <div class="np-set-toggle-row">
+                    <span class="np-set-label">Spectrum visualizer</span>
+                    <button type="button" id="np-viz-toggle" class="np-opt-btn is-active" aria-pressed="true">On</button>
+                  </div>
                 </div>
-              </div>
-              <div class="np-set-row">
-                <span class="np-set-label">Normalize (ReplayGain)</span>
-                <div id="np-replaygain-group" class="np-chip-group" role="radiogroup" aria-label="ReplayGain volume normalization">
-                  <button type="button" class="np-chip" data-rg="off" role="radio" aria-checked="false">Off</button>
-                  <button type="button" class="np-chip" data-rg="track" role="radio" aria-checked="false">Track</button>
-                  <button type="button" class="np-chip" data-rg="album" role="radio" aria-checked="false">Album</button>
-                </div>
-              </div>
-              <div class="np-set-toggle-row">
-                <span class="np-set-label">Spectrum visualizer</span>
-                <button type="button" id="np-viz-toggle" class="np-opt-btn is-active" aria-pressed="true">On</button>
               </div>
             </div>
           </div>
-        </div>
-      </div>
-      <div class="np-grid">
-        <div class="np-stage np-stage-card lj-specular-top">
           <div class="np-art lj-img-outline" id="np-cover"></div>
           <div class="np-meta">
             <h2 id="np-title">—</h2>

@@ -3,50 +3,18 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
-## 0.10.11 — 2026-12-25
-- Added smooth live sibling shifting (opening the drop slot as you drag) and automatic edge scrolling when dragging tracks near the top or bottom of the **Up Next** queue.
-
-## 0.10.10 — 2026-12-25
-- Fixed synced lyrics highlighting and smooth center-scrolling in full-screen **Now Playing** (removed the stale `npTab === 'lyrics'` guard left over from the removed pill toggle and supported `[mm:ss:xx]` LRC timestamps).
-- Matched Stitch **Now Playing** transport icons (`replay_10`, `forward_10` circular SVGs instead of `-10`/`+10` text, and `volume_up` icon flanking the volume slider).
-- Enabled full-screen **Now Playing** keyboard controls even when buttons have focus: `ArrowLeft`/`ArrowRight` (±10 s seek), `ArrowUp`/`ArrowDown` (±5 % volume, preserving `ArrowUp`/`ArrowDown` queue reordering on drag handles), and `M` (mute).
-
-## 0.10.9 — 2026-12-25
-- Removed the hardcoded `LRC` badge from the Music Now Playing **Synced Lyrics** header.
-
-## 0.10.8 — 2026-12-25
-- Persisted the active Music play queue order and current track in `localStorage` (`lj_music_queue_v1`, scoped by user) so refreshing `/music` restores the full queue instead of dropping back to only the last song (still paused without autoplaying).
-
-## 0.10.7 — 2026-12-25
-- Replaced track numbers in the **Up Next** queue with the Stitch 6-dot drag handle (`drag_indicator`) so you can reorder queued tracks by dragging (mouse or touch) or pressing `ArrowUp`/`ArrowDown` on the handle without interrupting the currently playing track.
-
-## 0.10.6 — 2026-12-25
-- Fixed the mini-player volume popover closing when moving the cursor upward toward the vertical slider (removed the stacking-context trap beneath the top seek overlay and added a seamless hover bridge).
-
-## 0.10.5 — 2026-12-25
-- Removed the excess bottom gap between **Top artists** and the footer on `/music` and reserved mini-player footer clearance only while the mini-player bar is visible.
-
-## 0.10.4 — 2026-12-25
-- Moved shared `.hero-play` / `.hero-browse` button styles into `tokens.css` so Music Spotlight, Album, and Playlist hero buttons match Home hero buttons identically (`8px` radius, icons, shadows, hover/focus states).
-- Cleaned up Music track rows to match Stitch: removed circular borders from row action buttons (now bare `playlist_play` & `playlist_add` ghost icons), right-aligned compact `FLAC` format pills next to duration, and stretched the playing/selected highlight across the entire row (including right-side actions and Up Next rows).
-- Replaced the primitive native `<select>` dropdowns in the Now Playing audio settings popover with Cinema Obsidian segmented pill selectors (`Crossfade`, `Normalize`, `Visualizer`) that stay open and apply immediately when clicked.
-
-## 0.10.3 — 2026-12-25
-- Aligned the **Music Hub (`/music`)** and **Now Playing** screens with the *Media Server UI Polish* Stitch designs:
-  - Added a dedicated **Songs** tab for the full A–Z chunked track list and capped **Quick tracks** on **Listen Now** to 4 songs so **Recently added albums**, **Playlists & mixes**, and **Top artists** stay visible without long scrolling.
-  - Cleaned up the compact mini-player bar (removed Lyrics, Queue, and Expand buttons; clicking any open space on the bar opens full-screen Now Playing) and clipped its top progress bar flush inside the rounded border.
-  - Removed the download button and redundant Up Next/Lyrics pill toggle from full-screen **Now Playing**, replaced the `+` icon with matching `playlist_add` icons, moved Crossfade/Normalize/Visualizer into a top-right `tune` settings popover, and scaled artwork/spacing so the full player fits cleanly on `1280×720` screens.
-  - Added sleek theme-matched custom scrollbars across Music views and drawers.
-
-## 0.10.2 — 2026-12-25
-- Added the shared bottom server footer (`LiteJelly v<version>` + `● Server online` status pill) across Home, Music, Books, Sign-In, Who's Watching, and Admin Setup, replacing the raw host/IP string on Sign-In.
-- Completed the Stitch **Music Hub (`/music`)** redesign: `Listen Now` discovery tab with Recently Added filter, elevated Quick Tracks card, Recently Added Albums rail, Playlists & Mixes 2×2 mosaic rail with `+ New playlist` card, Top Artists circular rail, floating mini-player with top edge seek bar, quick Like button, and hover vertical volume popover.
-- Upgraded **Music Now Playing** to display **Synced Lyrics** and **Up Next** stacked simultaneously on desktop alongside the cover stage and live spectrum visualizer.
-- Completed the Stitch **Books & Comics Hub (`/books`)** & **EPUB reader** redesign: added the profile-wide **Bookmarks** tab (`Library` / `Series` / `Bookmarks`), moved sorting into the `All books & comics` header above a 6-column 2:3 cover grid, added format badges to CBZ as well as EPUB/PDF, green finished indicators, 2-line titles, and themed the EPUB reader with Cinema Obsidian cards and hanging-punctuation blockquotes.
-- Refined the **Home Hero Carousel** eyebrow (`Slide X of Y`) and metadata chips, and deduplicated Music album/artist/playlist card builders.
-
 ## 0.10.1 — 2026-12-25
 - Fixed update changelog parsing on Windows by reading `git` command output explicitly as UTF-8 instead of the system code page.
+- Added the shared bottom server footer (`LiteJelly v<version>` + `● Server online` status pill) across Home, Music, Books, Sign-In, Who's Watching, and Admin Setup, replacing the raw host/IP string on Sign-In.
+- Completed the Stitch **Music Hub (`/music`)** & **Now Playing** redesign:
+  - Added `Listen Now` discovery tab (Recently Added filter, spotlight banner, elevated **Quick tracks** capped at 4 songs, Recently Added Albums rail, Playlists & Mixes 2×2 mosaic rail with `+ New playlist` card, Top Artists circular rail) and a dedicated **Songs** tab for the full A–Z chunked track list.
+  - Cleaned up the floating mini-player bar (removed Lyrics, Queue, and Expand buttons; clicking any open space opens Now Playing; clipped the top progress bar flush inside the border) and fixed the hover vertical volume popover closing when moving toward the slider.
+  - Upgraded full-screen **Now Playing** to stack **Synced Lyrics** and **Up Next** alongside the cover stage and live spectrum visualizer, removed the outer `NOW PLAYING` topbar and moved collapse/like/playlist/settings actions inside the top of the cover card for more vertical room, removed the download button, redundant Up Next/Lyrics pill toggle, and hardcoded `LRC` badge, and replaced native `<select>` dropdowns in the `tune` popover with segmented Cinema Obsidian pill selectors (`Crossfade`, `Normalize`, `Visualizer`).
+  - Matched Stitch transport icons (`replay_10`, `forward_10`, `volume_up`), fixed synced lyrics highlighting and smooth center-scrolling (including `[mm:ss:xx]` LRC timestamps), and enabled keyboard shortcuts even while controls have focus (`ArrowLeft`/`ArrowRight` ±10 s, `ArrowUp`/`ArrowDown` ±5 % volume, `M` mute).
+  - Replaced queue numbers in **Up Next** with the 6-dot drag handle (`drag_indicator`) featuring smooth live sibling shifting, automatic edge scrolling, and keyboard `ArrowUp`/`ArrowDown` reordering; persisted the active play queue order in `localStorage` across page reloads (restored paused without autoplaying).
+  - Shared `.hero-play` / `.hero-browse` button styles via `tokens.css`, removed circular borders from row action buttons, right-aligned compact `FLAC` format pills, stretched full-row selection highlights, removed excess bottom padding above the `/music` footer, and added sleek theme-matched custom scrollbars.
+- Completed the Stitch **Books & Comics Hub (`/books`)** & **EPUB reader** redesign: added the profile-wide **Bookmarks** tab (`Library` / `Series` / `Bookmarks`), moved sorting into the `All books & comics` header above a 6-column 2:3 cover grid, added format badges to CBZ as well as EPUB/PDF, green finished indicators, 2-line titles, and themed the EPUB reader with Cinema Obsidian cards and hanging-punctuation blockquotes.
+- Refined the **Home Hero Carousel** eyebrow (`Slide X of Y`) and metadata chips, and deduplicated Music album/artist/playlist card builders.
 
 ## 0.10.0 — 2026-12-25
 - Added `trusted_proxies` IP/CIDR allowlist in `config.json` so `X-Forwarded-Proto` is only honored from configured reverse proxies (Quick Connect QR URLs and OAuth redirect URIs).

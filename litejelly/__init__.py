@@ -1,3 +1,3 @@
 """LiteJelly - a dependency-free local media server."""
 
-__version__ = "0.10.11"
+__version__ = "0.10.1"

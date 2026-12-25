@@ -57,7 +57,7 @@ _AUDIT_JS = """() => {
       }
     }
   }
-  for (const bar of document.querySelectorAll('header, .reader-bar, .np-topbar, .queue-head')) {
+  for (const bar of document.querySelectorAll('header, .reader-bar, .np-card-top, .queue-head')) {
     const s = window.getComputedStyle(bar);
     if (s.display === 'none' || s.visibility === 'hidden') continue;
     const r = bar.getBoundingClientRect();

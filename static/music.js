@@ -1717,7 +1717,6 @@
     }
     renderArt($('mp-cover'), track.has_cover ? track.id : '', track.title, false);
     if ($('np-title')) { $('np-title').textContent = track.title; }
-    if ($('np-album-top')) { $('np-album-top').textContent = track.album || ''; }
     if ($('np-artist')) { $('np-artist').textContent = track.artist + ' \u00b7 ' + track.album; }
     syncLikeButton(track);
     if ($('np-quality')) {
@@ -2330,7 +2329,7 @@
   function wireNowPlayingDrag() {
     var overlay = $('np-overlay');
     if (!overlay) { return; }
-    var handle = overlay.querySelector('.np-topbar');
+    var handle = overlay.querySelector('.np-card-top');
     if (!handle) { return; }
     var startY = null;
     var dy = 0;
