@@ -78,6 +78,8 @@ This document outlines the architectural standards, code quality conventions, an
 - Fast input seeking (`-ss` before `-i`) must be used for streaming transcodes.
 - Pass the requested seek time unchanged. Snapping it onto a keyframe makes FFmpeg rewind to the previous one, and an open-GOP keyframe list cannot be trusted as entry points.
 - Add `-noaccurate_seek` whenever the video is stream-copied. Accurate seek trims audio to the exact timestamp while copied video starts at a keyframe, which splits them by up to a whole GOP.
+- Piped MP4 has two layouts, so MediaSource requests carry `mse=1`. MediaSource needs real start times in `tfdt` (an edit list's leading gap stalls it); a plain `<video src>` needs edit lists (Chrome reads negative composition offsets about 70 ms off). Check A/V changes against output, not just arguments: `RealOutputTests` in `tests/test_avsync.py`.
+- Every HLS request names its player (`client`, `seq`), and the player releases it on leaving, so an unwatched encode never holds a transcode slot. A new player path must do the same.
 
 ### 5. Database Conventions (`litejelly.store`)
 - SQLite must always run with `PRAGMA journal_mode=WAL` for concurrent read/write support across threads.

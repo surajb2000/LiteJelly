@@ -172,6 +172,11 @@ class CapacityLimiter:
             self._active += 1
             return True
 
+    def full(self) -> bool:
+        """True when a new stream would have to wait."""
+        with self._condition:
+            return self._active >= self._limit
+
     def release(self) -> None:
         """Release one occupied slot and wake a waiting stream."""
         with self._condition:

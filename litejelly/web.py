@@ -173,6 +173,21 @@ def _query_seconds(handler, query, name: str) -> float | None:
     return max(0.0, value)
 
 
+_HLS_CLIENT_RE = re.compile(r"^[a-z0-9]{8,64}$")
+
+
+def _hls_client(client, seq) -> tuple[str, int]:
+    """A player's id and request number, or ("", 0) when either is unusable."""
+    try:
+        number = int(seq)
+    except (TypeError, ValueError, OverflowError):
+        return "", 0
+    client = str(client or "")
+    if number < 0 or not _HLS_CLIENT_RE.match(client):
+        return "", 0
+    return client, number
+
+
 def _refuse_constant(name: str):
     """json.loads accepts Infinity and NaN; nothing here should."""
     raise ValueError(f"{name} is not a number")
@@ -512,6 +527,7 @@ class Application:
             ("GET", "/media/stream"): Routes.stream,
             ("GET", "/media/transcode"): Routes.transcode,
             ("GET", "/media/hls/session"): Routes.hls_session,
+            ("POST", "/api/hls/release"): Routes.hls_release,
             ("GET", "/music"): MusicRoutes.music_page,
             ("GET", "/music/"): MusicRoutes.music_page,
             ("GET", "/api/music/library"): MusicRoutes.library,
@@ -1178,6 +1194,7 @@ class Routes:
             return
 
         cmd, label = playback.build_stream(app.tools, app.config, video, path, query, start)
+        app.hls.reclaim_if_full()
         h.pump_process(cmd, label=label)
 
     @staticmethod
@@ -1208,6 +1225,7 @@ class Routes:
         stream_key, info, quality, audio_index, audio_mode, plan, burn_index, delay_ms = (
             playback.hls_stream_key(app.tools, app.config, video, path, query)
         )
+        client, seq = _hls_client(query.get("client", [""])[0], query.get("seq", [""])[0])
         try:
             sess = app.hls.ensure_session(
                 video.id, stream_key, anchor,
@@ -1217,6 +1235,7 @@ class Routes:
                     audio_delay_ms=delay_ms, info=info,
                     audio_index=audio_index, audio_mode=audio_mode,
                 ),
+                client=client, seq=seq,
             )
         except RuntimeError as exc:
             h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, str(exc))
@@ -1237,6 +1256,22 @@ class Routes:
             "audio_start_pts": sess.audio_start_pts,
             "av_delta_ms": sess.av_delta_ms,
         })
+
+    @staticmethod
+    def hls_release(h, query):
+        """A player has left its HLS stream, so the encoder need not keep its slot."""
+        if h.cross_site_write():
+            return
+        ok, _viewer = h.require_viewer()
+        if not ok:
+            return
+        body = h.read_json_body()
+        if body is None:
+            return
+        client, seq = _hls_client(body.get("client"), body.get("seq"))
+        if client:
+            h.app.hls.release(client, seq)
+        h.send_json({"ok": True})
 
     @staticmethod
     def hls_asset(h, path: str, query):

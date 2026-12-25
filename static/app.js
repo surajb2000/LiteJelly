@@ -2754,10 +2754,19 @@
    }
   }
 
+ // Streams the server does not transcode cannot be shifted, so the menu must not claim it.
+ function rejectAudioOffset(plan) {
+   state.audioOffset = state.appliedAudioOffset;
+   saveVideoTiming(plan.id);
+   renderTimingMenu();
+   showToast('Audio delay is not available for this stream', 3000);
+  }
+
  async function applyAudioOffset() {
    const plan = state.playback;
    const value = state.audioOffset;
    if (!plan || value === state.appliedAudioOffset) return;
+   if (isExt(plan) || !state.ffmpegAvailable) return rejectAudioOffset(plan);
 
    try {
    const next = await restartStream({ adelay: value });

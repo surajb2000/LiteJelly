@@ -28,6 +28,16 @@ from .codecs import (
 log = logging.getLogger("litejelly.ffmpeg")
 
 KEYFRAME_CACHE_LIMIT = 500
+AUDIO_SAMPLE_RATE = 48000
+MIN_AUDIO_DELAY_MS = 0.5
+
+# The player reads MediaSource start times from tfdt, so each track's real start has to
+# be written there; an edit list's leading gap stalls MediaSource altogether.
+MSE_MOVFLAGS = ("frag_keyframe+empty_moov+default_base_moof"
+                "+frag_discont+negative_cts_offsets")
+# Chrome's progressive demuxer reads negative composition offsets about 70 ms off, so
+# <video src> gets edit lists instead.
+PROGRESSIVE_MOVFLAGS = "frag_keyframe+delay_moov+default_base_moof"
 
 
 # Keep ffmpeg from flashing a console window on Windows.
@@ -396,14 +406,19 @@ class FFmpegTools:
     def plan_playback(self, info: MediaInfo, allow_hevc_direct: bool = False,
                       quality: QualityLevel | None = None,
                       audio_index: int | None = None,
-                      audio_mode: str = "off") -> PlaybackPlan:
+                      audio_mode: str = "off",
+                      audio_delay_ms: float = 0.0) -> PlaybackPlan:
         """Pick the cheapest playback path the browser will accept."""
         plan = self._natural_plan(info, allow_hevc_direct, audio_index)
 
-        # Levelling is a filter, and a filter needs the audio rebuilt.
-        if (self.available and AUDIO_MODES.get(audio_mode or "off")
+        # Levelling and manual delay are filters, and a filter needs the audio rebuilt.
+        levelling = bool(AUDIO_MODES.get(audio_mode or "off"))
+        delayed = abs(audio_delay_ms) > MIN_AUDIO_DELAY_MS
+        if (self.available and (levelling or delayed)
                 and info.audio_codec and plan.audio_action == "copy"):
-            detail = plan.reason if plan.mode != "direct" else "Levelling dialogue"
+            detail = plan.reason
+            if plan.mode == "direct":
+                detail = "Levelling dialogue" if levelling else "Adjusting audio delay"
             plan = PlaybackPlan("remux" if plan.video_action == "copy" else plan.mode,
                                 plan.video_action, "encode", detail, False)
 
@@ -566,6 +581,7 @@ class FFmpegTools:
         info: MediaInfo | None = None,
         audio_index: int | None = None,
         audio_mode: str = "off",
+        negative_ts: str = "make_zero",
     ) -> list[str]:
         """Build the shared input, mapping, codec, and audio filter args for FFmpeg streams."""
         keep_source = quality is not None and quality.id == "original"
@@ -588,10 +604,13 @@ class FFmpegTools:
             cmd += ["-ss", f"{start:.3f}"]
         cmd += ["-i", str(path)]
 
-        cmd += _stream_mapping_args(burn_subtitle_index, keep_source, scale, audio_index)
+        # Map the track the plan was made for: the file's default is not always the first.
+        track = info.audio(audio_index) if info is not None else None
+        cmd += _stream_mapping_args(burn_subtitle_index, keep_source, scale,
+                                    track.index if track is not None else audio_index)
         cmd += self._stream_video_args(plan, settings, info, burning, keep_source, max_rate, scale)
         cmd += _stream_audio_args(plan, settings, burning, audio_delay_ms, audio_mode)
-        cmd += ["-avoid_negative_ts", "make_zero", "-max_muxing_queue_size", "1024"]
+        cmd += ["-avoid_negative_ts", negative_ts, "-max_muxing_queue_size", "1024"]
         return cmd
 
     def build_stream_command(
@@ -606,19 +625,24 @@ class FFmpegTools:
         info: MediaInfo | None = None,
         audio_index: int | None = None,
         audio_mode: str = "off",
+        mse: bool = False,
     ) -> list[str]:
-        """Build an ffmpeg command producing a fragmented MP4 on stdout."""
+        """Build an ffmpeg command producing a fragmented MP4 on stdout.
+
+        ``mse`` selects the layout for MediaSource rather than ``<video src>``.
+        """
         cmd = self._stream_prefix(
             path, plan, settings, start=start,
             burn_subtitle_index=burn_subtitle_index, quality=quality,
             audio_delay_ms=audio_delay_ms, info=info,
             audio_index=audio_index, audio_mode=audio_mode,
+            negative_ts="make_non_negative" if mse else "make_zero",
         )
         cmd += [
             # Measured: frag_keyframe alone gave one fragment per GOP (10 s on
             # the reference clip); MSE cannot play a fragment until it is whole.
             "-frag_duration", str(FRAGMENT_MICROSECONDS),
-            "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+            "-movflags", MSE_MOVFLAGS if mse else PROGRESSIVE_MOVFLAGS,
             "-f", "mp4",
             "pipe:1",
         ]
@@ -789,18 +813,21 @@ def _stream_audio_args(plan: PlaybackPlan, settings, burning: bool,
         "-c:a", settings.audio_codec,
         "-b:a", settings.audio_bitrate,
         "-ac", "2",
-        "-ar", "48000",
+        "-ar", str(AUDIO_SAMPLE_RATE),
     ]
     # Copied video keeps source timestamps while the audio is rebuilt,
     # so pad/trim the audio to stay locked to the video clock.
     filters = []
     if not burning:
         filters.append("aresample=async=1")
-        if audio_delay_ms > 0.5:
-            filters.append(f"adelay={audio_delay_ms:.0f}:all=1")
-        elif audio_delay_ms < -0.5:
-            filters.append(f"atrim=start={abs(audio_delay_ms) / 1000:.3f}")
-            filters.append("asetpts=PTS-STARTPTS")
+    if audio_delay_ms > MIN_AUDIO_DELAY_MS:
+        filters.append(f"adelay={audio_delay_ms:.0f}:all=1")
+    elif audio_delay_ms < -MIN_AUDIO_DELAY_MS:
+        # Drop the first samples but keep the track's own start time: trimming by
+        # timestamp does nothing, or far too much, when audio does not start at zero.
+        samples = round(-audio_delay_ms * AUDIO_SAMPLE_RATE / 1000)
+        filters += [f"aresample={AUDIO_SAMPLE_RATE}", f"atrim=start_sample={samples}",
+                    f"asetpts=PTS-{samples}/SR/TB"]
     leveller = AUDIO_MODES.get(audio_mode or "off", "")
     if leveller:
         filters.append(leveller)

@@ -27,13 +27,13 @@ VIDEO = {
 
 MEDIA_CLOCK = """
 (() => {
-  const media = { time: 0, paused: true, width: 1920, height: 816, source: '', loads: [] };
+  const media = { time: 0, paused: true, ready: 4, width: 1920, height: 816, source: '', loads: [] };
   window.fixtureMedia = media;
   Object.defineProperties(HTMLMediaElement.prototype, {
     currentTime: { get() { return media.time; }, set(value) { media.time = value; } },
     paused: { get() { return media.paused; } },
     duration: { get() { return 600; } },
-    readyState: { get() { return 4; } },
+    readyState: { get() { return media.ready; } },
     buffered: { get() { return { length: 0 }; } },
     src: { get() { return media.source; }, set(value) { media.source = value; } }
   });
@@ -110,12 +110,14 @@ class PlayerTests(unittest.TestCase):
         self.held_plans = False
         self.held_seeks = False
         self.without_clock_guard = False
+        self.stall_watch_ms = 0
+        self.hung_streams = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.context.route("**/*", self.respond)
 
     def tearDown(self):
         """Keep failure evidence and reject unexpected application exceptions."""
-        for pending in (self.pending_plans, self.pending_seeks):
+        for pending in (self.pending_plans, self.pending_seeks, self.hung_streams):
             while pending:
                 route, _data = pending.pop()
                 route.abort()
@@ -153,6 +155,10 @@ class PlayerTests(unittest.TestCase):
                     guard = "if (state.restartAt !== null) return state.restartAt;"
                     self.assertEqual(source.count(guard), 1)
                     source = source.replace(guard, "")
+                if self.stall_watch_ms and relative == "transport.js":
+                    limit = "const STALL_WATCH_MS = 10000;"
+                    self.assertEqual(source.count(limit), 1)
+                    source = source.replace(limit, f"const STALL_WATCH_MS = {self.stall_watch_ms};")
                 payload = source.encode("utf-8")
             mimetypes.add_type("application/wasm", ".wasm")
             route.fulfill(status=200, body=payload,
@@ -230,10 +236,17 @@ class PlayerTests(unittest.TestCase):
             return
         elif parsed.path == "/api/skip":
             data = {"skip_segments": [], "skip_pending": False}
+        elif parsed.path == "/media/transcode":
+            self.hung_streams.append((route, parse_qs(parsed.query)))
+            return
+        elif parsed.path == "/api/hls/release":
+            data = {"ok": True}
         elif parsed.path == "/media/hls/session":
             anchor = float(query.get("anchor", [0])[0])
             self.hls_sessions = getattr(self, "hls_sessions", [])
-            self.hls_sessions.append({"ss": query.get("ss", ["0"])[0], "anchor": anchor})
+            self.hls_sessions.append({"ss": query.get("ss", ["0"])[0], "anchor": anchor,
+                                      "client": query.get("client", [""])[0],
+                                      "seq": query.get("seq", [""])[0]})
             data = {
                 "ok": True, "run_id": f"run{len(self.hls_sessions):013d}",
                 "anchor": anchor, "playlist_url": f"/media/hls/run{len(self.hls_sessions):013d}/stream.m3u8",
@@ -1093,6 +1106,42 @@ class PlayerTests(unittest.TestCase):
             inst.emit('hlsError', { fatal: true, type: 'networkError', details: 'fragLoadError', response: { code: 410 } });
         }""")
         self.page.wait_for_function("() => window.hlsInstances && window.hlsInstances.length === 3")
+
+        # Every request names this tab, and leaving the player hands the encoder back.
+        self.assertEqual({s["client"] for s in self.hls_sessions}, {self.hls_sessions[0]["client"]})
+        self.assertRegex(self.hls_sessions[0]["client"], r"^[a-z0-9]{8,64}$")
+        self.assertEqual([s["seq"] for s in self.hls_sessions], ["1", "2", "3"])
+        self.assertNotIn("/api/hls/release", self.requests)
+        with self.page.expect_request("**/api/hls/release"):
+            self.page.locator("#player-back-btn").dispatch_event("click")
+
+    def test_a_stream_that_has_sent_nothing_is_retried_from_the_resume_point(self):
+        # Waiting for a free transcode slot outlasts the stall watchdog, and the
+        # element still reads zero, which used to restart the film from the start.
+        self.stall_watch_ms = 300
+        self.playback_override = {
+            "mode": "remux", "native_seek": False, "exact_seek": False,
+            "mime": 'video/mp4; codecs="flac"', "url": "/media/transcode?id=fixture",
+        }
+        self.page.add_init_script("""
+            window.fixtureMedia.ready = 0;
+            URL.createObjectURL = () => 'blob:fixture';
+            window.MediaSource = class {
+              static isTypeSupported() { return true; }
+              constructor() { this.readyState = 'open'; }
+              addEventListener(name, fn) { if (name === 'sourceopen') setTimeout(fn, 0); }
+              addSourceBuffer() {
+                return { updating: false, addEventListener() {}, removeEventListener() {} };
+              }
+            };
+        """)
+        self.page.goto(ORIGIN)
+        with self.page.expect_request("**/media/transcode?*"):
+            self.page.locator("#hero-play").click()
+        self.page.wait_for_timeout(350)
+        with self.page.expect_request("**/media/transcode?*") as retry:
+            self.page.locator("#video-player").dispatch_event("waiting")
+        self.assertIn("ss=120.00", retry.value.url)
 
     def test_jassub_renders_ass_canvas_and_falls_back_cleanly(self):
         self.playback_subtitles = [

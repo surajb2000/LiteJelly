@@ -73,7 +73,8 @@ def _selection(tools: FFmpegTools, config: Config, path: Path, query: dict
     quality = resolve_quality(query.get("quality", [""])[0])
     audio_index = _audio_index(info, query)
     audio_mode = _audio_mode(query)
-    plan = tools.plan_playback(info, config.allow_hevc_direct, quality, audio_index, audio_mode)
+    plan = tools.plan_playback(info, config.allow_hevc_direct, quality, audio_index, audio_mode,
+                               _audio_delay_ms(info, None, query))
     return info, quality, audio_index, audio_mode, plan
 
 
@@ -192,6 +193,7 @@ def build_stream(tools: FFmpegTools, config: Config, video: Video, path: Path,
         burn_subtitle_index=burn_index, quality=quality,
         audio_delay_ms=_audio_delay_ms(info, plan, query), info=info,
         audio_index=audio_index, audio_mode=audio_mode,
+        mse=query.get("mse", [""])[0] == "1",
     )
     return command, f"{video.name} @ {start:.0f}s ({plan.mode}/{quality.id})"
 

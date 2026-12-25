@@ -62,7 +62,7 @@
       sessData = { ok: true, playlist_url: plan.hls_url, anchor: 0 };
     } else {
       try {
-        const resp = await fetch(hlsSessionUrl(plan, point.ss, point.landing), {
+        const resp = await fetch(hlsSessionUrl(plan, point.ss, point.landing) + ctx.hlsRequestParams(), {
           cache: 'no-store',
           signal: operation.signal
         });
@@ -135,6 +135,7 @@
         isBuffered: ctx.isBuffered,
         nativeHlsSupported: ctx.nativeHlsSupported,
         teardownHls: ctx.teardownHls,
+        hlsRequestParams: ctx.hlsRequestParams,
         fallbackFromHls: ctx.fallbackFromHls,
         recordChunkMetrics: ctx.recordChunkMetrics,
         resolveLanding: ctx.resolveLanding,

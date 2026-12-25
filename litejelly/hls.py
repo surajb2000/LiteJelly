@@ -23,6 +23,10 @@ log = logging.getLogger("litejelly.hls")
 
 HLS_SEGMENT_SECONDS = 4
 IDLE_TIMEOUT_SECONDS = 300.0
+# When every slot is taken, an encode unread for this long belongs to a player that
+# vanished without releasing it. A live player reloads its playlist far more often.
+RECLAIM_IDLE_SECONDS = 60.0
+MAX_CLIENTS = 256
 KEEP_BEHIND_SEGMENTS = 12
 REAPER_INTERVAL_SECONDS = 5.0
 WAIT_POLL_SECONDS = 0.08
@@ -328,6 +332,8 @@ class HlsManager:
         self._forget_stream = forget_stream or (lambda _proc: None)
         self._lock = threading.Lock()
         self._sessions: dict[str, HlsSession] = {}
+        # player id -> (latest request number, run it is watching, or "" once released)
+        self._clients: dict[str, tuple[int, str]] = {}
         self._stop = threading.Event()
         self._reaper: threading.Thread | None = None
         self._load_existing()
@@ -392,12 +398,64 @@ class HlsManager:
 
     def _stop_session_process(self, sess: HlsSession, reason: str = "") -> None:
         with self._lock:
-            if reason and not sess.stopped_reason:
-                sess.stopped_reason = reason
             proc = sess.proc
-        if proc is not None and proc.poll() is None:
+            running = proc is not None and proc.poll() is None
+            if reason and running and not sess.stopped_reason:
+                sess.stopped_reason = reason
+        if running:
             log.debug("Stopping HLS session %s (%s)", sess.run_id, reason or "stopped")
             terminate_process(proc)
+
+    def _watched(self, run_id: str) -> bool:
+        return any(held == run_id for _seq, held in self._clients.values())
+
+    def _stop_if_unwatched(self, run_id: str, reason: str) -> None:
+        """Free the slot of an encode that no player is watching any more."""
+        with self._lock:
+            sess = self._sessions.get(run_id)
+            if sess is None or not sess.is_active() or self._watched(run_id):
+                return
+        self._stop_session_process(sess, reason=reason)
+
+    def _claim(self, client: str, seq: int, run_id: str) -> str | None:
+        """Record what a player is watching and return what it watched before.
+
+        None means the request is older than one already seen, or already released.
+        """
+        with self._lock:
+            latest, previous = self._clients.get(client, (-1, ""))
+            if seq < latest or (seq == latest and not previous):
+                return None
+            self._remember(client, seq, run_id)
+        return previous
+
+    def _remember(self, client: str, seq: int, run_id: str) -> None:
+        """Store a player's state, forgetting the least recently heard from. Needs the lock."""
+        self._clients.pop(client, None)
+        self._clients[client] = (seq, run_id)
+        while len(self._clients) > MAX_CLIENTS:
+            self._clients.pop(next(iter(self._clients)))
+
+    def release(self, client: str, seq: int) -> None:
+        """A player left every stream it asked for up to request number ``seq``."""
+        with self._lock:
+            latest, held = self._clients.get(client, (-1, ""))
+            if seq < latest:
+                return
+            self._remember(client, seq, "")
+        self._stop_if_unwatched(held, "viewer left")
+
+    def reclaim_if_full(self) -> None:
+        """If no transcode slot is free, stop the encode that has gone longest unread."""
+        if not self.tools.transcode_sem.full():
+            return
+        now = time.time()
+        with self._lock:
+            idle = [s for s in self._sessions.values()
+                    if s.is_active() and now - s.last_access > RECLAIM_IDLE_SECONDS]
+        if idle:
+            self._stop_session_process(min(idle, key=lambda s: s.last_access),
+                                       reason="slot needed by another viewer")
 
     def _maybe_parse_pts(self, sess: HlsSession) -> None:
         if sess.parsed_pts:
@@ -435,17 +493,32 @@ class HlsManager:
         stream_key: str,
         anchor: float,
         cmd_factory: Callable[[Path], list[str]],
+        client: str = "",
+        seq: int = 0,
     ) -> HlsSession:
-        """Return a reusable session or spawn a new FFmpeg HLS process."""
+        """Return a reusable session or spawn a new FFmpeg HLS process.
+
+        ``client`` and ``seq`` identify the player and its request, so whatever it
+        was watching before can give its transcode slot back.
+        """
         if self._stop.is_set() or not self.tools.available:
             raise RuntimeError("FFmpeg is not available for HLS streaming")
 
         run_id = self.make_run_id(video_id, stream_key, anchor)
+        if client:
+            previous = self._claim(client, seq, run_id)
+            if previous is None:
+                raise RuntimeError("This playback was already closed")
+            if previous != run_id:
+                self._stop_if_unwatched(previous, "viewer moved on")
         stale_same_stream: list[HlsSession] = []
+        dying: HlsSession | None = None
 
         with self._lock:
             existing = self._sessions.get(run_id)
-            if existing is not None and not existing.failed and (existing.is_active() or existing.complete):
+            if existing is not None and existing.stopped_reason and not existing.complete:
+                dying = self._sessions.pop(run_id)
+            elif existing is not None and not existing.failed and (existing.is_active() or existing.complete):
                 has_data = (existing.output_dir / "init.mp4").is_file() or existing.is_active()
                 if has_data:
                     existing.last_access = time.time()
@@ -455,15 +528,20 @@ class HlsManager:
                 self._sessions.pop(run_id, None)
 
             for other_id, other in list(self._sessions.items()):
-                if other.stream_key == stream_key and other_id != run_id and other.is_active():
+                if (other.stream_key == stream_key and other_id != run_id
+                        and other.is_active() and not self._watched(other_id)):
                     stale_same_stream.append(other)
 
+        if dying is not None:
+            # Wait for it to exit, or its last writes land in the new run's folder.
+            self._stop_session_process(dying)
         for stale in stale_same_stream:
             self._stop_session_process(stale, reason="replaced by seek")
 
         self._enforce_quota()
         self._ensure_reaper()
 
+        self.reclaim_if_full()
         if not self.tools.transcode_sem.acquire(timeout=15.0):
             raise RuntimeError("Too many concurrent transcodes")
 
@@ -507,6 +585,9 @@ class HlsManager:
                 name=f"hls-{run_id}",
                 daemon=True,
             ).start()
+            if client:
+                # The player may have left while this request waited for a slot.
+                self._stop_if_unwatched(run_id, "viewer left")
             return sess
         finally:
             if acquired:
@@ -523,7 +604,7 @@ class HlsManager:
                     if sum(len(c) for c in stderr_chunks) < 16384:
                         stderr_chunks.append(chunk)
             code = proc.wait()
-            output_ok = code == 0 and sess.output_dir.is_dir()
+            output_ok = code == 0 and not sess.stopped_reason and sess.output_dir.is_dir()
             with self._lock:
                 if code != 0 and not self._stop.is_set():
                     err_text = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()

@@ -7,18 +7,23 @@ refactor cannot quietly reintroduce them.
 Run with:  python -m unittest discover -s tests
 """
 
+import array
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from litejelly.config import TranscodeSettings
+from litejelly.config import Config, TranscodeSettings
 from litejelly.ffmpeg import (FFmpegTools, MediaInfo, PlaybackPlan, resolve_quality,
                               stream_mime)
-from litejelly.playback import _audio_delay_ms
+from litejelly.hls import parse_fmp4_start_pts
+from litejelly.playback import _audio_delay_ms, build_stream
 
 
 def _tools():
@@ -161,8 +166,12 @@ class AudioFilterTests(unittest.TestCase):
 
     def test_negative_offset_trims_the_front(self):
         filters = self._filters(audio_delay_ms=-250.0)
-        self.assertIn("atrim=start=0.250", filters)
-        self.assertIn("asetpts=PTS-STARTPTS", filters)
+        self.assertIn("atrim=start_sample=12000", filters)
+        self.assertIn("asetpts=PTS-12000/SR/TB", filters)
+
+    def test_delay_still_applies_while_burning_in_subtitles(self):
+        self.assertIn("adelay=250",
+                      self._filters(audio_delay_ms=250.0, burn_subtitle_index=0))
 
     def test_copied_audio_is_never_filtered(self):
         cmd = self.tools.build_stream_command(
@@ -428,7 +437,7 @@ class MseStreamTests(unittest.TestCase):
     def test_fragments_are_time_bounded(self):
         # Measured: frag_keyframe alone gave 7 fragments for a 60 s clip with a
         # 10 s GOP; with -frag_duration 2000000 it gave 31.
-        cmd = self.tools.build_stream_command(Path("m.mkv"), COPY_PLAN, self.settings)
+        cmd = self.tools.build_stream_command(Path("m.mkv"), COPY_PLAN, self.settings, mse=True)
         self.assertEqual(_arg_after(cmd, "-frag_duration"), "2000000")
         self.assertIn("empty_moov", _arg_after(cmd, "-movflags"))
         self.assertIn("default_base_moof", _arg_after(cmd, "-movflags"))
@@ -506,6 +515,81 @@ class MseStreamTests(unittest.TestCase):
         self.assertEqual(stream_mime(self._info(profile="", level=0), copy_both,
                                      self.settings),
                          'video/mp4; codecs="avc1.640028, mp4a.40.2"')
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+class RealOutputTests(unittest.TestCase):
+    """What ffmpeg actually delivers. The argument checks above passed while the
+    wrong track played, the delay did nothing and late audio lost its offset."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.dir = Path(folder.name)
+        cls.tools = FFmpegTools(cls.dir)
+        video = ["-f", "lavfi", "-i", "color=black:s=160x90:r=24:d=6"]
+        # One beep a second in, so trimming the start cannot remove it.
+        beep = "aevalsrc='between(mod(t,2),1,1.125)*sin(2*PI*1000*t)':s=48000:d=6"
+        h264 = ["-c:v", "libx264", "-preset", "veryfast", "-bf", "3", "-pix_fmt", "yuv420p"]
+        cls._make("aac.mkv", video + ["-f", "lavfi", "-i", beep] + h264 + ["-c:a", "aac"])
+        cls._make("late.mkv", video + ["-itsoffset", "1.5", "-f", "lavfi", "-i", beep]
+                  + h264 + ["-c:a", "aac"])
+        cls._make("two.mkv", video
+                  + ["-f", "lavfi", "-i", "sine=f=440:d=6", "-f", "lavfi", "-i", "sine=f=1000:d=6",
+                     "-map", "0", "-map", "1", "-map", "2"] + h264
+                  + ["-c:a", "aac", "-disposition:a:0", "0", "-disposition:a:1", "default"])
+
+    @classmethod
+    def _make(cls, name, args):
+        subprocess.run([cls.tools.ffmpeg, "-v", "error", "-nostdin", "-y", *args,
+                        str(cls.dir / name)], check=True, capture_output=True)
+
+    def _stream(self, name, **query):
+        """The bytes a player receives for this request."""
+        command, _label = build_stream(
+            self.tools, Config(), SimpleNamespace(id="v", name=name), self.dir / name,
+            {key: [str(value)] for key, value in query.items()}, 0.0)
+        return subprocess.run(command, check=True, capture_output=True).stdout
+
+    def _samples(self, blob):
+        """Mono 48 kHz audio on the file's own timeline, silence-padded from zero."""
+        output = self.dir / "out.mp4"
+        output.write_bytes(blob)
+        raw = subprocess.run(
+            [self.tools.ffmpeg, "-v", "error", "-nostdin", "-i", str(output), "-vn",
+             "-af", "aresample=48000:async=1:first_pts=0", "-ac", "1", "-f", "s16le", "-"],
+            check=True, capture_output=True).stdout
+        return array.array("h", raw)
+
+    def _onset(self, name, **query):
+        samples = self._samples(self._stream(name, **query))
+        loudest = max(samples)
+        return next(i for i, value in enumerate(samples) if value > loudest // 4) / 48000
+
+    def test_the_default_track_is_played_even_when_it_is_not_first(self):
+        samples = self._samples(self._stream("two.mkv"))[48000:96000]
+        rising = sum(1 for a, b in zip(samples, samples[1:]) if a < 0 <= b)
+        self.assertAlmostEqual(rising, 1000, delta=10)
+
+    def test_delay_applies_to_audio_that_would_have_been_copied(self):
+        for name in ("aac.mkv", "late.mkv"):
+            base = self._onset(name)
+            for delay in (300, -300):
+                with self.subTest(name=name, delay=delay):
+                    self.assertAlmostEqual(self._onset(name, adelay=delay) - base,
+                                           delay / 1000, delta=0.05)
+
+    def test_each_track_keeps_its_start_time_for_media_source(self):
+        # Read with the app's own parser: MediaSource and the player use tfdt,
+        # which used to be zero for every track whatever the file said.
+        for name, audio_lag in (("aac.mkv", 0.0), ("late.mkv", 1.5)):
+            with self.subTest(name=name):
+                video, audio, _delta = parse_fmp4_start_pts(self._stream(name, mse=1))
+                self.assertAlmostEqual(audio - video, audio_lag, delta=0.05)
+
+    def test_late_audio_stays_late_for_a_plain_video_element(self):
+        self.assertAlmostEqual(self._onset("late.mkv") - self._onset("aac.mkv"), 1.5, delta=0.05)
 
 
 if __name__ == "__main__":

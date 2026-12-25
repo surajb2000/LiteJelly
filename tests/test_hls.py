@@ -324,6 +324,72 @@ class HlsUnitTests(unittest.TestCase):
             mgr.close()
 
 
+class HlsSlotTests(unittest.TestCase):
+    """An encode nobody is watching must not keep its transcode slot."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        tools = FFmpegTools(ROOT, transcode_slots=2)
+        tools.ffmpeg = "/usr/bin/ffmpeg"
+        self.mgr = HlsManager(Path(folder.name), tools)
+        self.addCleanup(self.mgr.close)
+        self.procs = []
+        patcher = mock.patch("litejelly.hls.popen_quiet", side_effect=self._spawn)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _spawn(self, cmd, **_kwargs):
+        self.procs.append(_FakeProc(Path(cmd[-1]).parent, hang=True))
+        return self.procs[-1]
+
+    def _play(self, key, client, seq, anchor=0.0):
+        return self.mgr.ensure_session(
+            "vid", key, anchor, lambda d: ["ffmpeg", str(d / "stream.m3u8")],
+            client=client, seq=seq)
+
+    def _running(self):
+        return [proc.poll() is None for proc in self.procs]
+
+    def test_changing_quality_repeatedly_never_runs_out_of_slots(self):
+        for seq, quality in enumerate(("720p", "480p", "360p", "720p"), start=1):
+            session = self._play(quality, "viewer01", seq)
+        self.assertEqual(self._running(), [False, False, False, True])
+        self.assertTrue(session.is_active())
+
+    def test_a_shared_encode_stops_only_when_its_last_viewer_leaves(self):
+        self._play("720p", "viewer01", 1)
+        self._play("720p", "viewer02", 1)
+        self.mgr.release("viewer01", 1)
+        self.assertEqual(self._running(), [True])
+        self.mgr.release("viewer02", 1)
+        self.assertEqual(self._running(), [False])
+
+    def test_two_viewers_of_one_film_do_not_stop_each_other(self):
+        self._play("720p", "viewer01", 1, anchor=0.0)
+        self._play("720p", "viewer02", 1, anchor=600.0)
+        self.assertEqual(self._running(), [True, True])
+
+    def test_a_late_release_cannot_stop_a_newer_stream(self):
+        self._play("720p", "viewer01", 1)
+        self._play("480p", "viewer01", 2)
+        self.mgr.release("viewer01", 1)
+        self.assertEqual(self._running(), [False, True])
+
+    def test_a_request_overtaken_by_its_release_starts_nothing(self):
+        self.mgr.release("viewer01", 1)
+        with self.assertRaises(RuntimeError):
+            self._play("720p", "viewer01", 1)
+        self.assertEqual(self.procs, [])
+
+    def test_a_vanished_viewers_encode_is_reclaimed_when_slots_run_out(self):
+        gone = self._play("720p", "viewer01", 1)
+        self._play("480p", "viewer02", 1)
+        gone.last_access -= 120
+        self._play("360p", "viewer03", 1)
+        self.assertEqual(self._running(), [False, True, True])
+
+
 class HlsHttpTests(unittest.TestCase):
     """HTTP contract, permissions, and Admin cache settings tests."""
 
@@ -518,6 +584,23 @@ class HlsHttpTests(unittest.TestCase):
                 cookie=viewer_cookie,
             )
             self.assertEqual(st, 410)
+
+        # A player leaving releases its encoder, and only a same-origin request may.
+        with mock.patch.object(self.app.tools, "probe", return_value=fake_info), \
+             mock.patch("litejelly.hls.popen_quiet", side_effect=_fake_hung):
+            st, _, _ = self._req(
+                "GET", f"/media/hls/session?id={self.anime_video.id}&ss=20&anchor=20"
+                "&client=tabviewer1&seq=1", cookie=viewer_cookie,
+            )
+            self.assertEqual(st, 200)
+        self.assertIsNone(hung[-1].poll())
+        st, _, _ = self._req("POST", "/api/hls/release", {"client": "tabviewer1", "seq": 1})
+        self.assertEqual(st, 401)
+        st, _, _ = self._req(
+            "POST", "/api/hls/release", {"client": "tabviewer1", "seq": 1}, cookie=viewer_cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertIsNotNone(hung[-1].poll())
 
 
 if __name__ == "__main__":

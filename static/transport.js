@@ -18,6 +18,29 @@
     return new Promise(done => setTimeout(done, ms));
   }
 
+  // Tells the server which HLS stream this tab is on, so leaving it frees the encoder.
+  const hlsClient = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  let hlsSeq = 0;
+  let hlsHeld = false;
+
+  function hlsRequestParams() {
+    hlsHeld = true;
+    return '&client=' + hlsClient + '&seq=' + (++hlsSeq);
+  }
+
+  function releaseHls() {
+    if (!hlsHeld) return;
+    hlsHeld = false;
+    const body = JSON.stringify({ client: hlsClient, seq: hlsSeq });
+    if (navigator.sendBeacon) {
+      navigator.sendBeacon('/api/hls/release', new Blob([body], { type: 'application/json' }));
+    } else if (window.fetch) {
+      fetch('/api/hls/release', { method: 'POST', body: body, keepalive: true }).catch(() => {});
+    }
+  }
+
+  window.addEventListener('pagehide', releaseHls);
+
   function preference() {
     try { return localStorage.getItem('litejelly_transport') || 'auto'; }
     catch (err) { return 'auto'; }
@@ -75,7 +98,7 @@
   }
 
   // Inspect initial ISO-BMFF moov + moof boxes to measure real stream start PTS
-  // after FFmpeg -avoid_negative_ts make_zero and B-frame reordering.
+  // after FFmpeg timestamp shifting and B-frame reordering.
   function parseMp4Offsets(bytes) {
     const tracks = {};
     let seenMoov = false;
@@ -391,6 +414,7 @@
 
     function teardown() {
       teardownHls();
+      releaseHls();
       session.cancel('stream');
       mse.serial++;
       if (mse.reader) { try { mse.reader.cancel(); } catch (err) { /* already closed */ } }
@@ -606,8 +630,14 @@
       const reqStart = Date.now();
       let gotFirstByte = false;
       try {
-        response = await fetch(streamUrl(plan, point.ss), { cache: 'no-store', signal: operation.signal });
-        if (!response.ok || !response.body) throw new Error('HTTP ' + response.status);
+        // mse=1: MediaSource needs a different MP4 layout from a plain <video src>.
+        response = await fetch(streamUrl(plan, point.ss) + '&mse=1', { cache: 'no-store', signal: operation.signal });
+        if (!response.ok || !response.body) {
+          if (response.status === 503) {
+            deps.showToast('The server is busy transcoding. Waiting for a free slot\u2026', 5000);
+          }
+          throw new Error('HTTP ' + response.status);
+        }
       } catch (err) {
         if (serial !== mse.serial || !active()) return;
         if (bufferedAhead() > 0.5 || streamMayReconnect()) {
@@ -739,7 +769,8 @@
       if (Date.now() - mse.lastData < STALL_WATCH_MS) { watchStall(); return; }
       metrics.stallChecks++;
       metrics.lastStallCheckAt = Date.now();
-      const target = deps.displayTime();
+      // Nothing loaded yet means the element still reads zero, not the resume point.
+      const target = video.readyState ? deps.displayTime() : (session.target || 0);
       const operation = session.next('source');
       resolveVerifiedLanding(plan, target, false, operation, mse.serial).then(point => {
         if (!session.current(operation) || !active() || video.paused) return;
@@ -770,6 +801,7 @@
       state.hlsFailures = (state.hlsFailures || 0) + 1;
       metrics.lastFallback = reason || 'hls fallback';
       teardownHls();
+      releaseHls();
       if (window.console && console.warn) console.warn('HLS fallback: ' + reason);
       if (!plan) return;
       if (plan.ext_hls_vod) {
@@ -833,6 +865,7 @@
         isBuffered: isBuffered,
         nativeHlsSupported: nativeHlsSupported,
         teardownHls: teardownHls,
+        hlsRequestParams: hlsRequestParams,
         fallbackFromHls: fallbackFromHls,
         recordChunkMetrics: recordChunkMetrics,
         resolveLanding: deps.resolveLanding,
