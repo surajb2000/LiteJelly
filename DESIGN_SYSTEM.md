@@ -1,8 +1,8 @@
 # LiteJelly Design System — **Cinema Obsidian**
 
-> **Product Focus:** Personal multi-surface media server (Films, Shows, Anime, Live Player OSD, Per-User Profiles `/user`, Admin Console `/admin`) serving 10-foot Smart TVs, mobile phones, and desktop browsers from lightweight local servers (Linux, macOS, Windows, Android Termux).
-> **Architecture Constraint:** Zero runtime build tools (`npm`, Vite, Tailwind); strict offline `'self'` Content Security Policy; Chrome 60+ baseline with `@supports` progressive enhancements; strict bundle budgets in [tests/test_architecture.py](file:///home/suraj/LiteJelly/tests/test_architecture.py).
-> **Centralized Token Source:** [static/tokens.css](file:///home/suraj/LiteJelly/static/tokens.css)
+> **Product Focus:** Personal multi-surface media server (Films, Shows, Anime, Music, Books & Comics, Extensions, Live Player OSD, Per-User Profiles `/user`, Admin Console `/admin`) serving 10-foot Smart TVs, mobile phones, and desktop browsers from lightweight local servers (Linux, macOS, Windows, Android Termux).
+> **Architecture Constraint:** Zero runtime build tools (`npm`, Vite, Tailwind); strict offline `'self'` Content Security Policy; modern evergreen browser baseline (Chrome/Edge 90+, Firefox 90+, Safari 15+) with `@supports` progressive enhancements; strict bundle budgets (`500 KB` raw / `120 KB` gzipped) in [tests/test_architecture.py](./tests/test_architecture.py).
+> **Centralized Token Source:** [static/tokens.css](./static/tokens.css)
 
 ---
 
@@ -139,4 +139,36 @@ Limit each primary region (Hero, Modal Footer, Form Bar) to **one Primary CTA**;
    - **Emphasized / Spring-like (`--ease-emphasized`: `cubic-bezier(0.22, 1, 0.36, 1)`):** `.pill-glider` sliding indicator (`220ms`), modal/OSD entrances (`260ms`–`320ms`).
    - **Exit (`--ease-exit`: `cubic-bezier(0.4, 0, 1, 1)`):** Closures and dismissals run faster (`140ms`, `exit-faster-than-enter`) than openings (`220ms`–`300ms`).
 2. **Performance & GPU-Only Rules:** Animate solely `transform` and `opacity` (plus `width`/`height` only on the single isolated `.pill-glider`). Never animate `top`, `left`, `margin`, or `padding` on scrolling cards or dense lists.
-3. **Reduced Motion:** `@media (prefers-reduced-motion: reduce)` inside [static/tokens.css](file:///home/suraj/LiteJelly/static/tokens.css) collapses `--duration-*` tokens to `0.01ms` so pill glides, shimmers, and modal fades become instantaneous without disabling functionality.
+3. **Reduced Motion:** `@media (prefers-reduced-motion: reduce)` inside [static/tokens.css](./static/tokens.css) collapses `--duration-*` tokens to `0.01ms` so pill glides, shimmers, and modal fades become instantaneous without disabling functionality.
+
+---
+
+## 8. UI Craft & Visual Polish Standards
+
+Every page and component must follow these practical craft standards:
+
+1. **Fewer Alignment Lines:** Lock topbars, hero copy, rail headers, card grids, and settings rows to shared `--safe-x` gutters and vertical column starts instead of drifting across mismatched offsets.
+2. **All Shades Same Hue:** Keep every neutral surface, divider, and recessed container in a theme on a single undertone (Obsidian cool slate, OLED neutral black, Daylight sky-tinted light). Never mix hard-coded warm grays or raw hex colors into CSS files.
+3. **Single-Line Buttons:** Every button, pill, and chip uses `white-space: nowrap` and concise 1–3 word labels so controls never wrap onto two lines.
+4. **Eased Scrim Gradients:** Use multi-stop eased gradients (5–7 stops) on hero backdrops, player OSD scrims, and Music ambient headers so dark/light transitions never show hard bands.
+5. **Slashed Zeros & Tabular Numbers in Code/Data:** Pair `--font-mono` with `font-variant-numeric: slashed-zero tabular-nums` for `#player-stats`, Quick-Connect pairing codes, bitrates, timestamps, and filesystem paths.
+6. **Fade Overlaps as a Group:** When fading containers with overlapping translucent children (OSD, modals, Up-Next, Music Now Playing), animate opacity on the parent group with `isolation: isolate` rather than fading children individually.
+7. **Highlights & `1px` Image Outlines:** Give media posters, episode stills, and album covers a `1px` inset outline (`rgba(255, 255, 255, 0.1)` in dark themes, `rgba(0, 0, 0, 0.1)` in Daylight — never tinted with accent colors). Use concentric radii (`outer radius = inner radius + padding`) when nested layers share a tight inset.
+8. **Shadows for Elevation, Tinted on Color:** Use subtle hue-tinted shadows (`--shadow-accent`, cover-derived glows) beneath colored CTAs and album art, and cool-dark shadows beneath neutral cards. Keep `border: 1px solid transparent` under shadow-only rings so Forced Colors mode still renders edges.
+9. **Keep the Focus Ring:** Never suppress `:focus-visible` without `--shadow-focus`. Keyboard and 3-meter TV D-pad focus must always be unmistakable.
+10. **Nothing Scrolls Sideways:** Zero page-level horizontal overflow across phone (`360px`), desktop, and 720p/1080p TVs. Use `overflow-x: clip` (avoid `overflow-x: hidden` on `html, body` since it interferes with `position: sticky` and `IntersectionObserver`). Only intentional rails and nav strips scroll horizontally.
+11. **Full Screens in `svh`:** Size full-viewport containers (`#player`, `.np-overlay`, `#auth-gate`, readers) with `100vh` fallback followed by `100svh` so mobile browser toolbars never clip bottom controls.
+12. **No Thin Small Text:** Never combine weights `< 400` with small sizes. Keep badges and metadata at weight `600`–`700`, minimum `12px` on desktop/mobile and `19px` on TV.
+13. **Hover & Overlay Containment:** Wrap hover-only rules in `@media (hover: hover)` so touch taps never leave sticky hover states, and apply `overscroll-behavior: contain` to all scrollable dialogs, drawers, and menus.
+14. **Optical Alignment & Icon Consistency:** Match SVG icon strokes to adjacent text weight (`1.5px`–`2px`), use `currentColor` exclusively (never hard-coded fill/stroke hexes), and optically nudge asymmetric icons (e.g., play triangles).
+15. **Action-First Copy & Contextual Details:** Write direct, calm labels and errors that explain what to do next; reserve danger styling strictly for irreversible actions. Keep `<meta name="theme-color">` synced to the active theme, and apply `hanging-punctuation: first last` progressively to EPUB blockquotes.
+
+---
+
+## 9. Shared UI Shell & Component Reuse Contract
+
+All hubs (`/`, `/music`, `/books`, `/extensions`, `/user`, `/admin`) must share one visual and behavioral shell:
+
+* **Tokens & Chrome:** Shared topbar, brand mark, segmented `.pill-glider`, button variants (`.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.btn-danger`, `.icon-btn`), and account dropdown live in `static/tokens.css` (plus shared JS helpers in `static/ui-shell.js` as pages are consolidated).
+* **No Per-Page Re-Implementations:** Do not copy-paste `glide()`, `initHeader()`, `applyTheme()`, or custom `.xxx-btn` variants into page scripts/stylesheets. Fix or extend the shared helper once so every hub benefits together.
+* **Three-Footprint Parity:** Every hub must respect `data-profile="phone" | "desktop" | "tv"` and support keyboard / TV remote D-pad navigation.

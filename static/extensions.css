@@ -10,6 +10,8 @@ html, body {
   background: var(--bg);
   color: var(--text-primary);
   min-height: 100vh;
+  min-height: 100svh;
+  overflow-x: clip;
 }
 
 /* rem stays at the browser default, as on the library page, so the shared header matches. */
@@ -25,15 +27,7 @@ a {
 [hidden] {
   display: none !important;
 }
-
-.ambient-glow {
-  position: fixed;
-  inset: 0 0 auto 0;
-  height: 360px;
-  pointer-events: none;
-  background: radial-gradient(ellipse 80% 70% at 50% 0%, var(--accent-tint), transparent 70%);
-  z-index: 0;
-}
+/* Ambient dual glow inherited from static/tokens.css */
 
 /* --- Header: a copy of the library's #topbar rules (style.css) so moving
  * between Home and Extensions never shifts or restyles it. Keep in sync. */

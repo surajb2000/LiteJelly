@@ -1,23 +1,33 @@
-# 🛠️ LiteJelly Coding Guidelines & Architecture Principles
+# LiteJelly Coding Guidelines & Architecture Principles
 
 This document outlines the architectural standards, code quality conventions, and security rules for contributing to **LiteJelly**.
 
+### Documentation Map
+
+| Audience | Document |
+| --- | --- |
+| **Users & Self-Hosters** | [README.md](./README.md) · [UI Guide (28 screenshots)](./docs/ui-guide/README.md) · [Extensions Guide](./docs/EXTENSIONS.md) |
+| **Developers & Contributors** | [CONTRIBUTING.md](./CONTRIBUTING.md) · [CHANGELOG.md](./CHANGELOG.md) |
+| **Designers & Frontend** | [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md) · [static/tokens.css](./static/tokens.css) |
+| **AI Coding Agents** | [AGENTS.md](./AGENTS.md) · [.github/copilot-instructions.md](./.github/copilot-instructions.md) |
+
 ---
 
-## 🧭 Core Engineering Philosophy
+## Core Engineering Philosophy
 
 1. **Zero Runtime Dependencies**:
    - The LiteJelly server must run directly on any standard Python 3.10+ installation with **zero pip dependencies**.
-   - Do not add packages to `requirements.txt` for server operation. Everything must use Python's rich standard library (`http.server`, `sqlite3`, `subprocess`, `threading`, `dataclasses`, `pathlib`, etc.).
+   - Do not add required packages to `requirements.txt` for server operation (only optional enhancements that degrade cleanly when absent). Everything must use Python's standard library (`http.server`, `sqlite3`, `subprocess`, `threading`, `dataclasses`, `pathlib`, etc.).
    - Optional browser-test dependencies live in `tools/requirements-browser.txt`, separate from runtime code and the default tests. Before installing any tool, package, browser or virtual environment on a developer's machine, stop, summarize the need, and obtain explicit approval.
 2. **Zero Frontend Build Steps**:
    - The frontend must remain 100% vanilla HTML5, modern CSS3, and ES6+ JavaScript.
    - No `npm`, `node_modules`, Webpack, Vite, or frontend frameworks (React, Vue, etc.).
-   - Total TV/library frontend payload must stay within the enforced budget in `tests/test_architecture.py` (480 KB uncompressed / 120 KB gzipped, excluding self-hosted fonts).
+   - Total TV/library frontend payload must stay within the enforced budget in `tests/test_architecture.py` (`500 KB` uncompressed / `120 KB` gzipped, excluding self-hosted fonts).
+   - **Reuse shared UI code across hubs:** Consume `static/tokens.css` and shared helpers rather than duplicating `glide()`, `initHeader()`, `applyTheme()`, topbar CSS, or bespoke per-page button classes across `/`, `/music`, `/books`, `/extensions`, `/user`, and `/admin`.
 3. **Low-Spec Device First (10-Foot UI)**:
    - Always optimize for budget smart TVs (such as 32-inch 720p screens with 512 MB – 1 GB RAM running Cloud TV Lite or older Android TV).
    - Every interactive element must be fully usable via TV remote D-pad (Arrow keys + Enter + Back).
-   - Avoid heavy DOM reflows, complex CSS filters, or memory-heavy animations that drop frames on low-end ARM processors.
+   - Avoid heavy DOM reflows, complex CSS filters, or memory-heavy animations that drop frames on low-end ARM processors. Follow the craft rules in [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md).
 
 ---
 

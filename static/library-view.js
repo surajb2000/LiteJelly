@@ -592,11 +592,65 @@
    };
   }
 
+  let heroSlides = [];
+  let heroIndex = 0;
+  let heroTimer = null;
+  let heroControlsBound = false;
+
+  function stopHeroTimer() {
+   if (heroTimer) {
+    clearInterval(heroTimer);
+    heroTimer = null;
+   }
+  }
+
+  function startHeroTimer() {
+   stopHeroTimer();
+   if (heroSlides.length <= 1) return;
+   try {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+   } catch (e) {}
+   heroTimer = setInterval(() => {
+    if (document.hidden || el.hero.classList.contains('hidden')) return;
+    if (el.hero.matches && (el.hero.matches(':hover') || el.hero.matches(':focus-within'))) return;
+    showHeroSlide((heroIndex + 1) % heroSlides.length);
+   }, 9000);
+  }
+
+  function buildHeroDeck(pool) {
+   const ranked = pool.ranked || [];
+   if (!ranked.length) return [];
+   const deck = [];
+   const seenKeys = {};
+   const addItem = (video, tag) => {
+    if (!video || deck.length >= 6) return;
+    const key = video.series_id || video.id;
+    if (seenKeys[key]) return;
+    seenKeys[key] = true;
+    deck.push({ video: video, rewatch: pool.rewatch, tag: tag });
+   };
+   // 1. Lead with recently added items that have artwork, then blend top-ranked picks.
+   const recent = ranked.slice().sort((a, b) => (b.modified_ts || 0) - (a.modified_ts || 0));
+   const recentWithArt = recent.filter(v => v.has_backdrop || v.has_poster);
+   (recentWithArt.length ? recentWithArt : recent).slice(0, 2).forEach(v => addItem(v, 'recent'));
+   ranked.slice(0, 12).forEach(v => addItem(v, 'top'));
+   return deck;
+  }
+
   function heroSubject(pool) {
-   const shortlist = pool.ranked.slice(0, Math.min(8, pool.ranked.length));
-   if (!shortlist.length) return null;
-   const day = Math.floor(Date.now() / 86400000);
-   return { video: shortlist[day % shortlist.length], rewatch: pool.rewatch };
+   const deck = buildHeroDeck(pool);
+   if (!deck.length) return null;
+   let start = 0;
+   if (deck.length > 1) {
+    let prevId = '';
+    try { prevId = sessionStorage.getItem('lj_hero_last') || ''; } catch (e) {}
+    const seed = Math.floor(Date.now() / 60000);
+    start = seed % deck.length;
+    if (prevId && deck[start].video.id === prevId) {
+     start = (start + 1) % deck.length;
+    }
+   }
+   return { video: deck[start].video, rewatch: pool.rewatch, deck: deck, startIndex: start };
   }
 
   function firstEpisodeOf(seriesId) {
@@ -626,49 +680,43 @@
    target.replaceChildren(frag);
   }
 
-  function renderHero(pool) {
-   const subject = heroSubject(pool);
-   if (!subject) {
-    state.heroVideoId = '';
-    el.hero.classList.add('hidden');
-    return null;
-   }
-
-   const video = subject.video;
+  function paintHeroSlide(slide, idx, total) {
+   const video = slide.video;
    state.heroVideoId = video.id;
+   try { sessionStorage.setItem('lj_hero_last', video.id); } catch (e) {}
    el.hero.classList.remove('hidden');
-   // Not "Suggested": the pick is ranked by artwork and rotated by the day,
-   // and there is no signal about taste anywhere in it.
-   el.heroEyebrow.textContent = subject.rewatch ? 'Watch it again'
+   // Honest eyebrow label (never claims taste-based recommendation).
+   const baseEyebrow = slide.rewatch ? 'Watch it again'
     : (video.series_id ? 'Show you have not started'
      : (video.category === 'unrecognized' ? 'Unrecognized file' : 'Film you have not started'));
+   el.heroEyebrow.textContent = total > 1
+    ? baseEyebrow + ' \u00b7 ' + (idx + 1) + ' / ' + total
+    : baseEyebrow;
    el.heroTitle.textContent = video.title || video.name;
 
    const rating = video.imdb_rating != null ? video.imdb_rating : video.rating;
    const bits = [];
    if (video.year) bits.push(video.year);
    if (video.category === 'anime') bits.push('Anime');
+   else if (video.category === 'shows') bits.push('Show');
    renderMetaLine(el.heroMeta, rating, bits);
 
    el.heroPlot.textContent = '';
    loadHeroPlot(video);
 
-   // "Play first episode" has to mean the first one, not whichever copy of
-   // the show happened to sort to the top.
    const target = video.series_id ? firstEpisodeOf(video.series_id) : video;
    el.heroPlay.textContent = video.series_id ? '\u25b6  Play first episode' : '\u25b6  Play';
    el.heroPlay.onclick = () => openVideo(target.id);
 
-   // Series open their episode view; films open their details & cast page.
    el.heroBrowse.classList.toggle('hidden', !video.series_id && video.category !== 'movies');
    el.heroBrowse.textContent = video.series_id ? 'Episodes' : 'Details';
    el.heroBrowse.onclick = () => video.series_id
     ? openSeries(video.series_id)
     : openMovie(video.id);
 
-   // The poster is portrait, so it gets its own card rather than being
-   // stretched across the backdrop.
-   if (video.has_poster) {
+   // Full-bleed Stitch Hero: let widescreen backdrop shine unobstructed;
+   // show portrait poster card only when no widescreen backdrop exists.
+   if (video.has_poster && !video.has_backdrop) {
     el.heroPoster.classList.remove('hidden');
     setImage(el.heroPosterImg,
         api.artwork + '?id=' + encodeURIComponent(video.id) + '&w=480');
@@ -676,13 +724,87 @@
     el.heroPoster.classList.add('hidden');
    }
 
-   // A real backdrop is landscape art. An episode's own frame is only a
-   // fallback, and a portrait poster is never used here.
    const src = video.has_backdrop
-    ? api.artwork + '?id=' + encodeURIComponent(video.id) + '&kind=backdrop&w=960'
+    ? api.artwork + '?id=' + encodeURIComponent(video.id) + '&kind=backdrop&w=1280'
     : api.thumbnail + '?id=' + encodeURIComponent(video.id);
    setImage(el.heroImage, src);
-   return video;
+
+   const dotsHost = document.getElementById('hero-dots');
+   if (dotsHost) {
+    const dots = $$('.hero-dot', dotsHost);
+    dots.forEach((d, i) => {
+     d.classList.toggle('is-active', i === idx);
+     d.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+    });
+   }
+  }
+
+  function showHeroSlide(index) {
+   if (!heroSlides.length) return;
+   heroIndex = ((index % heroSlides.length) + heroSlides.length) % heroSlides.length;
+   paintHeroSlide(heroSlides[heroIndex], heroIndex, heroSlides.length);
+  }
+
+  function bindHeroControls() {
+   if (heroControlsBound) return;
+   heroControlsBound = true;
+   const prev = document.getElementById('hero-prev');
+   const next = document.getElementById('hero-next');
+   const shuf = document.getElementById('hero-shuffle');
+   if (prev) prev.addEventListener('click', () => { showHeroSlide(heroIndex - 1); startHeroTimer(); });
+   if (next) next.addEventListener('click', () => { showHeroSlide(heroIndex + 1); startHeroTimer(); });
+   if (shuf) shuf.addEventListener('click', () => {
+    if (heroSlides.length <= 1) return;
+    let pick = heroIndex;
+    for (let tries = 0; tries < 4 && pick === heroIndex; tries++) {
+     pick = Math.floor(Math.random() * heroSlides.length);
+    }
+    if (pick === heroIndex) pick = (heroIndex + 1) % heroSlides.length;
+    showHeroSlide(pick);
+    startHeroTimer();
+   });
+  }
+
+  function renderHero(pool) {
+   const subject = heroSubject(pool);
+   if (!subject) {
+    stopHeroTimer();
+    heroSlides = [];
+    state.heroVideoId = '';
+    el.hero.classList.add('hidden');
+    return null;
+   }
+
+   bindHeroControls();
+   heroSlides = subject.deck || [{ video: subject.video, rewatch: subject.rewatch }];
+   heroIndex = subject.startIndex || 0;
+   const multi = heroSlides.length > 1;
+   const prev = document.getElementById('hero-prev');
+   const next = document.getElementById('hero-next');
+   const bar = document.getElementById('hero-carousel-bar');
+   const dotsHost = document.getElementById('hero-dots');
+   if (prev) prev.classList.toggle('hidden', !multi);
+   if (next) next.classList.toggle('hidden', !multi);
+   if (bar) bar.classList.toggle('hidden', !multi);
+   if (dotsHost) {
+    dotsHost.replaceChildren();
+    if (multi) {
+     heroSlides.forEach((s, idx) => {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = 'hero-dot' + (idx === heroIndex ? ' is-active' : '');
+      dot.setAttribute('role', 'tab');
+      dot.setAttribute('aria-label', 'Featured slide ' + (idx + 1) + ': ' + (s.video.title || s.video.name || ''));
+      dot.setAttribute('aria-selected', idx === heroIndex ? 'true' : 'false');
+      dot.addEventListener('click', () => { showHeroSlide(idx); startHeroTimer(); });
+      dotsHost.appendChild(dot);
+     });
+    }
+   }
+
+   paintHeroSlide(heroSlides[heroIndex], heroIndex, heroSlides.length);
+   startHeroTimer();
+   return heroSlides[heroIndex].video;
   }
 
   async function loadHeroPlot(video) {
@@ -1842,6 +1964,25 @@
   let renderedCount = 0;
   let gridSentinel = null;
   let gridObserver = null;
+  let gridScrollBound = false;
+  let gridScrollRaf = 0;
+
+  function checkGridScroll() {
+   gridScrollRaf = 0;
+   if (!gridSentinel || !gridSentinel.parentNode || renderedCount >= (state.entries || []).length) return;
+   const rect = gridSentinel.getBoundingClientRect();
+   if (rect.top <= (window.innerHeight || document.documentElement.clientHeight || 800) + 600) {
+    appendGridChunk();
+   }
+  }
+
+  function ensureGridScrollListener() {
+   if (gridScrollBound) return;
+   gridScrollBound = true;
+   window.addEventListener('scroll', () => {
+    if (!gridScrollRaf) gridScrollRaf = requestAnimationFrame(checkGridScroll);
+   }, { passive: true });
+  }
 
   function appendGridChunk() {
    const entries = state.entries || [];
@@ -1869,6 +2010,7 @@
      gridSentinel.setAttribute('aria-hidden', 'true');
     }
     el.grid.appendChild(gridSentinel);
+    ensureGridScrollListener();
     if (window.IntersectionObserver && !gridObserver) {
      gridObserver = new IntersectionObserver(items => {
       if (items.some(item => item.isIntersecting)) appendGridChunk();

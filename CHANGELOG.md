@@ -3,6 +3,15 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.9.0 — 2026-12-25
+- Replaced the single daily Home spotlight with a **6-slide Home Hero Carousel** mixing recently added and unwatched titles, with previous/next arrows, slide progress dots, a shuffle button, eased scrim gradients, and auto-rotation paused on hover, focus, or reduced motion.
+- Redesigned the **Music Hub (`/music`)** and full-screen **Now Playing** overlay with a Featured Album spotlight banner, Hi-Res/Lossless filter chips, 40 px track thumbnails, animated 3-bar playing equalizer bars, 2×2 playlist cover mosaics, ambient album detail headers, a live 24-bar spectrum visualizer, and a quick Like button.
+- Upgraded Music playback to use the **Web Audio API** (`GainNode` + safety limiter) so positive ReplayGain volume boosts and equal-power crossfading work reliably across desktop browsers and iOS Safari.
+- Redesigned the **Books & Comics Hub (`/books`)** with horizontal Continue Reading spotlight cards, format filter pills (`All`, `Manga / CBZ`, `EPUB`, `PDF`), and sorting (`Recently added`, `Title A–Z`, `Reading progress`).
+- Self-hosted **Mulish**, **Instrument Sans**, and **Spline Sans Mono** variable WOFF2 fonts (SIL OFL 1.1), extracted the shared `static/ui-shell.js` helper (bringing unified theming, pill gliding, and TV D-pad spatial navigation across hubs), and ported Cinema Obsidian polish (dual ambient glow, specular card hairlines, `● Server online` footer, `100svh` full-screen views, and `overflow-x: clip`) to Sign-In, First-Time Setup, and Who's Watching.
+- Fixed the chunked library grid scroll-loading regression so browsing large libraries loads additional cards reliably as you scroll.
+- Refreshed `README.md`, `DESIGN_SYSTEM.md`, `CONTRIBUTING.md`, and added `AGENTS.md` + `.github/copilot-instructions.md`.
+
 ## 0.8.4 — 2026-12-25
 - Removed the thumbnail box from the player's **Up next** card (for both external and local media) so it stays compact and never shows a blank box when an episode has no still.
 
