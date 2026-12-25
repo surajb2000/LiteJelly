@@ -1383,6 +1383,15 @@
     $('tap-center').addEventListener('click', function () {
       $('reader').classList.toggle('controls-hidden');
     });
+    if ($('reader-stage')) {
+      $('reader-stage').addEventListener('click', function (e) {
+        if (!state.book || state.book.format !== 'epub') { return; }
+        if (e.target && e.target.closest && e.target.closest('button, a, input, select, mark')) { return; }
+        var sel = window.getSelection && window.getSelection();
+        if (sel && String(sel).trim()) { return; }
+        $('reader').classList.toggle('controls-hidden');
+      });
+    }
     document.addEventListener('keydown', function (e) {
       if ($('reader').hidden) { return; }
       if (e.target && e.target.id === 'reader-search-input') { return; }
