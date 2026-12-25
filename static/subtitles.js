@@ -191,6 +191,7 @@
       if (jassubState.failed || !el.subtitleStage || !rawText) return;
       const gen = session.generation;
       if (jassubState.instance && jassubState.ready) {
+        syncJassubCanvasVisibility();
         if (jassubState.activeTrackId !== trackId) {
           jassubState.activeTrackId = trackId;
           jassubState.lastAt = null;
@@ -201,7 +202,7 @@
             return;
           }
         }
-        syncJassubCanvasVisibility();
+        try { jassubState.instance.resize(true); } catch (err) { /* ignore */ }
         renderSubtitleFrame(undefined, true);
         return;
       }
@@ -253,6 +254,10 @@
             syncJassubCanvasVisibility();
             try { inst.resize(true); } catch (err) { /* ignore */ }
             renderSubtitleFrame(undefined, true);
+          }).catch(() => {
+            if (session.active && session.generation === gen && jassubState.instance === inst) {
+              fallbackAssToJson(state.playback);
+            }
           });
         })
         .catch(() => {
@@ -348,6 +353,15 @@
     }
 
     function activeSubtitleTrack() {
+      if (state.activeSubtitle && state.activeSubtitle !== 'off') {
+        const elements = $$('track', el.video);
+        for (let i = 0; i < elements.length; i++) {
+          if (elements[i].dataset.trackId === state.activeSubtitle && elements[i].track) {
+            if (elements[i].track.mode !== 'hidden') elements[i].track.mode = 'hidden';
+            return elements[i].track;
+          }
+        }
+      }
       const tracks = el.video.textTracks;
       for (let i = 0; i < tracks.length; i++) {
         if (tracks[i].mode === 'hidden') return tracks[i];
@@ -601,10 +615,19 @@
       const usingJassub = !!(state.activeSubtitle && !jassubState.failed &&
         jassubState.rawByTrack[state.activeSubtitle]);
       const usingAss = usingJassub || !!(state.activeSubtitle && assTracks[state.activeSubtitle]);
+      let chosenTrack = null;
+      for (let i = 0; i < elements.length; i++) {
+        const elem = elements[i];
+        const track = elem.track || textTracks[i];
+        if (!track) continue;
+        const match = !usingAss && elem.dataset.trackId === state.activeSubtitle;
+        track.mode = match ? 'hidden' : 'disabled';
+        if (match) chosenTrack = track;
+      }
       for (let i = 0; i < textTracks.length; i++) {
-        const track = textTracks[i];
-        const id = elements[i] ? elements[i].dataset.trackId : null;
-        track.mode = (!usingAss && id === state.activeSubtitle) ? 'hidden' : 'disabled';
+        if (textTracks[i] !== chosenTrack && textTracks[i].mode !== 'disabled') {
+          textTracks[i].mode = 'disabled';
+        }
       }
       syncJassubCanvasVisibility();
       if (usingJassub) {
@@ -738,6 +761,21 @@
       if (state.subtitleSignature === subtitleSignature(plan) &&
           ($$('track', el.video).length || Object.keys(assTracks).length ||
            Object.keys(jassubState.rawByTrack).length)) {
+        const activeId = state.activeSubtitle;
+        const activeMeta = activeId && activeId !== 'off'
+          ? state.subtitleTracks.find(item => item.id === activeId) : null;
+        if (activeMeta && !activeMeta.burn_in_only) {
+          const domNodes = $$('track', el.video).filter(n => n.dataset.trackId === activeId);
+          const hasHealthyDom = domNodes.some(n => n.readyState !== 3);
+          const hasAss = !!assTracks[activeId] || (!jassubState.failed && !!jassubState.rawByTrack[activeId]);
+          const loading = !!session.operations['subtitle:' + activeId];
+          if (!hasHealthyDom && !hasAss && !loading) {
+            // Re-fetch a missing or errored track on toggle instead of staying stuck blank.
+            domNodes.forEach(n => n.remove());
+            if (isAssTrack(activeMeta)) addAssTrack(plan, activeMeta, 0);
+            else addSubtitleTrack(plan, activeMeta, 0);
+          }
+        }
         applyActiveSubtitle();
         return;
       }
@@ -1164,7 +1202,6 @@
       if (!silent) {
         writeTrackPref({ subtitle: trackId === 'off' ? 'off' : ((track && track.language) || 'on') });
       }
-      if (state.subtitleTracks.length > 6) state.subtitleSignature = '';
       attachSubtitleTracks();
       renderSubtitleMenu();
       deps.closeSubtitleMenu();
