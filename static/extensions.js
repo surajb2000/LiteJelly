@@ -632,6 +632,10 @@
 
   function exitDetailToPrevious() {
     stopDetailPoll();
+    if (state.previousView === 'home') {
+      window.location.href = '/';
+      return;
+    }
     var target = state.previousView === 'library' ? 'library' : (state.previousView === 'search' ? 'search' : 'sources');
     if (window.history && window.history.replaceState) {
       var cleanUrl = state.activeExt ? ('/extensions?ext=' + encodeURIComponent(state.activeExt)) : '/extensions';
@@ -1383,13 +1387,14 @@
         var params = new URLSearchParams(window.location.search);
         var qExt = params.get('ext') || '';
         var qItem = params.get('item') || '';
+        var qFrom = params.get('from') || '';
         if (qExt) { state.activeExt = qExt; }
         else if (state.sources.length) { state.activeExt = state.sources[0].id; }
 
         renderSourcePills();
         renderFilters();
         if (qExt && qItem) {
-          openDetail(qExt, qItem, 'sources', { skipHistory: true, keepAlert: !!playErr });
+          openDetail(qExt, qItem, qFrom === 'home' ? 'home' : 'sources', { skipHistory: true, keepAlert: !!playErr });
         } else if (state.activeExt) {
           loadBrowse();
         }

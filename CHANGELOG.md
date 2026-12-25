@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.8.1 — 2026-12-25
+- Fixed Back navigation when opening an external show/episode from **Home**: exiting the player lands on series details, and pressing **Back** again returns straight to **Home** (`/`) instead of dropping into the Extensions page (coming from Extensions still returns to Extensions).
+
 ## 0.8.0 — 2026-12-25
 - Added Crunchyroll / Hotstar-style **50-episode range pills** (`1–50`, `51–100`, …, auto-selecting the range containing your current/next episode) on both local and external series pages so long anime like *One Piece* (1,000+ episodes) render instantly.
 - Sped up external metadata enrichment by running 2 background lookup workers, skipping unused cast/poster image downloads for external titles, and backing off detail polling intervals (`1.5s → 2.5s → 4s → 5s`).

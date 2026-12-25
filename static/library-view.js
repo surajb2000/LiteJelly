@@ -249,7 +249,7 @@
     id: 'ext:' + item.ext_id + ':' + item.item_id,
     name: item.title || item.item_id,
     source: item.ext_name || item.ext_id,
-    href: '/extensions?ext=' + encodeURIComponent(item.ext_id) + '&item=' + encodeURIComponent(item.item_id),
+    href: '/extensions?ext=' + encodeURIComponent(item.ext_id) + '&item=' + encodeURIComponent(item.item_id) + '&from=home',
     poster: item.poster_url || '',
     category: EXT_CATEGORY[String(item.media_type || '').toLowerCase()] || 'shows',
     modified_ts: item.added_at || 0,

@@ -105,7 +105,7 @@
         card.dataset.id = entry.video_id;
         if (entry.ext_id && entry.item_id) {
           card.dataset.extSeriesHref = '/extensions?ext=' + encodeURIComponent(entry.ext_id) +
-            '&item=' + encodeURIComponent(entry.item_id);
+            '&item=' + encodeURIComponent(entry.item_id) + '&from=home';
           const titleEl = card.querySelector('.card-title');
           if (titleEl) {
             titleEl.classList.add('continue-series-link');

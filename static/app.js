@@ -2320,7 +2320,11 @@
    if (state.returnUrl) {
     const dest = state.returnUrl;
     state.returnUrl = '';
-    window.location.href = dest;
+    if (window.history && history.state && history.state.view === 'PLAYER') {
+     window.location.replace(dest);
+    } else {
+     window.location.href = dest;
+    }
     return;
    }
    const canPop = state.canPopPlayer || !!(window.history && history.state && history.state.pushed);
