@@ -15,6 +15,7 @@
     detail: null,
     detailItemId: '',
     detailToken: 0,
+    detailPollTimer: null,
     trackerItemKey: '',
     trackerTitle: ''
   };
@@ -260,8 +261,65 @@
   // --- Title details: one fetch per click, warmed when a card is hovered ---
   var detailCache = {};
 
-  function detailUrl(extId, itemId) {
-    return '/api/extensions/details?ext=' + encodeURIComponent(extId) + '&item=' + encodeURIComponent(itemId);
+  function detailUrl(extId, itemId, refresh) {
+    return '/api/extensions/details?ext=' + encodeURIComponent(extId) + '&item=' + encodeURIComponent(itemId) + (refresh ? '&refresh=1' : '');
+  }
+
+  function formatCacheAge(ts) {
+    if (!ts) { return ''; }
+    var diff = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+    if (diff < 60) { return 'Updated just now'; }
+    if (diff < 3600) { return 'Cached ' + Math.floor(diff / 60) + 'm ago'; }
+    if (diff < 86400) { return 'Cached ' + Math.floor(diff / 3600) + 'h ago'; }
+    return 'Cached ' + Math.floor(diff / 86400) + 'd ago';
+  }
+
+  function setRefreshBusy(busy, labelText) {
+    var btn = $('ext-refresh-btn');
+    var lbl = $('ext-refresh-label');
+    if (btn) {
+      btn.disabled = !!busy;
+      btn.classList.toggle('is-refreshing', !!busy);
+    }
+    if (lbl) { setText(lbl, labelText || (busy ? 'Refreshing\u2026' : 'Refresh')); }
+  }
+
+  function stopDetailPoll() {
+    if (state.detailPollTimer) {
+      clearTimeout(state.detailPollTimer);
+      state.detailPollTimer = null;
+    }
+  }
+
+  function scheduleDetailPoll(extId, itemId, token, prevCachedAt, triesLeft) {
+    stopDetailPoll();
+    if (triesLeft <= 0) {
+      var st = $('ext-cache-status');
+      if (st && state.detail) { setText(st, formatCacheAge(state.detail.cached_at)); }
+      return;
+    }
+    state.detailPollTimer = setTimeout(function () {
+      state.detailPollTimer = null;
+      if (token !== state.detailToken || state.view !== 'detail') { return; }
+      apiGet(detailUrl(extId, itemId)).then(function (res) {
+        if (token !== state.detailToken || state.view !== 'detail' || !res.ok) { return; }
+        var d = res.data || {};
+        if (d.cached_at && d.cached_at > prevCachedAt) {
+          renderDetail(d, extId, itemId);
+          return;
+        }
+        if (d.refreshing) {
+          scheduleDetailPoll(extId, itemId, token, prevCachedAt, triesLeft - 1);
+        } else {
+          var statusEl = $('ext-cache-status');
+          if (statusEl) {
+            var age = formatCacheAge(d.cached_at);
+            setText(statusEl, age);
+            statusEl.hidden = !age;
+          }
+        }
+      });
+    }, 1500);
   }
 
   function prefetchDetail(extId, itemId) {
@@ -303,6 +361,23 @@
       posterBox.appendChild(img);
       queueArt(img, item.poster_url);
     }
+    var watchedCount = Number(item.watched_count || 0);
+    var totalEps = Number(item.total_episodes || 0);
+    if (totalEps > 0 && watchedCount > 0) {
+      var pWrap = document.createElement('div');
+      pWrap.className = 'ext-card-progress';
+      var pFill = document.createElement('span');
+      pFill.className = 'ext-card-progress-fill';
+      pFill.style.width = (Math.min(1, watchedCount / totalEps) * 100).toFixed(1) + '%';
+      pWrap.appendChild(pFill);
+      posterBox.appendChild(pWrap);
+      if (watchedCount >= totalEps) {
+        var wBadge = document.createElement('span');
+        wBadge.className = 'ext-card-watched';
+        setText(wBadge, '\u2713 Watched');
+        posterBox.appendChild(wBadge);
+      }
+    }
 
     var body = document.createElement('div');
     body.className = 'ext-card-body';
@@ -312,6 +387,11 @@
     body.appendChild(title);
 
     var subParts = [];
+    if (totalEps > 0 && watchedCount > 0) {
+      subParts.push(watchedCount + '/' + totalEps + ' watched');
+    } else if (totalEps > 0) {
+      subParts.push(totalEps + (totalEps === 1 ? ' ep' : ' eps'));
+    }
     if (item.year) { subParts.push(String(item.year)); }
     if (item.media_type) { subParts.push(String(item.media_type)); }
     if (subParts.length) {
@@ -485,6 +565,7 @@
   }
 
   function exitDetailToPrevious() {
+    stopDetailPoll();
     var target = state.previousView === 'library' ? 'library' : (state.previousView === 'search' ? 'search' : 'sources');
     if (window.history && window.history.replaceState) {
       var cleanUrl = state.activeExt ? ('/extensions?ext=' + encodeURIComponent(state.activeExt)) : '/extensions';
@@ -518,6 +599,11 @@
     $('ext-play-btn').disabled = true;
     $('ext-fav-btn').disabled = true;
     $('ext-tracker-btn').disabled = true;
+    setRefreshBusy(true, 'Refresh');
+    var progWrap = $('ext-detail-progress-wrap');
+    if (progWrap) { progWrap.hidden = true; }
+    var cacheStatus = $('ext-cache-status');
+    if (cacheStatus) { cacheStatus.hidden = true; setText(cacheStatus, ''); }
     var list = $('ext-episodes-list');
     clear(list);
     for (var k = 0; k < 4; k++) {
@@ -558,19 +644,76 @@
 
     setText($('ext-fav-btn'), data.in_library ? '\u2713 In library' : '+ Add to library');
     $('ext-fav-btn').classList.toggle('primary', !!data.in_library);
+    setRefreshBusy(false, 'Refresh');
 
     var eps = data.episodes || [];
+    var watchedCount = 0;
+    for (var wc = 0; wc < eps.length; wc++) {
+      if (eps[wc].progress && eps[wc].progress.finished) { watchedCount++; }
+    }
+    var totalEps = data.total_episodes != null ? Number(data.total_episodes) : eps.length;
+    var progWrap = $('ext-detail-progress-wrap');
+    if (progWrap) {
+      if (totalEps > 0) {
+        setText($('ext-detail-progress-text'), watchedCount + ' / ' + totalEps + ' watched');
+        $('ext-detail-progress-fill').style.width = (Math.min(1, watchedCount / totalEps) * 100).toFixed(1) + '%';
+        progWrap.hidden = false;
+      } else {
+        progWrap.hidden = true;
+      }
+    }
+    var cacheStatus = $('ext-cache-status');
+    if (cacheStatus) {
+      var statusText = data.refreshing ? 'Refreshing\u2026' : formatCacheAge(data.cached_at);
+      setText(cacheStatus, statusText);
+      cacheStatus.hidden = !statusText;
+    }
+
     var epList = $('ext-episodes-list');
     clear(epList);
-    var nextToPlay = eps.length ? eps[0].video_id : '';
+    // Pick the episode to resume or play next, matching local series behaviour.
+    var latestIdx = -1;
+    var latestTs = 0;
+    for (var li = 0; li < eps.length; li++) {
+      var lp = eps[li].progress || null;
+      if (lp && (lp.finished || lp.position > 0) && (lp.updated_at || 0) >= latestTs) {
+        latestTs = lp.updated_at || 0;
+        latestIdx = li;
+      }
+    }
+    var nextEp = eps.length ? eps[0] : null;
+    var nextResume = false;
+    if (latestIdx !== -1) {
+      var latestProg = eps[latestIdx].progress || {};
+      if (!latestProg.finished && latestProg.position > 0) {
+        nextEp = eps[latestIdx];
+        nextResume = true;
+      } else {
+        var foundAfter = null;
+        for (var j = latestIdx + 1; j < eps.length; j++) {
+          var ap = eps[j].progress || null;
+          if (!ap || !ap.finished) { foundAfter = eps[j]; break; }
+        }
+        if (foundAfter) {
+          nextEp = foundAfter;
+          nextResume = !!(foundAfter.progress && foundAfter.progress.position > 0);
+        } else {
+          for (var k = 0; k < eps.length; k++) {
+            var kp = eps[k].progress || null;
+            if (!kp || !kp.finished) { nextEp = eps[k]; nextResume = !!(kp && kp.position > 0); break; }
+          }
+        }
+      }
+    }
+    var nextToPlay = nextEp ? nextEp.video_id : '';
+    var playLabel = nextEp
+      ? (nextResume ? '\u25b6 Resume' : '\u25b6 Play') + (nextEp.episode_number ? ' Ep ' + nextEp.episode_number : '')
+      : '\u25b6 Play';
     // Batched, so a 1,000-episode show does not stall the page while it builds.
     var frag = document.createDocumentFragment();
     for (var i = 0; i < eps.length; i++) {
       (function (ep) {
         var prog = ep.progress || null;
-        if (!nextToPlay || (prog && !prog.finished && prog.position > 0)) {
-          nextToPlay = ep.video_id;
-        }
         var row = document.createElement('button');
         row.type = 'button';
         row.className = 'ext-ep-row';
@@ -617,6 +760,7 @@
       epList.appendChild(none);
     }
 
+    setText($('ext-play-btn'), playLabel);
     $('ext-play-btn').disabled = !nextToPlay;
     $('ext-play-btn').onclick = function () {
       if (nextToPlay) { playEpisode(nextToPlay); }
@@ -625,6 +769,7 @@
 
   function openDetail(extId, itemId, returnView, opts) {
     opts = opts || {};
+    stopDetailPoll();
     state.previousView = returnView || (state.view === 'detail' ? state.previousView : state.view);
     state.detailItemId = itemId;
     if (!opts.keepAlert) { showAlert(''); }
@@ -658,8 +803,12 @@
         fail((res.data && res.data.error) || 'Failed to load item details.');
         return;
       }
-      renderDetail(res.data || {}, extId, itemId);
-      autoTrackerSync((res.data || {}).item_key);
+      var detailData = res.data || {};
+      renderDetail(detailData, extId, itemId);
+      if (detailData.cached && detailData.refreshing) {
+        scheduleDetailPoll(extId, itemId, token, detailData.cached_at || 0, 5);
+      }
+      autoTrackerSync(detailData.item_key);
     }, function () {
       fail('Could not reach the server.');
     });
@@ -689,8 +838,32 @@
           main.appendChild(t);
           var sub = document.createElement('div');
           sub.className = 'ext-ep-sub';
-          setText(sub, r.finished ? 'Watched' : Math.floor(r.position || 0) + 's watched');
+          var started = r.position > 0;
+          var watched = Number(r.watched_count || 0);
+          var total = Number(r.total_episodes || 0);
+          var subText = '';
+          if (r.is_next_up && !started) {
+            subText = total > 0 ? 'Up next \u00b7 ' + watched + '/' + total + ' watched' : 'Up next';
+          } else {
+            subText = r.finished ? 'Watched' : Math.floor(r.position || 0) + 's watched';
+            if (total > 0) { subText += ' \u00b7 ' + watched + '/' + total + ' watched'; }
+          }
+          setText(sub, subText);
           main.appendChild(sub);
+          var pct = 0;
+          if (started && r.duration > 0) {
+            pct = Math.min(1, r.position / r.duration);
+          } else if (total > 0 && watched > 0) {
+            pct = Math.min(1, watched / total);
+          }
+          if (pct > 0.01) {
+            var bar = document.createElement('div');
+            bar.className = 'ext-recent-progress';
+            var fill = document.createElement('span');
+            fill.style.width = (pct * 100).toFixed(1) + '%';
+            bar.appendChild(fill);
+            main.appendChild(bar);
+          }
           row.appendChild(main);
           row.addEventListener('click', function () { playEpisode(r.video_id); });
           recentList.appendChild(row);
@@ -777,6 +950,38 @@
     var itemId = state.detailItemId;
     apiGet(detailUrl(extId, itemId)).then(function (res) {
       if (res.ok && state.view === 'detail' && state.detailItemId === itemId) { renderDetail(res.data || {}, extId, itemId); }
+    });
+  }
+
+  function refreshDetailManual() {
+    var d = state.detail;
+    var extId = d ? d.ext_id : state.activeExt;
+    var itemId = state.detailItemId;
+    if (!extId || !itemId) { return; }
+    stopDetailPoll();
+    var token = state.detailToken;
+    showAlert('');
+    setRefreshBusy(true, 'Refreshing\u2026');
+    var cacheStatus = $('ext-cache-status');
+    if (cacheStatus) { setText(cacheStatus, 'Refreshing\u2026'); cacheStatus.hidden = false; }
+    apiGet(detailUrl(extId, itemId, true)).then(function (res) {
+      if (token !== state.detailToken || state.view !== 'detail') { return; }
+      setRefreshBusy(false, 'Refresh');
+      if (!res.ok) {
+        showAlert((res.data && res.data.error) || 'Failed to refresh episodes.');
+        if (cacheStatus && state.detail) {
+          var prevAge = formatCacheAge(state.detail.cached_at);
+          setText(cacheStatus, prevAge);
+          cacheStatus.hidden = !prevAge;
+        }
+        return;
+      }
+      renderDetail(res.data || {}, extId, itemId);
+      showNotice('Episodes refreshed.');
+    }, function () {
+      if (token !== state.detailToken || state.view !== 'detail') { return; }
+      setRefreshBusy(false, 'Refresh');
+      showAlert('Could not reach the server.');
     });
   }
 
@@ -926,6 +1131,7 @@
       });
     });
     $('ext-tracker-btn').addEventListener('click', openTrackerModal);
+    $('ext-refresh-btn').addEventListener('click', refreshDetailManual);
   }
 
   function start() {

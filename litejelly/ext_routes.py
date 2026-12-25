@@ -152,10 +152,19 @@ class ExtRoutes:
             return
 
         hosts, img_headers = app.extensions.artwork_policy(rec)
-        result["items"] = [
-            _rewrite_anime_images(app, item, allowed_hosts=hosts, headers=img_headers, ext_id=ext_id)
-            for item in result["items"]
-        ]
+        item_keys = [item.get("item_key", "") for item in result["items"]]
+        ep_counts = app.progress.list_ext_episode_counts(item_keys)
+        watched_counts = app.progress.list_ext_watched_counts(profile, item_keys)
+        rewritten = []
+        for item in result["items"]:
+            entry = _rewrite_anime_images(app, item, allowed_hosts=hosts, headers=img_headers, ext_id=ext_id)
+            ikey = entry.get("item_key", "")
+            total = ep_counts.get(ikey, 0)
+            watched = watched_counts.get(ikey, 0)
+            entry["total_episodes"] = total
+            entry["watched_count"] = min(watched, total) if total > 0 else watched
+            rewritten.append(entry)
+        result["items"] = rewritten
         h.send_json(result)
 
     @staticmethod
@@ -168,6 +177,7 @@ class ExtRoutes:
             return
         ext_id = str(query.get("ext", [""])[0] or "").strip()
         item_id = str(query.get("item", [""])[0] or "").strip()
+        refresh = str(query.get("refresh", [""])[0] or "").strip().lower() in ("1", "true", "yes")
         if not ext_id or not item_id:
             h.send_api_error(HTTPStatus.BAD_REQUEST, "Missing 'ext' or 'item' parameter")
             return
@@ -175,7 +185,7 @@ class ExtRoutes:
         app = h.app
         try:
             rec = app.extensions.require_profile_access(profile, ext_id)
-            payload = app.extensions.details(profile, ext_id, item_id)
+            payload = app.extensions.details(profile, ext_id, item_id, refresh=refresh)
         except Exception as exc:
             _handle_ext_error(h, exc)
             return
@@ -208,10 +218,19 @@ class ExtRoutes:
         for grp in groups:
             rec = app.progress.get_installed_extension(grp["ext_id"]) or {}
             hosts, img_headers = app.extensions.artwork_policy(rec)
-            grp["items"] = [
-                _rewrite_anime_images(app, item, allowed_hosts=hosts, headers=img_headers, ext_id=grp["ext_id"])
-                for item in grp["items"]
-            ]
+            item_keys = [item.get("item_key", "") for item in grp["items"]]
+            ep_counts = app.progress.list_ext_episode_counts(item_keys)
+            watched_counts = app.progress.list_ext_watched_counts(profile, item_keys)
+            rewritten = []
+            for item in grp["items"]:
+                entry = _rewrite_anime_images(app, item, allowed_hosts=hosts, headers=img_headers, ext_id=grp["ext_id"])
+                ikey = entry.get("item_key", "")
+                total = ep_counts.get(ikey, 0)
+                watched = watched_counts.get(ikey, 0)
+                entry["total_episodes"] = total
+                entry["watched_count"] = min(watched, total) if total > 0 else watched
+                rewritten.append(entry)
+            grp["items"] = rewritten
         h.send_json({"results": groups})
 
     @staticmethod
@@ -245,7 +264,9 @@ class ExtRoutes:
             hosts, img_headers = policies[eid]
             return _tokenize_artwork(app, raw_url, allowed_hosts=hosts, headers=img_headers, ext_id=eid)
 
-        rows = []
+        raw_rows = []
+        item_keys: list[str] = []
+        posters_by_key: dict[str, str] = {}
         for row in app.progress.list_ext_library(profile, ext_id=ext_id):
             rec = record_for(row["ext_id"])
             if rec is None:
@@ -255,13 +276,18 @@ class ExtRoutes:
                 # Older saves kept an expired proxy token; reuse the poster indexed with episodes.
                 indexed = app.progress.list_ext_episode_index_for_item(row["ext_id"], row["item_id"])
                 poster = next((ep["poster_url"] for ep in indexed if ep.get("poster_url")), "")
+            ikey = ext_item_key(row["ext_id"], row["item_id"])
             row["poster_url"] = art(row["ext_id"], poster)
             row["ext_name"] = rec.get("name") or row["ext_id"]
-            row["item_key"] = ext_item_key(row["ext_id"], row["item_id"])
-            rows.append(row)
+            row["item_key"] = ikey
+            raw_rows.append(row)
+            item_keys.append(ikey)
+            if poster:
+                posters_by_key[ikey] = poster
 
-        # One resume entry per show, newest first, skipping finished episodes.
-        recent = []
+        # One resume entry per show, newest first; when the latest episode is finished,
+        # advance to the next unwatched episode so the show stays in Continue watching.
+        recent_raw = []
         seen_items: set[str] = set()
         for r in app.progress.list_recent_ext_progress(profile, limit=60):
             key = r["ext_item_key"]
@@ -269,16 +295,73 @@ class ExtRoutes:
             if len(parts) < 3 or key in seen_items or record_for(parts[1]) is None:
                 continue
             seen_items.add(key)
-            if r["finished"]:
-                continue
+            eid = parts[1]
             idx = app.progress.get_ext_episode_index(r["video_id"]) or {}
-            r["ext_id"] = parts[1]
-            r["item_id"] = idx.get("item_id", "")
-            r["poster_url"] = art(parts[1], idx.get("poster_url", ""))
-            recent.append(r)
-            if len(recent) >= 12:
+            if r["finished"]:
+                item_id = idx.get("item_id", "")
+                episodes = app.progress.list_ext_episodes_by_item_key(key)
+                if not episodes and item_id:
+                    episodes = app.progress.list_ext_episode_index_for_item(eid, item_id)
+                cur_pos = next((i for i, ep in enumerate(episodes) if ep["video_id"] == r["video_id"]), -1)
+                if cur_pos < 0 or cur_pos + 1 >= len(episodes):
+                    continue
+                prog_map = app.progress.list_ext_progress_for_item(profile, key)
+                next_ep = next(
+                    (
+                        ep for ep in episodes[cur_pos + 1:]
+                        if not (prog_map.get(ep["video_id"]) or {}).get("finished")
+                    ),
+                    None,
+                )
+                if next_ep is None:
+                    continue
+                next_prog = prog_map.get(next_ep["video_id"]) or {}
+                raw_poster = posters_by_key.get(key) or next_ep.get("poster_url", "") or idx.get("poster_url", "")
+                entry = {
+                    "profile_id": r["profile_id"],
+                    "ext_item_key": key,
+                    "episode_id": next_ep["episode_id"],
+                    "video_id": next_ep["video_id"],
+                    "title": next_ep["title"] or (f"Episode {next_ep['episode']}" if next_ep.get("episode") else "Episode"),
+                    "series_title": next_ep["series_title"] or r["series_title"],
+                    "season": next_ep["season"],
+                    "episode": next_ep["episode"],
+                    "position": float(next_prog.get("position") or 0.0),
+                    "duration": float(next_prog.get("duration") or next_ep.get("duration") or 0.0),
+                    "finished": False,
+                    "is_next_up": True,
+                    "updated_at": r["updated_at"],
+                    "ext_id": eid,
+                    "item_id": next_ep.get("item_id", item_id),
+                    "poster_url": art(eid, raw_poster),
+                }
+            else:
+                raw_poster = posters_by_key.get(key) or idx.get("poster_url", "")
+                entry = dict(r)
+                entry["is_next_up"] = False
+                entry["ext_id"] = eid
+                entry["item_id"] = idx.get("item_id", "")
+                entry["poster_url"] = art(eid, raw_poster)
+            recent_raw.append(entry)
+            item_keys.append(key)
+            if len(recent_raw) >= 12:
                 break
-        h.send_json({"items": rows, "recent": recent})
+
+        ep_counts = app.progress.list_ext_episode_counts(item_keys)
+        watched_counts = app.progress.list_ext_watched_counts(profile, item_keys)
+        for row in raw_rows:
+            ikey = row["item_key"]
+            total = ep_counts.get(ikey, 0)
+            watched = watched_counts.get(ikey, 0)
+            row["total_episodes"] = total
+            row["watched_count"] = min(watched, total) if total > 0 else watched
+        for entry in recent_raw:
+            ikey = entry["ext_item_key"]
+            total = ep_counts.get(ikey, 0)
+            watched = watched_counts.get(ikey, 0)
+            entry["total_episodes"] = total
+            entry["watched_count"] = min(watched, total) if total > 0 else watched
+        h.send_json({"items": raw_rows, "recent": recent_raw})
 
     @staticmethod
     def library_post(h, query):

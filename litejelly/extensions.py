@@ -55,6 +55,7 @@ EXT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,47}$")
 MAX_EXT_BUNDLE_BYTES = 10 * 1024 * 1024
 MAX_EXT_MANIFEST_BYTES = 2 * 1024 * 1024
 CATALOG_TTL_SECONDS = 300.0
+DETAILS_REFRESH_COOLDOWN_SECONDS = 30.0
 VIDEO_CACHE_TTL_SECONDS = 900.0
 MEDIA_TOKEN_TTL_SECONDS = 3600.0
 # Admin-console details that viewers never need (secrets, server paths, other profiles).
@@ -408,6 +409,8 @@ class ExtensionManager:
         self._load_errors: dict[str, str] = {}
         self._catalog_cache: dict[tuple, tuple[float, Any]] = {}
         self._video_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._details_refreshing: set[str] = set()
+        self._details_last_refresh: dict[str, float] = {}
         self._media_tokens: dict[str, _MediaToken] = {}
         self._hosters = BaseHosterRegistry()
 
@@ -720,6 +723,13 @@ class ExtensionManager:
         self._catalog_cache = {
             k: v for k, v in self._catalog_cache.items() if k[0] != ext_id
         }
+        with self._lock:
+            self._details_refreshing = {
+                k for k in self._details_refreshing if not k.startswith(f"ext:{ext_id}:")
+            }
+            self._details_last_refresh = {
+                k: v for k, v in self._details_last_refresh.items() if not k.startswith(f"ext:{ext_id}:")
+            }
         prefix = f"ext:{ext_id}:"
         self._video_cache = {
             k: v for k, v in self._video_cache.items() if not k.startswith(prefix)
@@ -1027,19 +1037,17 @@ class ExtensionManager:
             item["item_key"] = ext_item_key(ext_id, item["id"])
         return payload
 
-    def details(self, profile_id: int, ext_id: str, item_id: str) -> dict[str, Any]:
-        self.require_profile_access(profile_id, ext_id)
+    def _fetch_and_cache_details(self, ext_id: str, item_id: str, item_key: str) -> tuple[dict[str, Any], list[dict[str, Any]], float]:
+        """Fetch live details & episodes from the source and persist to SQLite cache."""
         src = self._get_source(ext_id)
-        anime: RemoteAnime = self._cached_call((ext_id, "details", item_id), lambda: src.details(item_id))
-        episodes: list[RemoteEpisode] = self._cached_call(
-            (ext_id, "episodes", item_id),
-            lambda: src.episodes(item_id),
-        )
-        item_key = ext_item_key(ext_id, item_id)
-        progress_map = self.store.list_ext_progress_for_item(profile_id, item_key)
-        in_library = self.store.get_ext_library_item(profile_id, ext_id, item_id) is not None
+        anime: RemoteAnime = src.details(item_id)
+        episodes: list[RemoteEpisode] = src.episodes(item_id)
+        # Abort caching if the extension was uninstalled while we were fetching.
+        if self.store.get_installed_extension(ext_id) is None:
+            raise KeyError(f"Extension '{ext_id}' is no longer installed.")
 
-        ep_rows: list[dict[str, Any]] = []
+        anime_dict = anime.to_dict()
+        raw_eps: list[dict[str, Any]] = []
         for ep in episodes:
             vid = ext_video_id(ext_id, ep.id)
             self.store.upsert_ext_episode_index(
@@ -1058,15 +1066,92 @@ class ExtensionManager:
             )
             ep_dict = ep.to_dict()
             ep_dict["video_id"] = vid
-            ep_dict["progress"] = progress_map.get(vid)
+            raw_eps.append(ep_dict)
+
+        updated_at = self.store.set_ext_details_cache(
+            item_key,
+            ext_id=ext_id,
+            item_id=item_id,
+            anime=anime_dict,
+            episodes=raw_eps,
+        )
+        now = time.time()
+        with self._lock:
+            self._catalog_cache[(ext_id, "details", item_id)] = (now, anime)
+            self._catalog_cache[(ext_id, "episodes", item_id)] = (now, episodes)
+            self._details_last_refresh[item_key] = now
+        return anime_dict, raw_eps, updated_at
+
+    def _schedule_details_refresh(self, ext_id: str, item_id: str, item_key: str) -> bool:
+        """Start a deduplicated background refresh when the cooldown has elapsed."""
+        now = time.time()
+        with self._lock:
+            if item_key in self._details_refreshing:
+                return True
+            last = self._details_last_refresh.get(item_key, 0.0)
+            if (now - last) < DETAILS_REFRESH_COOLDOWN_SECONDS:
+                return False
+            self._details_refreshing.add(item_key)
+
+        def _worker() -> None:
+            try:
+                self._fetch_and_cache_details(ext_id, item_id, item_key)
+            except Exception as exc:
+                log.debug("Background details refresh failed for %s: %s", item_key, exc)
+            finally:
+                with self._lock:
+                    self._details_refreshing.discard(item_key)
+
+        threading.Thread(
+            target=_worker,
+            name=f"ext-refresh-{ext_id}",
+            daemon=True,
+        ).start()
+        return True
+
+    def details(self, profile_id: int, ext_id: str, item_id: str, *, refresh: bool = False) -> dict[str, Any]:
+        self.require_profile_access(profile_id, ext_id)
+        item_key = ext_item_key(ext_id, item_id)
+        cached_hit = False
+        refreshing = False
+        updated_at = 0.0
+
+        cached = None if refresh else self.store.get_ext_details_cache(item_key)
+        if cached is not None:
+            anime_dict = cached["anime"]
+            raw_eps = cached["episodes"]
+            updated_at = cached["updated_at"]
+            cached_hit = True
+            refreshing = self._schedule_details_refresh(ext_id, item_id, item_key)
+        else:
+            anime_dict, raw_eps, updated_at = self._fetch_and_cache_details(ext_id, item_id, item_key)
+
+        progress_map = self.store.list_ext_progress_for_item(profile_id, item_key)
+        in_library = self.store.get_ext_library_item(profile_id, ext_id, item_id) is not None
+
+        ep_rows: list[dict[str, Any]] = []
+        watched_count = 0
+        for ep in raw_eps:
+            ep_dict = dict(ep)
+            vid = ep_dict.get("video_id") or ext_video_id(ext_id, ep_dict.get("id", ""))
+            ep_dict["video_id"] = vid
+            prog = progress_map.get(vid)
+            ep_dict["progress"] = prog
+            if prog and prog.get("finished"):
+                watched_count += 1
             ep_rows.append(ep_dict)
 
         return {
             "ext_id": ext_id,
             "item_key": item_key,
-            "anime": anime.to_dict(),
+            "anime": dict(anime_dict),
             "episodes": ep_rows,
             "in_library": in_library,
+            "watched_count": watched_count,
+            "total_episodes": len(ep_rows),
+            "cached": cached_hit,
+            "cached_at": updated_at,
+            "refreshing": refreshing,
         }
 
     def resolve_video_sources(self, profile_id: int, video_id: str) -> dict[str, Any]:

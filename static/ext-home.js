@@ -77,14 +77,30 @@
 
     function resumeCards() {
       return (data.recent || []).map(entry => {
-        const left = entry.duration > 0 ? Math.max(0, entry.duration - entry.position) : 0;
+        const started = entry.position > 0;
+        const left = started && entry.duration > 0 ? Math.max(0, entry.duration - entry.position) : 0;
+        const watched = Number(entry.watched_count || 0);
+        const total = Number(entry.total_episodes || 0);
+        let meta = 'Resume';
+        let progress = 0;
+        if (entry.is_next_up && !started) {
+          meta = total > 0 ? 'Up next \u00b7 ' + watched + '/' + total : 'Up next';
+          progress = total > 0 && watched > 0 ? watched / total : 0;
+        } else {
+          meta = left ? deps.formatTime(left) + ' left' : 'Resume';
+          progress = entry.duration > 0 ? entry.position / entry.duration : 0;
+        }
+        const epTitle = entry.episode
+          ? 'Ep ' + entry.episode + (entry.title ? ' \u00b7 ' + entry.title : '')
+          : (entry.title || '');
         const card = buildCard({
           title: entry.series_title || entry.title || 'Episode',
-          subtitle: entry.series_title ? entry.title : '',
-          meta: left ? deps.formatTime(left) + ' left' : 'Resume',
-          label: 'Resume ' + (entry.series_title ? entry.series_title + ' \u00b7 ' : '') + (entry.title || ''),
+          subtitle: entry.series_title ? epTitle : '',
+          meta: meta,
+          label: (entry.is_next_up && !started ? 'Play next ' : 'Resume ') +
+            (entry.series_title ? entry.series_title + ' \u00b7 ' : '') + (entry.title || ''),
           poster: entry.poster_url,
-          progress: entry.duration > 0 ? entry.position / entry.duration : 0
+          progress: progress
         });
         // The library click handler plays any card carrying a video id.
         card.dataset.id = entry.video_id;

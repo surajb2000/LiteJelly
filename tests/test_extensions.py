@@ -1264,6 +1264,227 @@ class ExtensionNetworkPolicyTests(unittest.TestCase):
             ("vtt", "vtt", False),
         ])
 
+    def test_details_cache_serves_cached_immediately_refreshes_in_background_and_supports_force_refresh(self):
+        import time as _time
+        from litejelly.extensions import ext_item_key
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(app_dir=Path(tmp))
+            store = ProgressStore(cfg.db_path)
+            mgr = ExtensionManager(store, cfg)
+            pid = store.default_profile()
+
+            calls = {"details": 0, "episodes": 0}
+            ep_count = {"n": 2}
+            gate = threading.Event()
+            gate.set()
+
+            src_py = """
+from litejelly.ext_sdk import AnimeSource, PageResult, RemoteAnime, RemoteEpisode
+
+class CacheTestSource(AnimeSource):
+    id = "cache_src"
+    name = "Cache Test"
+    lang = "en"
+    version = "1.0.0"
+
+    def popular(self, page=1, filters=None):
+        return PageResult(items=[], has_next=False)
+
+    def search(self, query, page=1, filters=None):
+        return PageResult(items=[], has_next=False)
+
+    def details(self, anime_id):
+        return RemoteAnime(id=anime_id, title="Cached Show", media_type="anime")
+
+    def episodes(self, anime_id):
+        return [RemoteEpisode(id="ep1", title="Ep 1", episode_number=1.0)]
+
+    def video_links(self, episode_id):
+        return []
+"""
+            manifest = {
+                "id": "cache_src", "name": "Cache Test", "version": "1.0.0",
+                "lang": "en", "entry": "source.py", "class_name": "CacheTestSource",
+            }
+            bundle = _make_zip_bytes({
+                "manifest.json": json.dumps(manifest).encode("utf-8"),
+                "source.py": src_py.encode("utf-8"),
+            })
+            mgr.install_zip_bytes(bundle)
+
+            src = mgr._get_source("cache_src")
+            orig_details = src.details
+
+            def fake_details(anime_id):
+                calls["details"] += 1
+                gate.wait(timeout=3.0)
+                return orig_details(anime_id)
+
+            def fake_episodes(anime_id):
+                calls["episodes"] += 1
+                gate.wait(timeout=3.0)
+                return [
+                    ext_sdk.RemoteEpisode(id=f"ep_{i}", title=f"Episode {i}", episode_number=float(i))
+                    for i in range(1, ep_count["n"] + 1)
+                ]
+
+            src.details = fake_details
+            src.episodes = fake_episodes
+
+            # 1. Cold open fetches live and writes SQLite cache
+            first = mgr.details(pid, "cache_src", "show_1")
+            self.assertFalse(first["cached"])
+            self.assertFalse(first["refreshing"])
+            self.assertEqual(first["total_episodes"], 2)
+            self.assertEqual(calls["episodes"], 1)
+
+            # 2. Simulate cooldown elapsed and slow upstream; cached open returns immediately
+            ikey = ext_item_key("cache_src", "show_1")
+            mgr._details_last_refresh[ikey] = 0.0
+            ep_count["n"] = 3
+            gate.clear()
+            t0 = _time.monotonic()
+            second = mgr.details(pid, "cache_src", "show_1")
+            elapsed = _time.monotonic() - t0
+            self.assertLess(elapsed, 0.5)
+            self.assertTrue(second["cached"])
+            self.assertTrue(second["refreshing"])
+            self.assertEqual(second["total_episodes"], 2)
+
+            # Release background worker and confirm cache updates to 3 episodes
+            gate.set()
+            deadline = _time.monotonic() + 3.0
+            while _time.monotonic() < deadline:
+                cached = store.get_ext_details_cache(ikey)
+                if cached and cached["episode_count"] == 3:
+                    break
+                _time.sleep(0.05)
+            self.assertEqual(store.get_ext_details_cache(ikey)["episode_count"], 3)
+
+            # 3. Manual refresh=True bypasses cache/cooldown immediately
+            ep_count["n"] = 4
+            refreshed = mgr.details(pid, "cache_src", "show_1", refresh=True)
+            self.assertFalse(refreshed["cached"])
+            self.assertEqual(refreshed["total_episodes"], 4)
+
+            # 4. Uninstall clears ext_details_cache
+            mgr.uninstall_extension("cache_src")
+            self.assertIsNone(store.get_ext_details_cache(ikey))
+
+    def test_continue_watching_advances_to_next_episode_and_reports_watched_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(app_dir=Path(tmp), port=0, host="127.0.0.1")
+            app = Application(cfg)
+            server = create_server(app)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+
+            def req(method: str, path: str, body: dict | None = None, cookie: str = ""):
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                headers = {"Host": f"127.0.0.1:{port}"}
+                if cookie:
+                    headers["Cookie"] = cookie
+                raw = None
+                if method == "POST":
+                    headers["Origin"] = f"http://127.0.0.1:{port}"
+                    headers["Content-Type"] = "application/json"
+                    raw = json.dumps(body or {}).encode("utf-8")
+                conn.request(method, path, body=raw, headers=headers)
+                resp = conn.getresponse()
+                data = resp.read()
+                cookies = resp.headers.get_all("Set-Cookie") or []
+                conn.close()
+                return resp.status, json.loads(data or b"{}"), cookies
+
+            try:
+                st, _d, admin_cookies = req("POST", "/api/admin/setup", {"username": "admin", "password": "Password123!"})
+                self.assertEqual(st, 200)
+                admin_cookie = admin_cookies[0].split(";", 1)[0]
+
+                st, _d, _c = req("POST", "/api/admin/users", {
+                    "username": "alice", "display_name": "Alice", "password": "Password123!", "role": "member",
+                }, cookie=admin_cookie)
+                self.assertEqual(st, 200)
+                st, _d, v_cookies = req("POST", "/api/auth/login", {"username": "alice", "password": "Password123!"})
+                self.assertEqual(st, 200)
+                alice_cookie = "; ".join(c.split(";", 1)[0] for c in v_cookies)
+
+                zip_bytes = _make_zip_bytes({
+                    "manifest.json": json.dumps(SAMPLE_EXT_MANIFEST).encode("utf-8"),
+                    "source.py": SAMPLE_EXT_PY.encode("utf-8"),
+                })
+                st, _d, _c = req("POST", "/api/admin/extensions/install", {
+                    "action": "zip_base64",
+                    "zip_base64": base64.b64encode(zip_bytes).decode("ascii"),
+                }, cookie=admin_cookie)
+                self.assertEqual(st, 200)
+
+                st, det, _c = req("GET", "/api/extensions/details?ext=mock_sample&item=show_1", cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                self.assertEqual(det["total_episodes"], 2)
+                self.assertEqual(det["watched_count"], 0)
+                ep1 = det["episodes"][0]
+                ep2 = det["episodes"][1]
+                ikey = det["item_key"]
+
+                st, _d, _c = req("POST", "/api/extensions/library", {
+                    "action": "add", "ext_id": "mock_sample", "item_id": "show_1",
+                    "title": "Public Test Series", "media_type": "anime",
+                }, cookie=alice_cookie)
+                self.assertEqual(st, 200)
+
+                alice_pid = next(u["profile_id"] for u in app.progress.list_users() if u["username"] == "alice")
+                # Finish episode 1 -> show stays in Continue watching pointing to episode 2!
+                app.progress.upsert_ext_progress(
+                    alice_pid,
+                    ext_item_key=ikey,
+                    episode_id=ep1["id"],
+                    video_id=ep1["video_id"],
+                    position=120.0,
+                    duration=120.0,
+                    finished=True,
+                    title=ep1["title"],
+                    series_title="Public Test Series",
+                    season=1,
+                    episode=1.0,
+                )
+                st, lib, _c = req("GET", "/api/extensions/library", cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                self.assertEqual(len(lib["items"]), 1)
+                self.assertEqual(lib["items"][0]["watched_count"], 1)
+                self.assertEqual(lib["items"][0]["total_episodes"], 2)
+                self.assertEqual(len(lib["recent"]), 1)
+                self.assertEqual(lib["recent"][0]["video_id"], ep2["video_id"])
+                self.assertTrue(lib["recent"][0]["is_next_up"])
+                self.assertEqual(lib["recent"][0]["watched_count"], 1)
+                self.assertEqual(lib["recent"][0]["total_episodes"], 2)
+
+                # Finish final episode 2 -> removed from Continue watching, library shows 2/2
+                app.progress.upsert_ext_progress(
+                    alice_pid,
+                    ext_item_key=ikey,
+                    episode_id=ep2["id"],
+                    video_id=ep2["video_id"],
+                    position=120.0,
+                    duration=120.0,
+                    finished=True,
+                    title=ep2["title"],
+                    series_title="Public Test Series",
+                    season=1,
+                    episode=2.0,
+                )
+                st, lib2, _c = req("GET", "/api/extensions/library", cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                self.assertEqual(len(lib2["recent"]), 0)
+                self.assertEqual(lib2["items"][0]["watched_count"], 2)
+                self.assertEqual(lib2["items"][0]["total_episodes"], 2)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()

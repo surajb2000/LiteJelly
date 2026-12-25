@@ -366,6 +366,39 @@ select:focus,
   display: block;
 }
 
+.ext-card-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 3;
+}
+
+.ext-card-progress-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(to right, var(--accent), var(--accent-secondary));
+}
+
+.ext-card-watched {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-xs);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  backdrop-filter: blur(8px);
+  z-index: 2;
+  background: var(--surface-lowest);
+  border: 1px solid var(--warn-border);
+  color: var(--watched-color);
+}
+
 .ext-card-placeholder {
   position: absolute;
   inset: 0;
@@ -425,6 +458,97 @@ select:focus,
   font-family: var(--font-display);
   font-size: var(--fs-rail);
   margin: var(--space-5) 0 var(--space-3);
+}
+
+.ext-episodes-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: var(--space-5) 0 var(--space-3);
+}
+
+.ext-episodes-head .ext-section-title {
+  margin: 0;
+}
+
+.ext-episodes-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ext-detail-progress-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ext-detail-progress-text {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.ext-detail-progress {
+  width: 110px;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-highest);
+  overflow: hidden;
+}
+
+.ext-detail-progress span {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(to right, var(--accent), var(--accent-secondary));
+  transition: width var(--duration-base) var(--ease-emphasized);
+}
+
+.ext-episodes-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ext-cache-status {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ext-refresh-btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 0.82rem;
+}
+
+.ext-refresh-btn.is-refreshing svg {
+  animation: ext-spin 0.9s linear infinite;
+}
+
+@keyframes ext-spin {
+  to { transform: rotate(360deg); }
+}
+
+.ext-recent-progress {
+  margin-top: 6px;
+  height: 4px;
+  max-width: 240px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-highest);
+  overflow: hidden;
+}
+
+.ext-recent-progress span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(to right, var(--accent), var(--accent-secondary));
 }
 
 .ext-recent-list,
@@ -630,5 +754,5 @@ select:focus,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ext-skel { animation: none; }
+  .ext-skel, .ext-refresh-btn.is-refreshing svg { animation: none; }
 }

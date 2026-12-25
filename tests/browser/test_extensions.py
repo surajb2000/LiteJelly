@@ -301,6 +301,10 @@ class ExtensionsBrowserTests(unittest.TestCase):
         # Open Starlight Voyager details, favorite it, check focus trap on Tracker modal
         alice_page.locator("#ext-browse-grid .ext-card").first.click()
         expect(alice_page.locator("#ext-detail-title")).to_have_text("Starlight Voyager")
+        expect(alice_page.locator("#ext-detail-progress-text")).to_have_text("0 / 2 watched")
+        expect(alice_page.locator("#ext-refresh-btn")).to_be_visible()
+        alice_page.click("#ext-refresh-btn")
+        expect(alice_page.locator("#ext-alert")).to_contain_text("Episodes refreshed.")
         alice_page.screenshot(path=str(ARTIFACTS_DIR / "30-extensions-detail.png"))
 
         alice_page.click("#ext-fav-btn")

@@ -323,6 +323,17 @@ class ProgressStore:
                 updated_at   REAL NOT NULL
             )
         """)
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS ext_details_cache (
+                ext_item_key  TEXT PRIMARY KEY,
+                ext_id        TEXT NOT NULL,
+                item_id       TEXT NOT NULL,
+                anime_json    TEXT NOT NULL,
+                episodes_json TEXT NOT NULL,
+                episode_count INTEGER NOT NULL DEFAULT 0,
+                updated_at    REAL NOT NULL
+            )
+        """)
         user_cols = {row[1] for row in self._conn.execute("PRAGMA table_info(users)")}
         if "can_download_subtitles" not in user_cols:
             self._conn.execute("ALTER TABLE users ADD COLUMN can_download_subtitles INTEGER NOT NULL DEFAULT 1")
@@ -1859,6 +1870,7 @@ class ProgressStore:
             self._conn.execute("DELETE FROM ext_user_access WHERE ext_id = ?", (clean_id,))
             self._conn.execute("DELETE FROM ext_library WHERE ext_id = ?", (clean_id,))
             self._conn.execute("DELETE FROM ext_episode_index WHERE ext_id = ?", (clean_id,))
+            self._conn.execute("DELETE FROM ext_details_cache WHERE ext_id = ?", (clean_id,))
             self._conn.execute("DELETE FROM ext_progress WHERE ext_item_key LIKE ?", (f"ext:{clean_id}:%",))
             self._conn.execute("DELETE FROM ext_stream_preferences WHERE ext_id = ?", (clean_id,))
         return removed > 0
@@ -2087,6 +2099,100 @@ class ProgressStore:
                 (item_key,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def get_ext_details_cache(self, ext_item_key: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM ext_details_cache WHERE ext_item_key = ?",
+                (ext_item_key,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            anime = json.loads(row["anime_json"] or "{}")
+            episodes = json.loads(row["episodes_json"] or "[]")
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(anime, dict) or not isinstance(episodes, list):
+            return None
+        return {
+            "ext_item_key": row["ext_item_key"],
+            "ext_id": row["ext_id"],
+            "item_id": row["item_id"],
+            "anime": anime,
+            "episodes": episodes,
+            "episode_count": int(row["episode_count"] or len(episodes)),
+            "updated_at": float(row["updated_at"] or 0.0),
+        }
+
+    def set_ext_details_cache(
+        self,
+        ext_item_key: str,
+        *,
+        ext_id: str,
+        item_id: str,
+        anime: dict,
+        episodes: list[dict],
+    ) -> float:
+        now = time.time()
+        anime_json = json.dumps(anime, ensure_ascii=False)
+        episodes_json = json.dumps(episodes, ensure_ascii=False)
+        ep_count = len(episodes)
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO ext_details_cache (
+                    ext_item_key, ext_id, item_id, anime_json, episodes_json,
+                    episode_count, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(ext_item_key) DO UPDATE SET
+                    ext_id=excluded.ext_id,
+                    item_id=excluded.item_id,
+                    anime_json=excluded.anime_json,
+                    episodes_json=excluded.episodes_json,
+                    episode_count=excluded.episode_count,
+                    updated_at=excluded.updated_at
+                """,
+                (ext_item_key, ext_id.strip(), item_id, anime_json, episodes_json, ep_count, now),
+            )
+        return now
+
+    def list_ext_episode_counts(self, item_keys: list[str]) -> dict[str, int]:
+        """Return known total episode counts per ``ext_item_key`` (cache preferred, index fallback)."""
+        clean_keys = [k for k in dict.fromkeys(item_keys) if k]
+        if not clean_keys:
+            return {}
+        placeholders = ",".join("?" for _ in clean_keys)
+        counts: dict[str, int] = {}
+        with self._lock:
+            for row in self._conn.execute(
+                f"SELECT item_key, COUNT(*) AS cnt FROM ext_episode_index "
+                f"WHERE item_key IN ({placeholders}) GROUP BY item_key",
+                tuple(clean_keys),
+            ).fetchall():
+                counts[row["item_key"]] = int(row["cnt"] or 0)
+            for row in self._conn.execute(
+                f"SELECT ext_item_key, episode_count FROM ext_details_cache "
+                f"WHERE ext_item_key IN ({placeholders})",
+                tuple(clean_keys),
+            ).fetchall():
+                counts[row["ext_item_key"]] = int(row["episode_count"] or 0)
+        return counts
+
+    def list_ext_watched_counts(self, profile_id: int, item_keys: list[str]) -> dict[str, int]:
+        """Return finished episode counts per ``ext_item_key`` for one profile."""
+        clean_keys = [k for k in dict.fromkeys(item_keys) if k]
+        if not clean_keys:
+            return {}
+        placeholders = ",".join("?" for _ in clean_keys)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT ext_item_key, COUNT(*) AS cnt FROM ext_progress "
+                f"WHERE profile_id = ? AND finished = 1 AND ext_item_key IN ({placeholders}) "
+                f"GROUP BY ext_item_key",
+                (profile_id, *clean_keys),
+            ).fetchall()
+        return {row["ext_item_key"]: int(row["cnt"] or 0) for row in rows}
 
     @staticmethod
     def _ext_progress_dict(row: sqlite3.Row) -> dict:

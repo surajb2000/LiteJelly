@@ -252,9 +252,13 @@
     href: '/extensions?ext=' + encodeURIComponent(item.ext_id) + '&item=' + encodeURIComponent(item.item_id),
     poster: item.poster_url || '',
     category: EXT_CATEGORY[String(item.media_type || '').toLowerCase()] || 'shows',
-    modified_ts: item.added_at || 0
+    modified_ts: item.added_at || 0,
+    watched_count: Number(item.watched_count || 0),
+    total_episodes: Number(item.total_episodes || 0)
    }));
-   const sig = list.map(entry => entry.id + entry.category + entry.poster).join('|');
+   const sig = list.map(entry =>
+    entry.id + entry.category + entry.poster + ':' + entry.watched_count + '/' + entry.total_episodes
+   ).join('|');
    const first = !state.externalLoaded;
    state.externalLoaded = true;
    if (sig === state.externalSig && !first) return;
@@ -290,7 +294,25 @@
    const sub = $('.card-subtitle', card);
    sub.textContent = entry.source;
    sub.classList.remove('hidden');
-   $('.card-meta', card).classList.add('hidden');
+   const meta = $('.card-meta', card);
+   if (entry.total_episodes > 0) {
+    const label = entry.watched_count > 0
+     ? entry.watched_count + ' / ' + entry.total_episodes + ' watched'
+     : entry.total_episodes + (entry.total_episodes === 1 ? ' episode' : ' episodes');
+    meta.replaceChildren(document.createTextNode(label));
+    meta.classList.remove('hidden');
+    if (entry.watched_count > 0) {
+     applyProgressBar(card, Math.min(1, entry.watched_count / entry.total_episodes));
+    }
+    const status = $('.card-status', card);
+    if (status && entry.watched_count >= entry.total_episodes) {
+     status.textContent = '\u2713 Watched';
+     status.classList.remove('hidden');
+     status.classList.add('is-watched');
+    }
+   } else {
+    meta.classList.add('hidden');
+   }
    const badge = document.createElement('span');
    badge.className = 'card-external';
    badge.textContent = 'External';
