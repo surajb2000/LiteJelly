@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.10.11 — 2026-12-25
+- Added smooth live sibling shifting (opening the drop slot as you drag) and automatic edge scrolling when dragging tracks near the top or bottom of the **Up Next** queue.
+
 ## 0.10.10 — 2026-12-25
 - Fixed synced lyrics highlighting and smooth center-scrolling in full-screen **Now Playing** (removed the stale `npTab === 'lyrics'` guard left over from the removed pill toggle and supported `[mm:ss:xx]` LRC timestamps).
 - Matched Stitch **Now Playing** transport icons (`replay_10`, `forward_10` circular SVGs instead of `-10`/`+10` text, and `volume_up` icon flanking the volume slider).

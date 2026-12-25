@@ -1343,13 +1343,71 @@
   function wireQueueDrag(handle, wrap, list, idx) {
     var dragging = false;
     var startY = 0;
+    var startScrollTop = 0;
+    var lastClientY = 0;
     var dropIdx = idx;
+    var rowStep = 0;
+    var scrollRaf = 0;
+    var baseMids = [];
+    var allRows = [];
 
-    function clearIndicators() {
-      var rows = list.querySelectorAll('.queue-row-wrap');
-      for (var r = 0; r < rows.length; r++) {
-        rows[r].classList.remove('is-drop-before', 'is-drop-after');
+    function clearVisuals() {
+      for (var r = 0; r < allRows.length; r++) {
+        allRows[r].classList.remove('is-drop-before', 'is-drop-after', 'is-shifting', 'is-dragging');
+        allRows[r].style.transform = '';
       }
+      wrap.classList.remove('is-dragging');
+      wrap.style.transform = '';
+    }
+
+    function updateDropTarget() {
+      var listRect = list.getBoundingClientRect();
+      var dy = (lastClientY - startY) + (list.scrollTop - startScrollTop);
+      wrap.style.transform = 'translate3d(0,' + dy + 'px,0) scale(1.01)';
+
+      var pointerInList = (lastClientY - listRect.top) + list.scrollTop;
+      var target = idx;
+      for (var r = 0; r < allRows.length; r++) {
+        if (r === idx) { continue; }
+        if (pointerInList < baseMids[r]) {
+          target = r > idx ? r - 1 : r;
+          break;
+        }
+        target = r > idx ? r : r + 1;
+      }
+      target = Math.max(0, Math.min(allRows.length - 1, target));
+      dropIdx = target;
+
+      for (var j = 0; j < allRows.length; j++) {
+        if (j === idx) { continue; }
+        var rowEl = allRows[j];
+        var shift = 0;
+        if (target > idx && j > idx && j <= target) { shift = -rowStep; }
+        else if (target < idx && j >= target && j < idx) { shift = rowStep; }
+        rowEl.style.transform = shift ? ('translate3d(0,' + shift + 'px,0)') : '';
+        rowEl.classList.remove('is-drop-before', 'is-drop-after');
+      }
+    }
+
+    function autoScrollTick() {
+      scrollRaf = 0;
+      if (!dragging) { return; }
+      var rect = list.getBoundingClientRect();
+      var edge = 48;
+      var delta = 0;
+      if (lastClientY < rect.top + edge) {
+        delta = -Math.ceil(10 * (1 - Math.max(0, lastClientY - rect.top) / edge));
+      } else if (lastClientY > rect.bottom - edge) {
+        delta = Math.ceil(10 * (1 - Math.max(0, rect.bottom - lastClientY) / edge));
+      }
+      if (delta !== 0) {
+        var prev = list.scrollTop;
+        list.scrollTop = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, prev + delta));
+        if (list.scrollTop !== prev) {
+          updateDropTarget();
+        }
+      }
+      scrollRaf = requestAnimationFrame(autoScrollTick);
     }
 
     handle.addEventListener('keydown', function (ev) {
@@ -1368,46 +1426,38 @@
       ev.stopPropagation();
       dragging = true;
       startY = ev.clientY;
+      lastClientY = ev.clientY;
+      startScrollTop = list.scrollTop;
       dropIdx = idx;
+      allRows = Array.prototype.slice.call(list.querySelectorAll('.queue-row-wrap'));
+      var startListRect = list.getBoundingClientRect();
+      baseMids = allRows.map(function (el) {
+        var r = el.getBoundingClientRect();
+        return (r.top - startListRect.top) + startScrollTop + (r.height / 2);
+      });
+      var wrapRect = wrap.getBoundingClientRect();
+      rowStep = Math.round(wrapRect.height + 2);
+      for (var r = 0; r < allRows.length; r++) {
+        if (r !== idx) { allRows[r].classList.add('is-shifting'); }
+      }
       wrap.classList.add('is-dragging');
       if (handle.setPointerCapture) {
         try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
       }
+      if (!scrollRaf) { scrollRaf = requestAnimationFrame(autoScrollTick); }
     });
 
     handle.addEventListener('pointermove', function (ev) {
       if (!dragging) { return; }
-      var dy = ev.clientY - startY;
-      wrap.style.transform = 'translate3d(0,' + dy + 'px,0)';
-      clearIndicators();
-      var rows = Array.prototype.slice.call(list.querySelectorAll('.queue-row-wrap'));
-      var target = idx;
-      for (var r = 0; r < rows.length; r++) {
-        if (r === idx) { continue; }
-        var rect = rows[r].getBoundingClientRect();
-        var mid = rect.top + rect.height / 2;
-        if (ev.clientY < mid) {
-          rows[r].classList.add('is-drop-before');
-          target = r > idx ? r - 1 : r;
-          break;
-        }
-        target = r > idx ? r : r + 1;
-      }
-      if (target === rows.length - 1 && rows.length > 0 && idx !== rows.length - 1) {
-        var lastRect = rows[rows.length - 1].getBoundingClientRect();
-        if (ev.clientY >= lastRect.top + lastRect.height / 2) {
-          rows[rows.length - 1].classList.add('is-drop-after');
-        }
-      }
-      dropIdx = Math.max(0, Math.min(rows.length - 1, target));
+      lastClientY = ev.clientY;
+      updateDropTarget();
     });
 
     function finish(ev) {
       if (!dragging) { return; }
       dragging = false;
-      clearIndicators();
-      wrap.classList.remove('is-dragging');
-      wrap.style.transform = '';
+      if (scrollRaf) { cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
+      clearVisuals();
       if (handle.releasePointerCapture && ev && ev.pointerId != null) {
         try { handle.releasePointerCapture(ev.pointerId); } catch (e) {}
       }
