@@ -482,6 +482,25 @@
     renderLyrics();
   }
 
+  function setMobileNowPlayingView(view) {
+    var overlay = $('np-overlay');
+    if (!overlay) { return; }
+    var next = (view === 'lyrics' || view === 'queue') ? view : 'player';
+    overlay.dataset.mobileView = next;
+    if ($('np-mob-lyrics')) {
+      $('np-mob-lyrics').classList.toggle('is-active', next === 'lyrics');
+      $('np-mob-lyrics').setAttribute('aria-pressed', next === 'lyrics' ? 'true' : 'false');
+    }
+    if ($('np-mob-queue')) {
+      $('np-mob-queue').classList.toggle('is-active', next === 'queue');
+      $('np-mob-queue').setAttribute('aria-pressed', next === 'queue' ? 'true' : 'false');
+    }
+    if (next === 'lyrics') {
+      renderLyrics();
+      setTimeout(function () { highlightActiveLyric(effectiveCurrentTime()); }, 0);
+    }
+  }
+
   function openNowPlaying() {
     if (!state.queue.length || state.queueIndex < 0) { return; }
     $('queue-drawer').hidden = true;
@@ -490,6 +509,7 @@
     if ($('mp-lyrics-btn')) { $('mp-lyrics-btn').setAttribute('aria-expanded', 'false'); }
     if ($('np-settings-pop')) { $('np-settings-pop').hidden = true; }
     if ($('np-settings-btn')) { $('np-settings-btn').setAttribute('aria-expanded', 'false'); }
+    setMobileNowPlayingView('player');
     $('np-overlay').hidden = false;
     document.body.style.overflow = 'hidden';
     if ($('np-queue-panel')) { $('np-queue-panel').hidden = false; }
@@ -2003,6 +2023,21 @@
     if ($('np-seek')) { $('np-seek').addEventListener('input', function () { handleSeekInput(this.value); }); }
     if ($('np-tab-queue')) { $('np-tab-queue').addEventListener('click', function () { setNowPlayingTab('queue'); }); }
     if ($('np-tab-lyrics')) { $('np-tab-lyrics').addEventListener('click', function () { setNowPlayingTab('lyrics'); }); }
+    if ($('np-mob-lyrics')) {
+      $('np-mob-lyrics').addEventListener('click', function () {
+        var cur = $('np-overlay') && $('np-overlay').dataset.mobileView;
+        setMobileNowPlayingView(cur === 'lyrics' ? 'player' : 'lyrics');
+      });
+    }
+    if ($('np-mob-queue')) {
+      $('np-mob-queue').addEventListener('click', function () {
+        var cur = $('np-overlay') && $('np-overlay').dataset.mobileView;
+        setMobileNowPlayingView(cur === 'queue' ? 'player' : 'queue');
+      });
+    }
+    document.querySelectorAll('[data-np-back]').forEach(function (btn) {
+      btn.addEventListener('click', function () { setMobileNowPlayingView('player'); });
+    });
     if ($('np-add-playlist')) {
       $('np-add-playlist').addEventListener('click', function () {
         var cur = state.queue[state.queueIndex];
@@ -2033,6 +2068,11 @@
         return;
       }
       if (e.key === 'Escape' && $('np-overlay') && !$('np-overlay').hidden && $('pl-picker').hidden) {
+        var mobView = $('np-overlay').dataset.mobileView;
+        if (window.innerWidth <= 820 && (mobView === 'lyrics' || mobView === 'queue')) {
+          setMobileNowPlayingView('player');
+          return;
+        }
         closeNowPlaying();
         return;
       }

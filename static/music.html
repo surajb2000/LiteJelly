@@ -331,6 +331,9 @@
           <div id="np-lyrics-panel" class="np-card np-lyrics-card lj-specular-top">
             <div class="np-card-head">
               <div class="np-card-title-wrap">
+                <button type="button" class="icon-btn np-panel-back" data-np-back aria-label="Back to player" title="Back to player">
+                  <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
                 <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
                 <h3>Synced Lyrics</h3>
               </div>
@@ -340,6 +343,9 @@
           <div id="np-queue-panel" class="np-card np-queue-card lj-specular-top">
             <div class="np-card-head">
               <div class="np-card-title-wrap">
+                <button type="button" class="icon-btn np-panel-back" data-np-back aria-label="Back to player" title="Back to player">
+                  <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
                 <h3>Up Next</h3>
                 <span id="np-queue-meta" class="np-card-meta lj-mono"></span>
               </div>
@@ -349,6 +355,16 @@
           </div>
         </aside>
       </div>
+      <nav class="np-mobile-tabs" aria-label="Now playing sections">
+        <button type="button" class="np-mob-tab" id="np-mob-lyrics" aria-pressed="false" aria-controls="np-lyrics-panel">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <span>Lyrics</span>
+        </button>
+        <button type="button" class="np-mob-tab" id="np-mob-queue" aria-pressed="false" aria-controls="np-queue-panel">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h12M3 18h12"/><circle cx="19" cy="15" r="2"/></svg>
+          <span>Up Next</span>
+        </button>
+      </nav>
     </div>
   </div>
 
