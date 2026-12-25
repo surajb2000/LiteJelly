@@ -1601,6 +1601,7 @@
    loadVideoTiming(videoId);
    state.burnSubtitle = '';
    state.autoplayBlocked = false;
+   if (state.directFallbackId !== videoId) state.directFallbackId = '';
    const operation = playerSession.next('plan');
    mseTeardown();
    clearSubtitleTracks();
@@ -4239,6 +4240,13 @@
    el.buffering.classList.add('hidden');
    if (!video.error || !state.playback) return;
    if (transport && transport.handleError(video.error.code)) return;
+   if (state.ffmpegAvailable && state.playback.mode === 'direct' && !state.playback.is_extension
+       && state.directFallbackId !== state.playback.id && (video.error.code === 3 || video.error.code === 4)) {
+    state.directFallbackId = state.playback.id;
+    showToast('Retrying with compatibility mode\u2026', 3000);
+    selectQuality('720p');
+    return;
+   }
    const messages = {
     1: 'Playback aborted.',
     2: 'Network error while streaming.',

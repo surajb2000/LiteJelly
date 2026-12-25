@@ -238,10 +238,31 @@ class MediaInfo:
     fps: float = 0.0
     profile: str = ""          # ffprobe wording, e.g. "High", "Main 10"
     level: int = 0             # h264: 40 = 4.0; hevc: 120 = 4.0
+    pix_fmt: str = ""          # e.g. "yuv420p", "yuv420p10le"
+    field_order: str = ""      # e.g. "progressive", "tt", "bb", "tb", "bt"
+    color_transfer: str = ""   # e.g. "bt709", "smpte2084", "arib-std-b67"
+    color_primaries: str = ""  # e.g. "bt709", "bt2020"
+    color_space: str = ""      # e.g. "bt709", "bt2020nc"
     audio_profile: str = ""    # aac only: "LC", "HE-AAC", "HE-AACv2"
     audios: list[AudioStream] = field(default_factory=list)
     subtitles: list[SubtitleStream] = field(default_factory=list)
     probed: bool = False
+
+    @property
+    def is_hdr(self) -> bool:
+        return self.color_transfer.lower() in ("smpte2084", "arib-std-b67")
+
+    @property
+    def is_interlaced(self) -> bool:
+        return self.field_order.lower() in ("tt", "bb", "tb", "bt")
+
+    @property
+    def is_10bit_h264(self) -> bool:
+        if self.video_codec != "h264":
+            return False
+        low_prof = self.profile.lower()
+        low_pix = self.pix_fmt.lower()
+        return "high 10" in low_prof or "high 4:2:2" in low_prof or "10" in low_pix or "12" in low_pix
 
     def audio(self, index: int | None = None) -> AudioStream | None:
         """The requested track, or the one ffmpeg would pick on its own."""

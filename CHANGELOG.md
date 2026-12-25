@@ -3,6 +3,13 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.5.0 — 2026-12-25
+- Added HDR-to-SDR (BT.709) tone mapping when transcoding HDR10/HLG video on FFmpeg builds with `zscale` and `tonemap` support.
+- Transcoded 10-bit H.264 files automatically for TV compatibility, and added a one-time automatic transcode fallback if a direct-play file fails to decode in the browser.
+- Added automatic deinterlacing (`bwdif` / `yadif`) when re-encoding interlaced video.
+- Forced 4-second keyframes on transcoded HLS streams so segment lengths stay responsive instead of jumping to ~10 s.
+- Enabled cached gzip compression for static assets (JS, CSS, SVG, JSON, WASM) with `Vary: Accept-Encoding` and distinct ETags (cuts JASSUB WASM and main JS/CSS transfer sizes sharply).
+
 ## 0.4.0 — 2026-12-25
 - Preserved unplugged or temporarily unavailable media folders when saving Admin settings, marked them **Unavailable** in Admin, and automatically picks them back up on rescan once reconnected.
 - Added graceful `SIGTERM` shutdown on Linux/macOS/Termux so FFmpeg child processes stop cleanly under systemd or Docker.

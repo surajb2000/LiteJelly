@@ -89,6 +89,9 @@ HEADER_TIMEOUT_SECONDS = 5
 MAX_SSE_SUBSCRIBERS = 16
 # Below this, compressing costs more than it saves on a LAN.
 GZIP_MIN_BYTES = 8 * 1024
+_STATIC_GZIP_EXTS = frozenset({".js", ".css", ".html", ".svg", ".json", ".wasm", ".xml", ".txt"})
+_static_gzip_lock = threading.Lock()
+_static_gzip_cache: dict[tuple[str, int, int], bytes] = {}
 
 
 class EventBroker:
@@ -2436,14 +2439,31 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
                           content_type: str | None = None):
         try:
             stat = path.stat()
-            payload = path.read_bytes()
         except OSError:
             self.send_api_error(HTTPStatus.NOT_FOUND, "File not found")
             return
 
-        etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+        ext = path.suffix.lower()
+        accept_enc = (self.headers.get("Accept-Encoding") or "").lower()
+        want_gzip = (
+            ext in _STATIC_GZIP_EXTS
+            and stat.st_size >= GZIP_MIN_BYTES
+            and "gzip" in accept_enc
+        )
+        base_etag = f"{stat.st_mtime_ns:x}-{stat.st_size:x}"
+        etag = f'"{base_etag}-gz"' if want_gzip else f'"{base_etag}"'
+        extra_hdrs = {
+            "ETag": etag,
+            "Last-Modified": formatdate(stat.st_mtime, usegmt=True),
+        }
+        if ext in _STATIC_GZIP_EXTS and stat.st_size >= GZIP_MIN_BYTES:
+            extra_hdrs["Vary"] = "Accept-Encoding"
+
         if self.headers.get("If-None-Match") == etag:
-            self.begin_response(HTTPStatus.NOT_MODIFIED, {"ETag": etag, "Cache-Control": cache_control})
+            not_mod = {"ETag": etag, "Cache-Control": cache_control}
+            if "Vary" in extra_hdrs:
+                not_mod["Vary"] = extra_hdrs["Vary"]
+            self.begin_response(HTTPStatus.NOT_MODIFIED, not_mod)
             return
 
         if content_type is None:
@@ -2452,14 +2472,32 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
             if content_type.startswith("text/") or "javascript" in content_type or "json" in content_type:
                 content_type += "; charset=utf-8"
 
-        self.send_bytes(
-            payload, content_type,
-            cache_control=cache_control,
-            extra={
-                "ETag": etag,
-                "Last-Modified": formatdate(stat.st_mtime, usegmt=True),
-            },
-        )
+        if want_gzip:
+            cache_key = (str(path), stat.st_mtime_ns, stat.st_size)
+            with _static_gzip_lock:
+                payload = _static_gzip_cache.get(cache_key)
+            if payload is None:
+                try:
+                    raw = path.read_bytes()
+                except OSError:
+                    self.send_api_error(HTTPStatus.NOT_FOUND, "File not found")
+                    return
+                import gzip
+                payload = gzip.compress(raw, compresslevel=6)
+                with _static_gzip_lock:
+                    if len(_static_gzip_cache) >= 64:
+                        _static_gzip_cache.clear()
+                    _static_gzip_cache[cache_key] = payload
+            extra_hdrs["Content-Encoding"] = "gzip"
+            self.send_bytes(payload, content_type, cache_control=cache_control, extra=extra_hdrs)
+            return
+
+        try:
+            payload = path.read_bytes()
+        except OSError:
+            self.send_api_error(HTTPStatus.NOT_FOUND, "File not found")
+            return
+        self.send_bytes(payload, content_type, cache_control=cache_control, extra=extra_hdrs)
 
     # -- byte-range streaming ---------------------------------------------
     def serve_file_range(self, path: Path):

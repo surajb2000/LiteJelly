@@ -181,6 +181,7 @@ class FFmpegTools:
         self._pending_probes: dict[tuple, Future[MediaInfo]] = {}
         self._keyframe_cache: dict[tuple, float] = {}
         self._encoders: set[str] | None = None
+        self._filters: set[str] | None = None
         self._auto_choice: str | None = None
         self._auto_thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -432,6 +433,50 @@ class FFmpegTools:
             return PlaybackPlan("transcode", "encode", "encode", reason, False)
         return plan
 
+    def available_filters(self) -> set[str]:
+        """Return ffmpeg filter names compiled into this binary, cached once."""
+        if self._filters is not None:
+            return self._filters
+        if not self.ffmpeg:
+            self._filters = set()
+            return self._filters
+        found: set[str] = set()
+        try:
+            res = run_quiet([self.ffmpeg, "-hide_banner", "-filters"], timeout=10, cancel_event=self._stop)
+            if res.returncode == 0:
+                for line in res.stdout.decode("utf-8", "replace").splitlines():
+                    parts = line.split()
+                    if len(parts) >= 2 and "->" in line:
+                        found.add(parts[1])
+        except (subprocess.SubprocessError, OSError):
+            found = set()
+        self._filters = found
+        return found
+
+    def _video_prep_filters(self, info: MediaInfo | None) -> tuple[list[str], list[str]]:
+        """Return (pre_scale_filters, extra_output_tags) for interlaced/HDR sources."""
+        if info is None:
+            return [], []
+        filters: list[str] = []
+        tags: list[str] = []
+        avail = self.available_filters() if (info.is_interlaced or info.is_hdr) else set()
+        if info.is_interlaced:
+            if "bwdif" in avail:
+                filters.append("bwdif")
+            elif "yadif" in avail:
+                filters.append("yadif")
+        if info.is_hdr:
+            if "zscale" in avail and "tonemap" in avail:
+                filters.append(
+                    "zscale=t=linear:npl=100,format=gbrpf32le,"
+                    "zscale=p=bt709,tonemap=tonemap=hable:desat=0,"
+                    "zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+                )
+                tags += ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
+            else:
+                log.debug("HDR tone mapping skipped: zscale/tonemap unavailable in this FFmpeg build")
+        return filters, tags
+
     def _natural_plan(self, info: MediaInfo, allow_hevc_direct: bool,
                       audio_index: int | None = None) -> PlaybackPlan:
         if not self.available:
@@ -442,7 +487,7 @@ class FFmpegTools:
                 return PlaybackPlan("direct", "copy", "copy", "Container is browser-native", True)
             return PlaybackPlan("transcode", "encode", "encode", "Unknown format", False)
 
-        video_ok = info.video_codec in DIRECT_VIDEO_CODECS
+        video_ok = info.video_codec in DIRECT_VIDEO_CODECS and not info.is_10bit_h264
         if not video_ok and info.video_codec == "hevc" and allow_hevc_direct:
             video_ok = True
         track = info.audio(audio_index)
@@ -463,7 +508,9 @@ class FFmpegTools:
 
         return PlaybackPlan(
             "transcode", "encode", "encode",
-            f"Transcoded from {info.video_codec or 'unknown'}", False,
+            "Transcoded from 10-bit h264" if info.is_10bit_h264
+            else f"Transcoded from {info.video_codec or 'unknown'}",
+            False,
         )
 
     def _keyframe_key(self, path: Path):
@@ -606,9 +653,17 @@ class FFmpegTools:
 
         # Map the track the plan was made for: the file's default is not always the first.
         track = info.audio(audio_index) if info is not None else None
-        cmd += _stream_mapping_args(burn_subtitle_index, keep_source, scale,
-                                    track.index if track is not None else audio_index)
-        cmd += self._stream_video_args(plan, settings, info, burning, keep_source, max_rate, scale)
+        will_encode_v = plan.video_action != "copy" or burning
+        prep_filters, color_tags = self._video_prep_filters(info) if will_encode_v else ([], [])
+        cmd += _stream_mapping_args(
+            burn_subtitle_index, keep_source, scale,
+            track.index if track is not None else audio_index,
+            prep_filters=prep_filters,
+        )
+        cmd += self._stream_video_args(
+            plan, settings, info, burning, keep_source, max_rate, scale,
+            prep_filters=prep_filters, color_tags=color_tags,
+        )
         cmd += _stream_audio_args(plan, settings, burning, audio_delay_ms, audio_mode)
         cmd += ["-avoid_negative_ts", negative_ts, "-max_muxing_queue_size", "1024"]
         return cmd
@@ -670,9 +725,12 @@ class FFmpegTools:
             audio_delay_ms=audio_delay_ms, info=info,
             audio_index=audio_index, audio_mode=audio_mode,
         )
+        seg = max(2, int(segment_seconds))
+        if plan.video_action != "copy" or burn_subtitle_index is not None:
+            cmd += ["-force_key_frames", f"expr:gte(t,n_forced*{seg})"]
         cmd += [
             "-f", "hls",
-            "-hls_time", str(max(2, int(segment_seconds))),
+            "-hls_time", str(seg),
             "-hls_list_size", "0",
             "-hls_playlist_type", "event",
             "-hls_segment_type", "fmp4",
@@ -689,7 +747,8 @@ class FFmpegTools:
 
     def _stream_video_args(self, plan: PlaybackPlan, settings, info: MediaInfo | None,
                            burning: bool, keep_source: bool, max_rate: str,
-                           scale: str) -> list[str]:
+                           scale: str, prep_filters: list[str] | None = None,
+                           color_tags: list[str] | None = None) -> list[str]:
         if plan.video_action == "copy" and not burning:
             args = ["-c:v", "copy"]
             if info is not None and info.video_codec == "hevc":
@@ -703,8 +762,14 @@ class FFmpegTools:
             args += ["-pix_fmt", "yuv420p"]
         if not keep_source:
             args += ["-maxrate", max_rate, "-bufsize", _double_bitrate(max_rate)]
-        if not burning and not keep_source:
-            args += ["-vf", scale]
+        if color_tags:
+            args += list(color_tags)
+        if not burning:
+            vf_parts: list[str] = list(prep_filters or ())
+            if not keep_source:
+                vf_parts.append(scale)
+            if vf_parts:
+                args += ["-vf", ",".join(vf_parts)]
         return args
 
 
@@ -778,6 +843,11 @@ def _apply_video_stream(info: MediaInfo, stream: dict, codec: str) -> None:
     info.has_b_frames = int(stream.get("has_b_frames") or 0)
     info.video_start_time = _safe_float(stream.get("start_time"), info.start_time)
     info.profile = str(stream.get("profile") or "")
+    info.pix_fmt = str(stream.get("pix_fmt") or "")
+    info.field_order = str(stream.get("field_order") or "").lower()
+    info.color_transfer = str(stream.get("color_transfer") or "").lower()
+    info.color_primaries = str(stream.get("color_primaries") or "").lower()
+    info.color_space = str(stream.get("color_space") or "").lower()
     try:
         info.level = int(stream.get("level") or 0)
     except (TypeError, ValueError):
@@ -792,16 +862,24 @@ def _apply_video_stream(info: MediaInfo, stream: dict, codec: str) -> None:
 
 
 def _stream_mapping_args(burn_subtitle_index: int | None, keep_source: bool,
-                         scale: str, audio_index: int | None) -> list[str]:
+                         scale: str, audio_index: int | None,
+                         prep_filters: list[str] | None = None) -> list[str]:
     audio_map = f"0:a:{audio_index or 0}?"
     if burn_subtitle_index is None:
         return ["-map", "0:v:0", "-map", audio_map]
     # Composite bitmap subtitles at native size, then scale the result;
     # scaling first would misplace the overlay.
-    if keep_source:
-        graph = f"[0:v][0:s:{burn_subtitle_index}]overlay[v]"
+    prep = ",".join(prep_filters or ())
+    if prep:
+        src_pad = "[vp]"
+        prefix = f"[0:v]{prep}{src_pad};"
     else:
-        graph = f"[0:v][0:s:{burn_subtitle_index}]overlay[ov];[ov]{scale}[v]"
+        src_pad = "[0:v]"
+        prefix = ""
+    if keep_source:
+        graph = f"{prefix}{src_pad}[0:s:{burn_subtitle_index}]overlay[v]"
+    else:
+        graph = f"{prefix}{src_pad}[0:s:{burn_subtitle_index}]overlay[ov];[ov]{scale}[v]"
     return ["-filter_complex", graph, "-map", "[v]", "-map", audio_map]
 
 
