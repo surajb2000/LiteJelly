@@ -1854,12 +1854,6 @@
    if (code) parts.push(code);
    if (video.episode_title) parts.push(video.episode_title);
    el.upNextSub.textContent = parts.join(' \u00b7 ');
-
-   if (video.is_extension) {
-    el.upNextStill.removeAttribute('src');
-   } else {
-    el.upNextStill.src = API.thumbnail + '?id=' + encodeURIComponent(video.id);
-   }
    el.upNext.dataset.videoId = video.id;
    el.upNext.classList.remove('hidden');
    renderUpNextCountdown();
@@ -3619,7 +3613,6 @@
    el.upNextPlay = $('#up-next-play');
    el.upNextCancel = $('#up-next-cancel');
    el.upNextCountdown = $('#up-next-countdown');
-   el.upNextStill = $('#up-next-still');
    el.toast = $('#toast');
    cardTemplate = $('#card-template');
   }

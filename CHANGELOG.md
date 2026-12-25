@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.8.4 — 2026-12-25
+- Removed the thumbnail box from the player's **Up next** card (for both external and local media) so it stays compact and never shows a blank box when an episode has no still.
+
 ## 0.8.3 — 2026-12-25
 - Fixed the player's paused screensaver overlay for external episodes so it now displays the **season/episode code**, **episode title**, and **episode description** (from extension data or cached TVmaze/AniList metadata, falling back to the show synopsis).
 
