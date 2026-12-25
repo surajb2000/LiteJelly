@@ -205,7 +205,12 @@
    stallTimer: null,
    lastSave: 0,
    lastSavedPosition: -1,
-   speedIndex: 1,
+   speedIndex: (function () {
+     try {
+       var idx = SPEEDS.indexOf(Number(localStorage.getItem('litejelly_speed')));
+       return idx >= 0 ? idx : 1;
+     } catch (err) { return 1; }
+   })(),
    aspect: 'contain',
    wakeLock: null,
    subtitleTracks: [],
@@ -3094,6 +3099,7 @@
    state.speedIndex = (state.speedIndex + 1) % SPEEDS.length;
    const speed = SPEEDS[state.speedIndex];
    el.video.playbackRate = speed;
+   try { localStorage.setItem('litejelly_speed', String(speed)); } catch (err) { /* private mode */ }
    $('.popup-item-hint span', el.btnSpeed).textContent = speed + 'x';
    showToast('Speed ' + speed + 'x', 1500);
   }
@@ -3547,6 +3553,9 @@
    el.btnMute = $('#btn-mute');
    el.volumeRange = $('#volume-range');
    el.btnSpeed = $('#btn-speed');
+   if (el.btnSpeed) {
+     $('.popup-item-hint span', el.btnSpeed).textContent = SPEEDS[state.speedIndex] + 'x';
+   }
    el.btnAspect = $('#btn-aspect');
    el.btnTransport = $('#btn-transport');
    el.btnLevel = $('#btn-level');
@@ -4113,6 +4122,9 @@
    // timeupdate instead would fire while the OLD source is still playing at
    // the target, which drops the guard before the teardown it exists for.
    video.addEventListener('loadedmetadata', () => {
+     if (SPEEDS[state.speedIndex] && SPEEDS[state.speedIndex] !== 1) {
+       video.playbackRate = SPEEDS[state.speedIndex];
+     }
    placeSubtitleLayer();
    });
    video.addEventListener('progress', updateOSD);

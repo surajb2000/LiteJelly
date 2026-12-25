@@ -558,6 +558,9 @@
     if ($('reader-font-dec')) { $('reader-font-dec').hidden = !isEpub; }
     if ($('reader-font-inc')) { $('reader-font-inc').hidden = !isEpub; }
     if ($('reader-drawer-btn')) { $('reader-drawer-btn').hidden = isPdf; }
+    if ($('reader-download')) {
+      $('reader-download').href = '/media/book/file?id=' + encodeURIComponent(book.id) + '&download=1';
+    }
     syncBookmarkButton();
     $('reader-mode').value = state.mode;
     $('reader-dir').textContent = state.direction.toUpperCase();
@@ -835,6 +838,30 @@
       else if (e.key === 'ArrowRight') { stepPage(state.direction === 'rtl' ? -1 : 1); }
       else if (e.key === 'ArrowLeft') { stepPage(state.direction === 'rtl' ? 1 : -1); }
     });
+    // Horizontal touch swipe page turns in CBZ/EPUB modes (disabled in webtoon/PDF).
+    var swipeX = null;
+    var swipeY = null;
+    var stageEl = $('reader-stage');
+    if (stageEl) {
+      stageEl.addEventListener('touchstart', function (e) {
+        if (!state.book || state.book.format === 'pdf' || state.mode === 'webtoon') { swipeX = null; return; }
+        if (e.touches && e.touches.length === 1) {
+          swipeX = e.touches[0].clientX;
+          swipeY = e.touches[0].clientY;
+        }
+      }, { passive: true });
+      stageEl.addEventListener('touchend', function (e) {
+        if (swipeX === null || !e.changedTouches || !e.changedTouches.length) { return; }
+        var dx = e.changedTouches[0].clientX - swipeX;
+        var dy = e.changedTouches[0].clientY - swipeY;
+        swipeX = null;
+        swipeY = null;
+        if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          var forward = dx < 0;
+          stepPage(state.direction === 'rtl' ? (forward ? -1 : 1) : (forward ? 1 : -1));
+        }
+      }, { passive: true });
+    }
 
     loadSession();
     loadLibrary();

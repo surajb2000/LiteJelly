@@ -873,6 +873,7 @@
       (track.quality_badge ? (' \u00b7 ' + (track.hi_res ? 'HI-RES ' : '') + track.quality_badge) : '');
     renderArt($('mp-cover'), track.has_cover ? track.id : '', track.title, false);
     if ($('np-title')) { $('np-title').textContent = track.title; }
+    if ($('np-download')) { $('np-download').href = '/media/music?id=' + encodeURIComponent(track.id) + '&download=1'; }
     if ($('np-artist')) { $('np-artist').textContent = track.artist + ' \u00b7 ' + track.album; }
     if ($('np-quality')) {
       var q = $('np-quality');

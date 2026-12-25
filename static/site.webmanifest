@@ -13,5 +13,22 @@
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Music",
+      "url": "/music",
+      "icons": [{ "src": "/static/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Books & Comics",
+      "url": "/books",
+      "icons": [{ "src": "/static/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Extensions",
+      "url": "/extensions",
+      "icons": [{ "src": "/static/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    }
   ]
 }

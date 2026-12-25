@@ -294,9 +294,12 @@ class BooksHttpRoutesTests(unittest.TestCase):
         self.assertEqual(st, 206)
         self.assertEqual(hdrs.get("Content-Type"), "application/pdf")
         self.assertEqual(raw, b"%PDF-1.4")
-        # Non-PDF rejected from /media/book/file
+        # Non-PDF inline rejected, ?download=1 allowed with attachment header
         st, _h, _raw, _c = self._req("GET", f"/media/book/file?id={hero_item['id']}", headers=auth)
         self.assertEqual(st, 404)
+        st, hdrs, _raw, _c = self._req("GET", f"/media/book/file?id={hero_item['id']}&download=1", headers=auth)
+        self.assertEqual(st, 200)
+        self.assertIn("attachment; filename=", hdrs.get("Content-Disposition") or "")
         # EPUB info includes TOC and bookmarks work with add/list/delete
         st, _h, raw, _c = self._req("GET", f"/api/books/info?id={novel_item['id']}", headers=auth)
         self.assertEqual(st, 200)

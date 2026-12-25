@@ -149,7 +149,12 @@ class ReadAhead:
             self._not_empty.notify_all()
 
 
-def serve_file_range(handler: ResponseSink, path: Path, content_type: str | None = None) -> None:
+def serve_file_range(
+    handler: ResponseSink,
+    path: Path,
+    content_type: str | None = None,
+    extra_headers: dict[str, str] | None = None,
+) -> None:
     """Serve an already-resolved media path using this request's private file handle."""
     try:
         stat = path.stat()
@@ -182,6 +187,8 @@ def serve_file_range(handler: ResponseSink, path: Path, content_type: str | None
         headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
     remaining = end - start + 1
     headers["Content-Length"] = remaining
+    if extra_headers:
+        headers.update(extra_headers)
     handler.begin_response(status, headers)
     if getattr(handler, "_head_only", False):
         return

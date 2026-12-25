@@ -248,14 +248,27 @@ class BookRoutes:
             return
         book_id = str(query.get("id", [""])[0] or "").strip()
         book = h.app.books.get(book_id)
-        if book is None or not _viewer_allows_book(viewer, book) or book.format != "pdf":
+        download = str(query.get("download", [""])[0] or "").strip() in ("1", "true")
+        if book is None or not _viewer_allows_book(viewer, book):
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Book not found")
+            return
+        if not download and book.format != "pdf":
             h.send_api_error(HTTPStatus.NOT_FOUND, "Book not found")
             return
         target = Path(book.path)
         if not target.is_file():
             h.send_api_error(HTTPStatus.NOT_FOUND, "File missing")
             return
-        serve_file_range(h, target, content_type="application/pdf")
+        mime_map = {
+            "pdf": "application/pdf",
+            "epub": "application/epub+zip",
+            "cbz": "application/vnd.comicbook+zip",
+        }
+        extra = None
+        if download:
+            safe_name = target.name.replace('"', "").replace("\r", "").replace("\n", "")
+            extra = {"Content-Disposition": f'attachment; filename="{safe_name}"'}
+        serve_file_range(h, target, content_type=mime_map.get(book.format, "application/octet-stream"), extra_headers=extra)
 
     @staticmethod
     def bookmarks_get(h, query):

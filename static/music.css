@@ -148,6 +148,7 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
 .queue-head-actions { display: flex; align-items: center; gap: 8px; }
 .queue-clear-btn { min-height: 32px; padding: 4px 12px; font-size: var(--fs-meta); }
 .np-queue-bar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.np-top-actions { display: flex; align-items: center; gap: 6px; }
 .mp-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .queue-row-wrap { display: flex; align-items: center; gap: 4px; }
 .queue-row-wrap .track-row { flex: 1; min-width: 0; }

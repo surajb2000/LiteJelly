@@ -84,7 +84,12 @@ class MusicRoutes:
             return
         transcode = str(query.get("transcode", [""])[0] or "").strip().lower()
         if not transcode:
-            serve_file_range(h, target, content_type=track.mime)
+            download = str(query.get("download", [""])[0] or "").strip() in ("1", "true")
+            extra = None
+            if download:
+                safe_name = target.name.replace('"', "").replace("\r", "").replace("\n", "")
+                extra = {"Content-Disposition": f'attachment; filename="{safe_name}"'}
+            serve_file_range(h, target, content_type=track.mime, extra_headers=extra)
             return
         if transcode not in ("flac", "mp3"):
             h.send_api_error(HTTPStatus.BAD_REQUEST, "transcode must be 'flac' or 'mp3'")
