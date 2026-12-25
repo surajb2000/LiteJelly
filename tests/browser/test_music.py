@@ -81,6 +81,9 @@ class MusicBrowserTests(unittest.TestCase):
         expect(page.locator("#albums-grid")).to_contain_text("Midnight Drive")
         page.locator("#albums-grid .music-card").first.click()
         expect(page.locator("#detail-title")).to_have_text("Midnight Drive")
+        # The fixture MP3 is not playable, and its late error and pause events would
+        # undo the ones dispatched below. A request that never answers raises neither.
+        page.route("**/media/music?*", lambda route: None)
         page.locator("#detail-tracks .track-row").first.click()
         expect(page.locator("#mini-player")).to_be_visible()
         expect(page.locator("#mp-title")).to_have_text("Horizon")
