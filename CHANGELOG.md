@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.12.0 — 2026-12-25
+- Added **`F7` online lyrics fallback** via **LRCLIB** (free, no API key required): tracks without sidecar `.lrc` or embedded lyrics automatically fetch synced/plain lyrics from LRCLIB (`/api/get` with `/api/search` fallback) and cache hits persistently locally (7-day negative miss cache; offline failures never cached).
+- Redesigned the **EPUB reader** to match the Stitch *Book Reader — Dune Messiah* desktop and mobile screens: minimal topbar (`EPUB` badge, author · chapter subtitle), floating **Contents & Bookmarks** drawer, inline **Search in chapter** bar with match highlighting, **Appearance (`Aa`)** popover (`A-`/`A+`, `Obsidian`/`Daylight` paper theme, desktop `Single`/`Spread` 2-page layout), fullscreen toggle, and a slim bottom chapter scrubber bar.
+- Upgraded **EPUB parsing & chapter detection**: resolves real chapter titles from EPUB 3 `nav` and EPUB 2 `NCX` tables of contents (falling back to headings then cleaned filenames), skips non-linear wrapper items, preserves inline formatting (`bold`, `italic`, `code`, `underline`, `sup`/`sub`, bullet lists), and safely renders inline EPUB images via `/api/books/epub/asset`.
+- Added **PDF first-page cover thumbnails** (cached in `book_covers/` using optional `pypdfium2`, `fitz`, `pdftoppm`, `gs`, or `mutool` with a pure-stdlib embedded JPEG cover fallback), estimated PDF page counts, and an offline-friendly **Open / Download PDF** bar inside the PDF reader.
+
 ## 0.11.0 — 2026-12-25
 - Added a shared-element album art **FLIP morph animation** when expanding from the Music mini-player to full-screen **Now Playing** and collapsing back (matching cover position, scale, border radius, and shadow on a GPU-composited ghost layer while the sheet fades and slides smoothly).
 - Extended drag-to-dismiss gestures onto the **Now Playing** album artwork with subtle live shrink feedback, velocity-aware flick dismissal, smooth spring-back on short pulls, and seamless release-to-mini-player morphing (all skipped cleanly when `prefers-reduced-motion: reduce` is enabled).

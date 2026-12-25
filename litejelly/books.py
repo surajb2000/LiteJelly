@@ -10,7 +10,11 @@ import os
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
+import shutil
 import stat
+import struct
+import subprocess
+import tempfile
 import threading
 from typing import Any
 import xml.etree.ElementTree as ET
@@ -21,6 +25,8 @@ log = logging.getLogger("litejelly.books")
 BOOK_EXTENSIONS = {".cbz", ".epub", ".pdf"}
 EPUB_TEXT_EXTS = {".xhtml", ".html", ".htm", ".xml"}
 MAX_EPUB_CHAPTER_BYTES = 4 * 1024 * 1024
+MAX_PDF_SCAN_BYTES = 16 * 1024 * 1024
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 IMAGE_EXT_MIMES = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
@@ -139,9 +145,180 @@ def _local_tag(tag: str) -> str:
 
 def _resolve_zip_rel(base_file: str, href: str) -> str:
     clean = str(href or "").split("#", 1)[0].split("?", 1)[0].replace("\\", "/")
+    try:
+        from urllib.parse import unquote
+        clean = unquote(clean)
+    except Exception:
+        pass
     base_dir = posixpath.dirname(base_file.replace("\\", "/"))
     joined = posixpath.normpath(posixpath.join(base_dir, clean)) if base_dir else posixpath.normpath(clean)
     return joined.lstrip("/")
+
+
+def _jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
+    """Read (width, height) from a raw JPEG byte stream using stdlib only."""
+    if not data.startswith(b"\xff\xd8"):
+        return None
+    i = 2
+    n = len(data)
+    while i + 4 <= n:
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        while i < n and data[i] == 0xFF:
+            i += 1
+        if i >= n:
+            return None
+        marker = data[i]
+        i += 1
+        if marker in (0xD8, 0xD9, 0x01) or 0xD0 <= marker <= 0xD7:
+            continue
+        if i + 2 > n:
+            return None
+        seg_len = struct.unpack(">H", data[i:i + 2])[0]
+        if seg_len < 2 or i + seg_len > n:
+            return None
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            if i + 7 <= n:
+                h, w = struct.unpack(">HH", data[i + 3:i + 7])
+                if w > 0 and h > 0:
+                    return w, h
+            return None
+        i += seg_len
+    return None
+
+
+def _extract_embedded_pdf_jpeg(pdf_bytes: bytes) -> tuple[bytes, str] | None:
+    """Pure-stdlib fallback: extract the first sizable embedded JPEG image from a PDF."""
+    pos = 0
+    best: tuple[int, bytes] | None = None
+    for _ in range(16):
+        start = pdf_bytes.find(b"\xff\xd8\xff", pos)
+        if start == -1:
+            break
+        end = pdf_bytes.find(b"\xff\xd9", start + 3)
+        if end == -1:
+            break
+        cand = pdf_bytes[start:end + 2]
+        pos = end + 2
+        if len(cand) < 512 or len(cand) > 12 * 1024 * 1024:
+            continue
+        dims = _jpeg_dimensions(cand)
+        if not dims:
+            continue
+        w, h = dims
+        if w < 120 or h < 120:
+            continue
+        ratio = w / float(h)
+        if ratio < 0.35 or ratio > 2.5:
+            continue
+        area = w * h
+        if best is None or area > best[0]:
+            best = (area, cand)
+            # First large portrait/cover-like image wins immediately
+            if h >= w * 0.9 and area >= 150000:
+                return cand, "image/jpeg"
+    if best is not None:
+        return best[1], "image/jpeg"
+    return None
+
+
+def estimate_pdf_pages(path: Path) -> int:
+    """Estimate PDF page count via stdlib byte scan (graceful fallback to 1)."""
+    try:
+        with path.open("rb") as fh:
+            data = fh.read(MAX_PDF_SCAN_BYTES)
+    except OSError:
+        return 1
+    # Count /Type /Page objects excluding /Type /Pages dictionaries
+    matches = re.findall(rb"/Type\s*/Page(?!s)\b", data)
+    return max(1, len(matches)) if matches else 1
+
+
+def render_pdf_cover(pdf_path: Path) -> tuple[bytes, str] | None:
+    """Render page 1 of a PDF to PNG/JPEG using the best available tool, or embedded JPEG fallback."""
+    if not pdf_path.is_file():
+        return None
+    # 1. Optional pypdfium2
+    try:
+        import io
+        import pypdfium2 as pdfium  # type: ignore[import-not-found]
+        doc = pdfium.PdfDocument(str(pdf_path))
+        try:
+            if len(doc) > 0:
+                page = doc[0]
+                bmp = page.render(scale=1.2)
+                pil_img = bmp.to_pil()
+                buf = io.BytesIO()
+                pil_img.save(buf, format="PNG")
+                return buf.getvalue(), "image/png"
+        finally:
+            doc.close()
+    except Exception:
+        pass
+    # 2. Optional PyMuPDF (fitz)
+    try:
+        import fitz  # type: ignore[import-not-found]
+        doc = fitz.open(str(pdf_path))
+        try:
+            if len(doc) > 0:
+                pix = doc[0].get_pixmap(dpi=110)
+                return pix.tobytes("png"), "image/png"
+        finally:
+            doc.close()
+    except Exception:
+        pass
+    # 3. CLI renderers: pdftoppm, gs, mutool
+    pdftoppm = shutil.which("pdftoppm")
+    gs = shutil.which("gs")
+    mutool = shutil.which("mutool")
+    if pdftoppm or gs or mutool:
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                out_png = Path(tmp) / "cover.png"
+                if pdftoppm:
+                    prefix = str(Path(tmp) / "cover")
+                    subprocess.run(
+                        [pdftoppm, "-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "560", str(pdf_path), prefix],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=15,
+                        creationflags=_NO_WINDOW,
+                        check=False,
+                    )
+                elif gs:
+                    subprocess.run(
+                        [gs, "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=png16m",
+                         "-dFirstPage=1", "-dLastPage=1", "-r110", f"-sOutputFile={out_png}", str(pdf_path)],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=15,
+                        creationflags=_NO_WINDOW,
+                        check=False,
+                    )
+                elif mutool:
+                    subprocess.run(
+                        [mutool, "draw", "-o", str(out_png), "-r", "110", str(pdf_path), "1"],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=15,
+                        creationflags=_NO_WINDOW,
+                        check=False,
+                    )
+                if out_png.is_file() and out_png.stat().st_size > 128:
+                    return out_png.read_bytes(), "image/png"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    # 4. Pure-stdlib embedded JPEG cover stream fallback
+    try:
+        with pdf_path.open("rb") as fh:
+            head = fh.read(MAX_PDF_SCAN_BYTES)
+        return _extract_embedded_pdf_jpeg(head)
+    except OSError:
+        return None
 
 
 def _find_zip_member(zf: zipfile.ZipFile, target_path: str) -> zipfile.ZipInfo | None:
@@ -158,6 +335,107 @@ def _find_zip_member(zf: zipfile.ZipFile, target_path: str) -> zipfile.ZipInfo |
         if iname.lower() == low and exact is None:
             exact = info
     return exact
+
+
+def _parse_epub_nav_titles(
+    zf: zipfile.ZipFile,
+    manifest: dict[str, tuple[str, str, str]],
+    toc_id: str,
+) -> dict[str, str]:
+    """Build ``{normalized_member_path_lower: title}`` from EPUB3 nav or EPUB2 NCX."""
+    titles: dict[str, str] = {}
+
+    def _record(base_file: str, href: str, label: str) -> None:
+        clean_label = re.sub(r"\s+", " ", str(label or "")).strip()[:160]
+        if not href or not clean_label:
+            return
+        resolved = _resolve_zip_rel(base_file, href).lower()
+        if resolved and resolved not in titles:
+            titles[resolved] = clean_label
+
+    # 1. EPUB 3 nav document (properties="nav")
+    for member_path, mtype, props in manifest.values():
+        if "nav" not in props.split() or mtype not in ("application/xhtml+xml", "text/html"):
+            continue
+        nav_info = _find_zip_member(zf, member_path)
+        if nav_info is None or nav_info.file_size > 2 * 1024 * 1024:
+            continue
+        try:
+            nav_root = ET.fromstring(zf.read(nav_info))
+            for nav in nav_root.iter():
+                if _local_tag(nav.tag) != "nav":
+                    continue
+                nav_type = " ".join(v for k, v in nav.attrib.items() if _local_tag(k) == "type").lower()
+                if nav_type and "toc" not in nav_type.split():
+                    continue
+                for a in nav.iter():
+                    if _local_tag(a.tag) == "a":
+                        href = (a.attrib.get("href") or "").strip()
+                        lbl = "".join(a.itertext())
+                        _record(nav_info.filename, href, lbl)
+                if titles:
+                    return titles
+        except (OSError, KeyError, ET.ParseError, zipfile.BadZipFile):
+            pass
+
+    # 2. EPUB 2 NCX document
+    ncx_entry = manifest.get(toc_id) if toc_id else None
+    if not ncx_entry:
+        for entry in manifest.values():
+            if entry[1] == "application/x-dtbncx+xml" or entry[0].lower().endswith(".ncx"):
+                ncx_entry = entry
+                break
+    if ncx_entry:
+        ncx_info = _find_zip_member(zf, ncx_entry[0])
+        if ncx_info is not None and ncx_info.file_size <= 2 * 1024 * 1024:
+            try:
+                ncx_root = ET.fromstring(zf.read(ncx_info))
+                for np in ncx_root.iter():
+                    if _local_tag(np.tag) != "navpoint":
+                        continue
+                    label = ""
+                    href = ""
+                    for child in np:
+                        ctag = _local_tag(child.tag)
+                        if ctag == "navlabel":
+                            for sub in child:
+                                if _local_tag(sub.tag) == "text" and sub.text:
+                                    label = sub.text
+                                    break
+                        elif ctag == "content":
+                            href = (child.attrib.get("src") or "").strip()
+                    _record(ncx_info.filename, href, label)
+            except (OSError, KeyError, ET.ParseError, zipfile.BadZipFile):
+                pass
+    return titles
+
+
+_GENERIC_TITLES = {"", "cover", "title", "untitled", "index", "contents", "toc", "start", "chapter", "page"}
+
+
+def _peek_xhtml_title(zf: zipfile.ZipFile, member_name: str) -> str:
+    """Quickly extract first meaningful heading (h1-h3) or title from an EPUB chapter."""
+    try:
+        info = zf.getinfo(member_name)
+        if not _is_safe_zip_member(info):
+            return ""
+        with zf.open(info, "r") as src:
+            snippet = src.read(64 * 1024).decode("utf-8", errors="replace")
+    except (OSError, KeyError, zipfile.BadZipFile, ValueError):
+        return ""
+    for pat in (
+        r"<h1[^>]*>(.*?)</h1>",
+        r"<h2[^>]*>(.*?)</h2>",
+        r"<h3[^>]*>(.*?)</h3>",
+        r"<title[^>]*>(.*?)</title>",
+    ):
+        m = re.search(pat, snippet, re.IGNORECASE | re.DOTALL)
+        if m:
+            txt = re.sub(r"<[^>]+>", " ", m.group(1))
+            txt = re.sub(r"\s+", " ", txt).strip()
+            if txt and txt.lower() not in _GENERIC_TITLES and not txt.isdigit():
+                return txt[:120]
+    return ""
 
 
 def inspect_epub(path: Path) -> tuple[list[str], dict[str, Any]]:
@@ -190,8 +468,9 @@ def inspect_epub(path: Path) -> tuple[list[str], dict[str, Any]]:
                 "cover_member": "",
             }
             cover_id = ""
+            toc_id = ""
             manifest: dict[str, tuple[str, str, str]] = {}
-            spine_ids: list[str] = []
+            spine_refs: list[tuple[str, bool]] = []
 
             for elem in opf.iter():
                 tag = _local_tag(elem.tag)
@@ -213,22 +492,31 @@ def inspect_epub(path: Path) -> tuple[list[str], dict[str, Any]]:
                     props = (elem.attrib.get("properties") or "").strip().lower()
                     if item_id and href:
                         manifest[item_id] = (_resolve_zip_rel(opf_info.filename, href), mtype, props)
+                elif tag == "spine":
+                    toc_id = (elem.attrib.get("toc") or "").strip()
                 elif tag == "itemref":
                     idref = (elem.attrib.get("idref") or "").strip()
                     if idref:
-                        spine_ids.append(idref)
+                        is_linear = (elem.attrib.get("linear") or "yes").strip().lower() != "no"
+                        spine_refs.append((idref, is_linear))
 
-            chapters: list[str] = []
-            for sid in spine_ids:
+            linear_chapters: list[str] = []
+            all_chapters: list[str] = []
+            for sid, is_linear in spine_refs:
                 entry = manifest.get(sid)
                 if not entry:
                     continue
-                member_path, mtype, _props = entry
+                member_path, mtype, props = entry
+                if "nav" in props.split():
+                    continue
                 ext = os.path.splitext(member_path)[1].lower()
                 if mtype in ("application/xhtml+xml", "text/html") or ext in EPUB_TEXT_EXTS:
                     info = _find_zip_member(zf, member_path)
                     if info is not None:
-                        chapters.append(info.filename)
+                        all_chapters.append(info.filename)
+                        if is_linear:
+                            linear_chapters.append(info.filename)
+            chapters = linear_chapters or all_chapters
 
             # Resolve cover image cleanly
             cover_member = ""
@@ -246,12 +534,19 @@ def inspect_epub(path: Path) -> tuple[list[str], dict[str, Any]]:
                             cover_member = cinfo.filename
                             break
             meta["cover_member"] = cover_member
-            # Derive readable chapter labels from spine href stems (e.g. nav/ncx not required).
+
+            # Resolve real chapter titles: EPUB3 nav -> EPUB2 NCX -> heading/title -> filename stem.
+            nav_titles = _parse_epub_nav_titles(zf, manifest, toc_id)
             ch_titles = []
             for idx, ch_path in enumerate(chapters, 1):
-                stem = PurePosixPath(ch_path).stem.replace("_", " ").replace("-", " ").strip()
-                clean = stem.title() if stem and not stem.isdigit() else f"Chapter {idx}"
-                ch_titles.append(clean[:120])
+                norm_key = ch_path.replace("\\", "/").lstrip("/").lower()
+                title = nav_titles.get(norm_key, "")
+                if not title:
+                    title = _peek_xhtml_title(zf, ch_path)
+                if not title:
+                    stem = PurePosixPath(ch_path).stem.replace("_", " ").replace("-", " ").strip()
+                    title = stem.title() if stem and not stem.isdigit() and stem.lower() not in _GENERIC_TITLES else f"Chapter {idx}"
+                ch_titles.append(title[:120])
             meta["chapter_titles"] = ch_titles
             return chapters, meta
     except (OSError, KeyError, ET.ParseError, zipfile.BadZipFile, ValueError):
@@ -259,58 +554,135 @@ def inspect_epub(path: Path) -> tuple[list[str], dict[str, Any]]:
 
 
 class _EpubTextExtractor(HTMLParser):
-    """Extract clean, script-free blocks from an EPUB XHTML chapter."""
+    """Extract clean, script-free structured blocks with inline formatting and images."""
 
-    _SKIP = {"script", "style", "head", "noscript", "svg"}
+    _SKIP = {"script", "style", "head", "noscript"}
     _BLOCK_MAP = {
         "h1": "h", "h2": "h", "h3": "h", "h4": "h", "h5": "h", "h6": "h",
         "blockquote": "quote",
-        "p": "p", "li": "p", "div": "p",
+        "p": "p", "li": "li", "div": "p",
+    }
+    _INLINE_FLAGS = {
+        "b": "b", "strong": "b",
+        "i": "i", "em": "i", "cite": "i",
+        "u": "u", "ins": "u",
+        "code": "code", "kbd": "code", "samp": "code",
+        "sup": "sup", "sub": "sub",
     }
 
-    def __init__(self) -> None:
+    def __init__(self, chapter_member: str = "", valid_images: set[str] | None = None, member_lookup: dict[str, str] | None = None) -> None:
         super().__init__(convert_charrefs=True)
+        self.chapter_member = chapter_member
+        self.valid_images = valid_images or set()
+        self.member_lookup = member_lookup or {}
         self.title = ""
-        self.blocks: list[dict[str, str]] = []
+        self.blocks: list[dict[str, Any]] = []
         self._skip_depth = 0
         self._in_title = False
         self._active_type: str | None = None
-        self._buf: list[str] = []
+        self._active_level = 2
+        self._fmt_counts: dict[str, int] = {}
+        self._runs: list[dict[str, Any]] = []
+
+    def _active_flags(self) -> dict[str, bool]:
+        return {k: True for k, v in self._fmt_counts.items() if v > 0}
+
+    def _append_text(self, raw: str) -> None:
+        if not raw:
+            return
+        flags = self._active_flags()
+        if self._runs:
+            prev = self._runs[-1]
+            prev_flags = {k: True for k in self._INLINE_FLAGS.values() if prev.get(k)}
+            if prev_flags == flags:
+                prev["text"] += raw
+                return
+        entry: dict[str, Any] = {"text": raw}
+        entry.update(flags)
+        self._runs.append(entry)
 
     def _flush(self) -> None:
-        if not self._buf:
+        if not self._runs:
             self._active_type = None
             return
-        text = re.sub(r"\s+", " ", "".join(self._buf)).strip()
-        self._buf.clear()
-        if text:
+        # Collapse whitespace while preserving single inter-run spaces cleanly.
+        normalized: list[dict[str, Any]] = []
+        prev_ended_space = True
+        for run in self._runs:
+            txt = run["text"].replace("\r", " ")
+            txt = re.sub(r"[ \t\f\v]+", " ", txt)
+            txt = re.sub(r" *\n *", "\n", txt)
+            if prev_ended_space:
+                txt = txt.lstrip(" ")
+            if not txt:
+                continue
+            prev_ended_space = txt.endswith((" ", "\n"))
+            new_run: dict[str, Any] = {"text": txt}
+            for k in ("b", "i", "u", "code", "sup", "sub"):
+                if run.get(k):
+                    new_run[k] = True
+            normalized.append(new_run)
+        self._runs.clear()
+        while normalized and not normalized[-1]["text"].rstrip(" "):
+            normalized.pop()
+        if normalized:
+            normalized[-1]["text"] = normalized[-1]["text"].rstrip(" ")
+        full_text = "".join(r["text"] for r in normalized).strip()
+        if full_text:
             btype = self._active_type or "p"
-            self.blocks.append({"type": btype, "text": text})
-            if btype == "h" and not self.title:
-                self.title = text[:200]
+            has_fmt = any(any(r.get(k) for k in ("b", "i", "u", "code", "sup", "sub")) for r in normalized)
+            block: dict[str, Any] = {"type": btype, "text": full_text}
+            if btype == "h":
+                block["level"] = self._active_level
+                if not self.title:
+                    self.title = full_text[:200]
+            if has_fmt:
+                block["runs"] = normalized
+            self.blocks.append(block)
         self._active_type = None
+        self._active_level = 2
+
+    def _record_image(self, raw_src: str, alt: str) -> None:
+        if not raw_src or raw_src.lower().startswith(("http://", "https://", "data:", "javascript:")):
+            return
+        resolved = _resolve_zip_rel(self.chapter_member, raw_src)
+        member = self.member_lookup.get(resolved.lower())
+        if not member or member not in self.valid_images:
+            return
+        self._flush()
+        self.blocks.append({"type": "img", "text": alt.strip()[:200], "member": member, "alt": alt.strip()[:200]})
 
     def handle_starttag(self, tag: str, attrs) -> None:
-        del attrs
         t = tag.lower()
         if t in self._SKIP:
             self._skip_depth += 1
-            if t == "head":
-                return
             return
         if t == "title":
             self._in_title = True
             return
         if self._skip_depth:
             return
+        attr_map = {str(k or "").lower(): str(v or "") for k, v in (attrs or [])}
+        if t == "img":
+            self._record_image(attr_map.get("src", ""), attr_map.get("alt", ""))
+            return
+        if t == "image":
+            src = attr_map.get("xlink:href") or attr_map.get("href") or ""
+            self._record_image(src, attr_map.get("aria-label", ""))
+            return
         if t == "br":
-            self._buf.append("\n")
+            self._append_text("\n")
         elif t == "hr":
             self._flush()
             self.blocks.append({"type": "hr", "text": ""})
         elif t in self._BLOCK_MAP:
             self._flush()
             self._active_type = self._BLOCK_MAP[t]
+            if t.startswith("h") and len(t) == 2 and t[1].isdigit():
+                self._active_level = int(t[1])
+        elif t in self._INLINE_FLAGS:
+            flag = self._INLINE_FLAGS[t]
+            self._fmt_counts[flag] = self._fmt_counts.get(flag, 0) + 1
 
     def handle_endtag(self, tag: str) -> None:
         t = tag.lower()
@@ -322,7 +694,11 @@ class _EpubTextExtractor(HTMLParser):
             return
         if self._skip_depth:
             return
-        if t in self._BLOCK_MAP:
+        if t in self._INLINE_FLAGS:
+            flag = self._INLINE_FLAGS[t]
+            if self._fmt_counts.get(flag, 0) > 0:
+                self._fmt_counts[flag] -= 1
+        elif t in self._BLOCK_MAP:
             self._flush()
 
     def handle_data(self, data: str) -> None:
@@ -333,7 +709,7 @@ class _EpubTextExtractor(HTMLParser):
             return
         if self._skip_depth:
             return
-        self._buf.append(data)
+        self._append_text(data)
 
     def finalize(self) -> dict[str, Any]:
         self._flush()
@@ -347,11 +723,24 @@ def read_epub_chapter(path: Path, chapter_name: str) -> dict[str, Any] | None:
             info = zf.getinfo(chapter_name)
             if not _is_safe_zip_member(info) or info.file_size > MAX_EPUB_CHAPTER_BYTES:
                 return None
+            valid_images: set[str] = set()
+            member_lookup: dict[str, str] = {}
+            for zinfo in zf.infolist():
+                if not _is_safe_zip_member(zinfo):
+                    continue
+                ext = os.path.splitext(zinfo.filename)[1].lower()
+                if ext in IMAGE_EXT_MIMES:
+                    valid_images.add(zinfo.filename)
+                    member_lookup[zinfo.filename.replace("\\", "/").lstrip("/").lower()] = zinfo.filename
             with zf.open(info, "r") as src:
                 raw = src.read(MAX_EPUB_CHAPTER_BYTES + 1)
             if len(raw) > MAX_EPUB_CHAPTER_BYTES:
                 return None
-            parser = _EpubTextExtractor()
+            parser = _EpubTextExtractor(
+                chapter_member=info.filename,
+                valid_images=valid_images,
+                member_lookup=member_lookup,
+            )
             parser.feed(raw.decode("utf-8", errors="replace"))
             parser.close()
             return parser.finalize()
@@ -502,7 +891,7 @@ class BookLibrary:
                                 description="",
                                 format="pdf",
                                 kind="book",
-                                page_count=1,
+                                page_count=estimate_pdf_pages(full),
                                 size=stat_info.st_size,
                                 mtime=stat_info.st_mtime,
                                 folder=str(Path(rel).parent.as_posix()) if "/" in rel else "",
@@ -510,7 +899,7 @@ class BookLibrary:
                                 path=str(full),
                                 root_path=root_key,
                                 manga_hint=False,
-                                has_cover=False,
+                                has_cover=True,
                                 pages=(),
                                 cover_member="",
                             ))

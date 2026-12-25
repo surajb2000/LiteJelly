@@ -393,6 +393,93 @@ class BooksHttpRoutesTests(unittest.TestCase):
         info = json.loads(raw)
         self.assertEqual(info["progress"]["page_number"], 2)
 
+    def test_epub_nav_titles_formatting_images_and_pdf_thumbnail_fallback(self):
+        import io
+        from PIL import Image
+        from litejelly.books import estimate_pdf_pages, render_pdf_cover
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # EPUB 3 with nav TOC, bold/italic/code/list formatting, and inline PNG image
+            epub_path = root / "books" / "Dune Messiah.epub"
+            epub_path.parent.mkdir(parents=True)
+            container = (
+                '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
+            )
+            opf = (
+                '<?xml version="1.0"?><package xmlns="http://www.idpf.org/opf" version="3.0">'
+                '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Dune Messiah</dc:title><dc:creator>Frank Herbert</dc:creator></metadata>'
+                '<manifest>'
+                '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+                '<item id="c1" href="text/p1.xhtml" media-type="application/xhtml+xml"/>'
+                '<item id="c2" href="text/p2.xhtml" media-type="application/xhtml+xml"/>'
+                '<item id="fig1" href="images/map.png" media-type="image/png"/>'
+                '</manifest>'
+                '<spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>'
+            )
+            nav_doc = (
+                '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>'
+                '<nav epub:type="toc"><ol>'
+                '<li><a href="text/p1.xhtml">The Stone Burner</a></li>'
+                '<li><a href="text/p2.xhtml">Desert Keep</a></li>'
+                '</ol></nav></body></html>'
+            )
+            ch1 = (
+                '<html><body><h1>Chapter I</h1>'
+                '<p>Hello <strong>bold</strong> and <em>italic</em> with <code>code</code>.</p>'
+                '<ul><li>First item</li><li>Second item</li></ul>'
+                '<img src="../images/map.png" alt="Arrakeen map"/>'
+                '</body></html>'
+            )
+            ch2 = '<html><body><p>Second chapter text.</p></body></html>'
+            with zipfile.ZipFile(epub_path, "w") as zf:
+                zf.writestr("mimetype", "application/epub+zip")
+                zf.writestr("META-INF/container.xml", container)
+                zf.writestr("OEBPS/content.opf", opf)
+                zf.writestr("OEBPS/nav.xhtml", nav_doc)
+                zf.writestr("OEBPS/text/p1.xhtml", ch1)
+                zf.writestr("OEBPS/text/p2.xhtml", ch2)
+                zf.writestr("OEBPS/images/map.png", _TINY_PNG)
+
+            chapters, meta = inspect_epub(epub_path)
+            self.assertEqual(len(chapters), 2)
+            self.assertEqual(meta["chapter_titles"], ["The Stone Burner", "Desert Keep"])
+            parsed = read_epub_chapter(epub_path, chapters[0])
+            self.assertIsNotNone(parsed)
+            p_block = next(b for b in parsed["blocks"] if b["type"] == "p")
+            self.assertIn("runs", p_block)
+            self.assertTrue(any(r.get("b") and "bold" in r["text"] for r in p_block["runs"]))
+            self.assertTrue(any(r.get("i") and "italic" in r["text"] for r in p_block["runs"]))
+            self.assertTrue(any(r.get("code") and "code" in r["text"] for r in p_block["runs"]))
+            img_block = next(b for b in parsed["blocks"] if b["type"] == "img")
+            self.assertEqual(img_block["member"], "OEBPS/images/map.png")
+            self.assertEqual(img_block["alt"], "Arrakeen map")
+            li_blocks = [b for b in parsed["blocks"] if b["type"] == "li"]
+            self.assertEqual(len(li_blocks), 2)
+
+            # PDF with embedded JPEG cover stream and 3 /Type /Page objects
+            buf = io.BytesIO()
+            Image.new("RGB", (240, 360), (20, 90, 140)).save(buf, format="JPEG", quality=85)
+            jpg_bytes = buf.getvalue()
+            pdf_path = root / "books" / "Manual.pdf"
+            pdf_bytes = (
+                b"%PDF-1.4\n"
+                b"1 0 obj << /Type /Pages /Count 3 >> endobj\n"
+                b"2 0 obj << /Type /Page >> endobj\n"
+                b"3 0 obj << /Type /Page >> endobj\n"
+                b"4 0 obj << /Type /Page >> endobj\n"
+                b"5 0 obj << /Type /XObject /Subtype /Image /Filter /DCTDecode >> stream\n"
+                + jpg_bytes
+                + b"\nendstream endobj\n%%EOF\n"
+            )
+            pdf_path.write_bytes(pdf_bytes)
+            self.assertEqual(estimate_pdf_pages(pdf_path), 3)
+            cov = render_pdf_cover(pdf_path)
+            self.assertIsNotNone(cov)
+            self.assertEqual(cov[1], "image/jpeg")
+            self.assertTrue(cov[0].startswith(b"\xff\xd8"))
+
 
 if __name__ == "__main__":
     unittest.main()

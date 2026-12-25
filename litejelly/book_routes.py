@@ -6,7 +6,7 @@ import hashlib
 from http import HTTPStatus
 from pathlib import Path
 
-from .books import read_cbz_page_bytes
+from .books import read_cbz_page_bytes, render_pdf_cover
 from .paths import prune_cache_bytes, resolve_within
 from .streaming import content_disposition_attachment, serve_file_range
 
@@ -129,14 +129,22 @@ class BookRoutes:
             return
         book_id = str(query.get("id", [""])[0] or "").strip()
         book = h.app.books.get(book_id)
-        cover_member = getattr(book, "cover_member", "") or (book.pages[0] if book and book.format == "cbz" and book.pages else "")
-        if book is None or not _viewer_allows_book(viewer, book) or not cover_member:
+        if book is None or not _viewer_allows_book(viewer, book):
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Cover not found")
+            return
+        is_pdf = book.format == "pdf"
+        cover_member = "" if is_pdf else (getattr(book, "cover_member", "") or (book.pages[0] if book.format == "cbz" and book.pages else ""))
+        if not is_pdf and not cover_member:
             h.send_api_error(HTTPStatus.NOT_FOUND, "Cover not found")
             return
         cache_dir = h.app.config.cache_dir / "book_covers"
         digest = hashlib.sha256(f"{book.id}:{book.mtime}".encode("utf-8")).hexdigest()[:24]
         cached_bin = cache_dir / f"{digest}.bin"
         cached_mime = cache_dir / f"{digest}.mime"
+        cached_miss = cache_dir / f"{digest}.miss"
+        if is_pdf and cached_miss.is_file():
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Cover unavailable")
+            return
         if cached_bin.is_file() and cached_mime.is_file():
             raw_width = query.get("w", [""])[0]
             if raw_width and getattr(h.app, "images", None) is not None:
@@ -148,8 +156,14 @@ class BookRoutes:
             h.serve_static_file(cached_bin, cache_control="public, max-age=604800", content_type=mime)
             return
 
-        res = read_cbz_page_bytes(Path(book.path), cover_member)
+        res = render_pdf_cover(Path(book.path)) if is_pdf else read_cbz_page_bytes(Path(book.path), cover_member)
         if res is None:
+            if is_pdf:
+                try:
+                    cache_dir.mkdir(parents=True, exist_ok=True)
+                    cached_miss.write_text("1", encoding="utf-8")
+                except OSError:
+                    pass
             h.send_api_error(HTTPStatus.NOT_FOUND, "Cover unavailable")
             return
         payload, mime = res
@@ -161,6 +175,24 @@ class BookRoutes:
         except OSError:
             pass
         h.send_bytes(payload, content_type=mime, cache_control="public, max-age=604800")
+
+    @staticmethod
+    def epub_asset(h, query):
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        book_id = str(query.get("id", [""])[0] or "").strip()
+        member = str(query.get("member", [""])[0] or "").strip()
+        book = h.app.books.get(book_id)
+        if book is None or not _viewer_allows_book(viewer, book) or book.format != "epub" or not member:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Asset not found")
+            return
+        res = read_cbz_page_bytes(Path(book.path), member)
+        if res is None:
+            h.send_api_error(HTTPStatus.NOT_FOUND, "Asset not found")
+            return
+        payload, mime = res
+        h.send_bytes(payload, content_type=mime, cache_control="private, max-age=86400")
 
     @staticmethod
     def comic_page(h, query):

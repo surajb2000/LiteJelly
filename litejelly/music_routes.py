@@ -7,7 +7,13 @@ import math
 from pathlib import Path
 import threading
 
-from .music import build_music_payload, extract_embedded_lyrics, find_lyrics_path, parse_lrc
+from .music import (
+    build_music_payload,
+    extract_embedded_lyrics,
+    fetch_online_lyrics,
+    find_lyrics_path,
+    parse_lrc,
+)
 from .paths import resolve_within
 from .streaming import content_disposition_attachment, pump_process, serve_file_range
 
@@ -153,7 +159,17 @@ class MusicRoutes:
             parsed = parse_lrc(embedded)
             h.send_json({"found": True, "source": "embedded", **parsed})
             return
-        h.send_json({"found": False, "synced": False, "lines": []})
+        refresh = str(query.get("refresh", [""])[0] or "").strip() in ("1", "true")
+        cache_dir = getattr(getattr(h.app, "config", None), "cache_dir", None)
+        online = fetch_online_lyrics(
+            track.artist,
+            track.title,
+            album=track.album,
+            duration=float(getattr(track, "duration", 0) or 0),
+            cache_dir=cache_dir,
+            refresh=refresh,
+        )
+        h.send_json(online)
 
     @staticmethod
     def playlists_get(h, query):

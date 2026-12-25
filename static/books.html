@@ -123,12 +123,19 @@
     </div>
   </footer>
 
-  <div id="reader" class="reader" role="dialog" aria-modal="true" aria-label="Comic reader" hidden>
+  <div id="reader" class="reader" role="dialog" aria-modal="true" aria-label="Book and comic reader" hidden>
     <div class="reader-bar reader-top" id="reader-top">
-      <button type="button" class="books-btn" id="reader-close">&#8249; Library</button>
-      <div class="reader-title-wrap">
-        <strong id="reader-title">—</strong>
-        <span id="reader-page-label" class="books-sub">Page 1 / 1</span>
+      <div class="reader-top-left">
+        <button type="button" class="icon-btn reader-circle-btn" id="reader-close" aria-label="Back to Books" title="Back to Books">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        </button>
+        <div class="reader-title-wrap">
+          <div class="reader-title-row">
+            <strong id="reader-title">—</strong>
+            <span id="reader-fmt-badge" class="reader-fmt-badge lj-mono"></span>
+          </div>
+          <span id="reader-page-label" class="books-sub">Page 1 / 1</span>
+        </div>
       </div>
       <div class="reader-opts">
         <select id="reader-mode" class="reader-select" aria-label="Reading mode">
@@ -141,26 +148,74 @@
           <option value="width">Fit width</option>
           <option value="orig">Original</option>
         </select>
-        <button type="button" class="books-btn reader-compact-btn" id="reader-font-dec" aria-label="Decrease font size" hidden>A-</button>
-        <button type="button" class="books-btn reader-compact-btn" id="reader-font-inc" aria-label="Increase font size" hidden>A+</button>
         <button type="button" class="books-btn reader-compact-btn" id="reader-cover-offset" aria-label="Toggle solo cover in double-page mode" aria-pressed="false" hidden>Cover</button>
         <button type="button" class="books-btn reader-compact-btn" id="reader-dir" aria-label="Toggle reading direction">LTR</button>
-        <a class="books-btn reader-compact-btn" id="reader-download" href="#" download aria-label="Download file" title="Download">&#8595;</a>
-        <button type="button" class="books-btn reader-compact-btn" id="reader-bookmark-btn" aria-label="Bookmark current page" aria-pressed="false" title="Bookmark">&#9734;</button>
-        <button type="button" class="books-btn reader-compact-btn" id="reader-drawer-btn" aria-label="Contents and bookmarks" aria-expanded="false">List</button>
+        <button type="button" class="icon-btn reader-circle-btn" id="reader-drawer-btn" aria-label="Table of contents and bookmarks" aria-expanded="false" title="Contents &amp; bookmarks">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="15" y2="6"/><line x1="4" y1="12" x2="15" y2="12"/><line x1="4" y1="18" x2="15" y2="18"/><circle cx="19" cy="6" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="19" cy="18" r="1"/></svg>
+        </button>
+        <button type="button" class="icon-btn reader-circle-btn" id="reader-search-btn" aria-label="Search in chapter" aria-expanded="false" title="Search in chapter" hidden>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+        </button>
+        <button type="button" class="icon-btn reader-circle-btn" id="reader-bookmark-btn" aria-label="Bookmark current page" aria-pressed="false" title="Bookmark">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <button type="button" class="books-btn reader-aa-btn" id="reader-appearance-btn" aria-label="Reader appearance" aria-expanded="false" title="Appearance" hidden>
+          <svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5h12v2"/><line x1="10" y1="5" x2="10" y2="19"/><path d="M7 19h6"/><path d="M16 11h5"/><line x1="18.5" y1="11" x2="18.5" y2="19"/></svg>
+          <span class="reader-aa-label">Aa</span>
+        </button>
+        <button type="button" class="icon-btn reader-circle-btn reader-fs-btn" id="reader-fullscreen-btn" aria-label="Toggle fullscreen" title="Fullscreen">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><polyline points="21 15 21 21 15 21"/><polyline points="3 9 3 3 9 3"/></svg>
+        </button>
+        <a class="icon-btn reader-circle-btn" id="reader-download" href="#" download aria-label="Download file" title="Download">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </a>
       </div>
     </div>
 
-    <aside id="reader-drawer" class="reader-drawer" aria-label="Contents and bookmarks" hidden>
+    <div id="reader-search-bar" class="reader-search-bar" hidden>
+      <input type="search" id="reader-search-input" class="reader-search-input" placeholder="Find in chapter…" autocomplete="off" aria-label="Find text in current chapter">
+      <span id="reader-search-count" class="reader-search-count lj-mono">0 / 0</span>
+      <button type="button" class="icon-btn reader-circle-sm" id="reader-search-prev" aria-label="Previous match">&#8249;</button>
+      <button type="button" class="icon-btn reader-circle-sm" id="reader-search-next" aria-label="Next match">&#8250;</button>
+      <button type="button" class="icon-btn reader-circle-sm" id="reader-search-close" aria-label="Close search">&#10005;</button>
+    </div>
+
+    <div id="reader-appearance-pop" class="reader-pop lj-specular-top" role="dialog" aria-label="Reader appearance" hidden>
+      <div class="reader-pop-head">
+        <span>Appearance</span>
+        <span id="reader-fs-label" class="reader-fs-val lj-mono">18px</span>
+      </div>
+      <div class="reader-pop-row">
+        <button type="button" class="reader-pop-btn" id="reader-font-dec" aria-label="Decrease font size">A-</button>
+        <button type="button" class="reader-pop-btn" id="reader-font-inc" aria-label="Increase font size">A+</button>
+      </div>
+      <div class="reader-pop-line">
+        <span class="reader-pop-label">Surface</span>
+        <div class="reader-pill-group" role="radiogroup" aria-label="Reader surface theme">
+          <button type="button" class="reader-pill is-active" data-rsurface="obsidian" role="radio" aria-checked="true">Obsidian</button>
+          <button type="button" class="reader-pill" data-rsurface="daylight" role="radio" aria-checked="false">Daylight</button>
+        </div>
+      </div>
+      <div class="reader-pop-line reader-layout-row">
+        <span class="reader-pop-label">Layout</span>
+        <div class="reader-pill-group" role="radiogroup" aria-label="Chapter page layout">
+          <button type="button" class="reader-pill is-active" data-rlayout="single" role="radio" aria-checked="true">Single</button>
+          <button type="button" class="reader-pill" data-rlayout="spread" role="radio" aria-checked="false">Spread</button>
+        </div>
+      </div>
+    </div>
+
+    <aside id="reader-drawer" class="reader-drawer lj-specular-top" aria-label="Contents and bookmarks" hidden>
       <div class="reader-drawer-head">
         <div class="books-seg reader-drawer-tabs" role="tablist">
-          <button type="button" class="books-tab active" role="tab" id="drawer-tab-bookmarks" aria-selected="true">Bookmarks</button>
-          <button type="button" class="books-tab" role="tab" id="drawer-tab-toc" aria-selected="false">Chapters</button>
+          <button type="button" class="books-tab active" role="tab" id="drawer-tab-toc" aria-selected="true">Contents</button>
+          <button type="button" class="books-tab" role="tab" id="drawer-tab-bookmarks" aria-selected="false">Bookmarks</button>
         </div>
-        <button type="button" class="icon-btn" id="reader-drawer-close" aria-label="Close list">&#10005;</button>
+        <button type="button" class="icon-btn reader-circle-sm" id="reader-drawer-close" aria-label="Close list">&#10005;</button>
       </div>
-      <div id="reader-drawer-bookmarks" class="reader-drawer-list"></div>
-      <div id="reader-drawer-toc" class="reader-drawer-list" hidden></div>
+      <div id="reader-drawer-meta" class="reader-drawer-meta lj-mono" hidden></div>
+      <div id="reader-drawer-toc" class="reader-drawer-list"></div>
+      <div id="reader-drawer-bookmarks" class="reader-drawer-list" hidden></div>
     </aside>
 
     <div class="reader-stage" id="reader-stage">
@@ -171,11 +226,23 @@
     </div>
 
     <div class="reader-bar reader-bottom" id="reader-bottom">
-      <button type="button" class="books-btn reader-compact-btn" id="reader-prev-book" aria-label="Previous chapter" hidden>&#171; Prev</button>
-      <button type="button" class="icon-btn" id="reader-prev" aria-label="Previous page">&#8249;</button>
-      <input type="range" id="reader-slider" class="reader-slider" min="1" max="1" value="1" aria-label="Page slider">
-      <button type="button" class="icon-btn" id="reader-next" aria-label="Next page">&#8250;</button>
-      <button type="button" class="books-btn primary reader-compact-btn" id="reader-next-book" aria-label="Next chapter" hidden>Next &#187;</button>
+      <div class="reader-bottom-inner">
+        <div class="reader-bottom-nav">
+          <button type="button" class="books-btn reader-compact-btn" id="reader-prev-book" aria-label="Previous book" hidden>&#171; Prev</button>
+          <button type="button" class="icon-btn reader-circle-sm" id="reader-prev" aria-label="Previous page">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+          </button>
+          <span id="reader-bottom-label" class="reader-bottom-label lj-mono">1 / 1</span>
+          <button type="button" class="icon-btn reader-circle-sm" id="reader-next" aria-label="Next page">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+          <button type="button" class="books-btn primary reader-compact-btn" id="reader-next-book" aria-label="Next book" hidden>Next &#187;</button>
+        </div>
+        <div class="reader-scrubber-wrap">
+          <input type="range" id="reader-slider" class="reader-slider" min="1" max="1" value="1" aria-label="Page or chapter slider">
+        </div>
+        <span id="reader-pct" class="reader-pct lj-mono">0%</span>
+      </div>
     </div>
   </div>
 

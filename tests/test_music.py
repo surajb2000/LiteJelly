@@ -434,6 +434,81 @@ class MusicHttpRoutesTests(unittest.TestCase):
             self.assertEqual(body["source"], "embedded")
             self.assertEqual(body["lines"][0]["text"], "Plain verse")
 
+    def test_online_lyrics_lrclib_cache_search_fallback_and_offline(self):
+        from litejelly.music import fetch_online_lyrics
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp) / "cache"
+            calls = []
+
+            def fake_get_hit(url, timeout=5.0):
+                calls.append(url)
+                return 200, {"syncedLyrics": "[00:01.00]Hello horizon\n[00:05.50]Bright obsidian"}
+
+            res1 = fetch_online_lyrics(
+                "Midnight Synth", "Horizon", album="Neon", duration=180,
+                cache_dir=cache_dir, fetcher=fake_get_hit,
+            )
+            self.assertTrue(res1["found"])
+            self.assertEqual(res1["source"], "lrclib")
+            self.assertTrue(res1["synced"])
+            self.assertEqual(res1["lines"][1]["text"], "Bright obsidian")
+            self.assertEqual(len(calls), 1)
+
+            # Second call serves straight from disk cache with zero network calls.
+            res2 = fetch_online_lyrics(
+                "Midnight Synth", "Horizon", album="Neon", duration=180,
+                cache_dir=cache_dir, fetcher=fake_get_hit,
+            )
+            self.assertTrue(res2["found"])
+            self.assertEqual(len(calls), 1)
+
+            # /api/get 404 falls back to /api/search and picks synced match.
+            search_calls = []
+
+            def fake_search(url, timeout=5.0):
+                search_calls.append(url)
+                if "/api/get?" in url:
+                    return 404, None
+                return 200, [
+                    {"trackName": "Drift", "artistName": "Echo", "plainLyrics": "Plain only", "duration": 200},
+                    {"trackName": "Drift", "artistName": "Echo", "syncedLyrics": "[00:02.00]Synced line", "duration": 201},
+                ]
+
+            res3 = fetch_online_lyrics(
+                "Echo", "Drift", duration=200, cache_dir=cache_dir, fetcher=fake_search,
+            )
+            self.assertTrue(res3["found"])
+            self.assertTrue(res3["synced"])
+            self.assertEqual(res3["lines"][0]["text"], "Synced line")
+            self.assertEqual(len(search_calls), 2)
+
+            # Offline failure returns offline=True and does NOT negative-cache.
+            off_calls = []
+
+            def fake_offline(url, timeout=5.0):
+                off_calls.append(url)
+                return 0, None
+
+            res4 = fetch_online_lyrics("Ghost", "Signal", cache_dir=cache_dir, fetcher=fake_offline)
+            self.assertFalse(res4["found"])
+            self.assertTrue(res4.get("offline"))
+            res5 = fetch_online_lyrics("Ghost", "Signal", cache_dir=cache_dir, fetcher=fake_offline)
+            self.assertTrue(res5.get("offline"))
+            self.assertGreater(len(off_calls), 1)
+
+            # Confirmed 404 miss IS cached to avoid repeated upstream calls.
+            miss_calls = []
+
+            def fake_miss(url, timeout=5.0):
+                miss_calls.append(url)
+                return 404, None
+
+            fetch_online_lyrics("Nobody", "Nothing", cache_dir=cache_dir, fetcher=fake_miss)
+            first_count = len(miss_calls)
+            fetch_online_lyrics("Nobody", "Nothing", cache_dir=cache_dir, fetcher=fake_miss)
+            self.assertEqual(len(miss_calls), first_count)
+
 
 if __name__ == "__main__":
     unittest.main()

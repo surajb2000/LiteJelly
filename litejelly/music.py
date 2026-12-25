@@ -11,7 +11,11 @@ from pathlib import Path
 import re
 import subprocess
 import threading
+import time
 from typing import Any
+import urllib.error
+import urllib.parse
+import urllib.request
 
 from .paths import prune_cache_bytes
 
@@ -181,6 +185,187 @@ def parse_lrc(text: str) -> dict[str, Any]:
         timed.sort(key=lambda item: item["time"])
         return {"synced": True, "lines": timed}
     return {"synced": False, "lines": plain}
+
+
+_LYRICS_MISS_TTL_SEC = 7 * 24 * 3600
+_LYRICS_HIT_TTL_SEC = 365 * 24 * 3600
+_LYRICS_CACHE_MAX_BYTES = 16 * 1024 * 1024
+_UNKNOWN_ARTISTS = {"", "unknown", "unknown artist", "various", "various artists"}
+
+
+def _lyrics_cache_key(artist: str, title: str, album: str, duration: float) -> str:
+    dur_bucket = int(round(duration)) if duration and duration > 0 else 0
+    raw = f"{artist.strip().lower()}\0{title.strip().lower()}\0{album.strip().lower()}\0{dur_bucket}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+def _lrclib_get_json(url: str, timeout: float = 5.0) -> tuple[int, Any]:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": f"LiteJelly/{__import__('litejelly').__version__} (+https://github.com/surajb2000/LiteJelly)",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", 200)
+            body = resp.read(512 * 1024).decode("utf-8", errors="replace")
+            return status, json.loads(body) if body.strip() else None
+    except urllib.error.HTTPError as exc:
+        return exc.code, None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return 0, None
+
+
+def _pick_lrclib_result(data: Any, title: str, artist: str, duration: float) -> tuple[str, bool]:
+    """Return ``(raw_lyrics_text, from_synced)`` from an LRCLIB track dict or search list."""
+    if isinstance(data, dict):
+        synced = str(data.get("syncedLyrics") or "").strip()
+        plain = str(data.get("plainLyrics") or "").strip()
+        if synced:
+            return synced, True
+        if plain:
+            return plain, False
+        return "", False
+    if isinstance(data, list):
+        t_low = title.strip().lower()
+        a_low = artist.strip().lower()
+        best_score = -1
+        best_text = ""
+        best_synced = False
+        for item in data[:12]:
+            if not isinstance(item, dict):
+                continue
+            synced = str(item.get("syncedLyrics") or "").strip()
+            plain = str(item.get("plainLyrics") or "").strip()
+            if not synced and not plain:
+                continue
+            it_title = str(item.get("trackName") or item.get("name") or "").strip().lower()
+            it_artist = str(item.get("artistName") or "").strip().lower()
+            if t_low and it_title and t_low not in it_title and it_title not in t_low:
+                continue
+            if a_low and it_artist and a_low not in it_artist and it_artist not in a_low:
+                continue
+            score = 10 if synced else 4
+            if it_title == t_low:
+                score += 4
+            if it_artist == a_low:
+                score += 4
+            item_dur = item.get("duration")
+            if duration > 0 and isinstance(item_dur, (int, float)):
+                diff = abs(float(item_dur) - duration)
+                if diff <= 3:
+                    score += 5
+                elif diff <= 10:
+                    score += 2
+                elif diff > 30:
+                    score -= 4
+            if score > best_score:
+                best_score = score
+                best_text = synced or plain
+                best_synced = bool(synced)
+        return best_text, best_synced
+    return "", False
+
+
+def fetch_online_lyrics(
+    artist: str,
+    title: str,
+    *,
+    album: str = "",
+    duration: float = 0.0,
+    cache_dir: Path | None = None,
+    refresh: bool = False,
+    timeout: float = 5.0,
+    fetcher=None,
+) -> dict[str, Any]:
+    """Fetch synced/plain lyrics from LRCLIB with local JSON caching.
+
+    Negative misses are cached for 7 days; transient offline/network errors
+    are returned as ``offline=True`` without polluting the cache.
+    """
+    clean_artist = str(artist or "").strip()
+    clean_title = str(title or "").strip()
+    clean_album = str(album or "").strip()
+    if not clean_title or clean_artist.lower() in _UNKNOWN_ARTISTS:
+        return {"found": False, "synced": False, "lines": []}
+
+    cache_file: Path | None = None
+    now = time.time()
+    if cache_dir is not None:
+        cdir = Path(cache_dir) / "lyrics_cache"
+        cache_file = cdir / f"{_lyrics_cache_key(clean_artist, clean_title, clean_album, duration)}.json"
+        if not refresh and cache_file.is_file():
+            try:
+                cached = json.loads(cache_file.read_text(encoding="utf-8"))
+                ts = float(cached.get("fetched_at") or 0)
+                ttl = _LYRICS_HIT_TTL_SEC if cached.get("found") else _LYRICS_MISS_TTL_SEC
+                if now - ts < ttl:
+                    if cached.get("found"):
+                        return {
+                            "found": True,
+                            "source": str(cached.get("source") or "lrclib"),
+                            "synced": bool(cached.get("synced")),
+                            "lines": list(cached.get("lines") or []),
+                        }
+                    return {"found": False, "synced": False, "lines": []}
+            except (OSError, ValueError, TypeError):
+                pass
+
+    http_get = fetcher or _lrclib_get_json
+    params: dict[str, str] = {"artist_name": clean_artist, "track_name": clean_title}
+    if clean_album:
+        params["album_name"] = clean_album
+    if duration and duration > 0:
+        params["duration"] = str(int(round(duration)))
+    status, data = http_get(
+        "https://lrclib.net/api/get?" + urllib.parse.urlencode(params),
+        timeout=timeout,
+    )
+    saw_network_err = status == 0
+    raw_lyrics, _ = _pick_lrclib_result(data, clean_title, clean_artist, duration) if status == 200 else ("", False)
+
+    if not raw_lyrics and status in (200, 404):
+        search_params = {"artist_name": clean_artist, "track_name": clean_title}
+        s_status, s_data = http_get(
+            "https://lrclib.net/api/search?" + urllib.parse.urlencode(search_params),
+            timeout=timeout,
+        )
+        if s_status == 0:
+            saw_network_err = True
+        elif s_status == 200:
+            raw_lyrics, _ = _pick_lrclib_result(s_data, clean_title, clean_artist, duration)
+
+    if raw_lyrics:
+        parsed = parse_lrc(raw_lyrics)
+        result = {"found": True, "source": "lrclib", **parsed}
+        if cache_file is not None:
+            try:
+                cache_file.parent.mkdir(parents=True, exist_ok=True)
+                cache_file.write_text(
+                    json.dumps({**result, "fetched_at": now}, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+                prune_cache_bytes(cache_file.parent, _LYRICS_CACHE_MAX_BYTES)
+            except OSError:
+                pass
+        return result
+
+    if saw_network_err:
+        return {"found": False, "synced": False, "lines": [], "offline": True}
+
+    if cache_file is not None:
+        try:
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            cache_file.write_text(
+                json.dumps({"found": False, "synced": False, "lines": [], "fetched_at": now}),
+                encoding="utf-8",
+            )
+            prune_cache_bytes(cache_file.parent, _LYRICS_CACHE_MAX_BYTES)
+        except OSError:
+            pass
+    return {"found": False, "synced": False, "lines": []}
 
 
 def _make_id(root_key: str, rel_path: str) -> str:
