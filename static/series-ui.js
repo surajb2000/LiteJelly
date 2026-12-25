@@ -139,8 +139,26 @@
 
   var EPISODE_PAGE_SIZE = 50;
 
-  function createEpisodeRangeBar(total, activePage, onSelect) {
-    var count = Number(total || 0);
+  function formatRangeLabel(slice, startIdx, endIdx, getNum) {
+    if (typeof getNum === 'function' && slice.length) {
+      var first = getNum(slice[0]);
+      var last = getNum(slice[slice.length - 1]);
+      var fValid = first != null && first !== '' && isFinite(Number(first)) && Number(first) > 0;
+      var lValid = last != null && last !== '' && isFinite(Number(last)) && Number(last) > 0;
+      if (fValid && lValid) {
+        var a = Number(first);
+        var b = Number(last);
+        var fStr = Number.isInteger(a) ? String(a) : String(first);
+        var lStr = Number.isInteger(b) ? String(b) : String(last);
+        return a === b ? fStr : (fStr + '\u2013' + lStr);
+      }
+    }
+    return (startIdx + 1) + '\u2013' + endIdx;
+  }
+
+  function createEpisodeRangeBar(itemsOrTotal, activePage, onSelect, getNum) {
+    var isArray = Array.isArray(itemsOrTotal);
+    var count = isArray ? itemsOrTotal.length : Number(itemsOrTotal || 0);
     if (count <= EPISODE_PAGE_SIZE) { return null; }
     var pages = Math.ceil(count / EPISODE_PAGE_SIZE);
     var cur = Math.max(0, Math.min(pages - 1, Number(activePage || 0)));
@@ -150,14 +168,17 @@
     bar.setAttribute('aria-label', 'Episode ranges');
     for (var p = 0; p < pages; p++) {
       (function (pageIdx) {
-        var start = pageIdx * EPISODE_PAGE_SIZE + 1;
-        var end = Math.min(count, (pageIdx + 1) * EPISODE_PAGE_SIZE);
+        var start = pageIdx * EPISODE_PAGE_SIZE;
+        var end = Math.min(count, start + EPISODE_PAGE_SIZE);
+        var label = isArray
+          ? formatRangeLabel(itemsOrTotal.slice(start, end), start, end, getNum)
+          : ((start + 1) + '\u2013' + end);
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.role = 'tab';
         btn.className = 'episode-range-pill' + (pageIdx === cur ? ' is-active' : '');
         btn.setAttribute('aria-selected', pageIdx === cur ? 'true' : 'false');
-        btn.textContent = start + '\u2013' + end;
+        btn.textContent = label;
         btn.addEventListener('click', function () {
           if (typeof onSelect === 'function') { onSelect(pageIdx); }
         });

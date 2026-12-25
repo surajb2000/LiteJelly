@@ -1238,10 +1238,13 @@
 
    const ui = window.LiteJelly && window.LiteJelly.seriesUi;
    const pageSize = ui ? ui.EPISODE_PAGE_SIZE : 50;
-   const oldBar = $('.episode-range-bar', el.episodeSection);
+   const browserEl = document.getElementById('episode-browser') || el.episodeSection;
+   const oldBar = $('.episode-range-bar', browserEl);
    if (oldBar && oldBar.parentNode) oldBar.parentNode.removeChild(oldBar);
    let slice = visible;
-   if (ui && visible.length > pageSize) {
+   const hasRanges = !!(ui && visible.length > pageSize);
+   if (browserEl && browserEl.classList) browserEl.classList.toggle('has-ranges', hasRanges);
+   if (hasRanges) {
     const pages = Math.ceil(visible.length / pageSize);
     const key = state.seriesId + ':' + state.season;
     if (state.epPageKey !== key) {
@@ -1250,12 +1253,12 @@
      state.epPage = targetIdx >= 0 ? Math.floor(targetIdx / pageSize) : 0;
     }
     const page = Math.max(0, Math.min(pages - 1, state.epPage || 0));
-    const bar = ui.createEpisodeRangeBar(visible.length, page, nextPage => {
+    const bar = ui.createEpisodeRangeBar(visible, page, nextPage => {
      state.epPage = nextPage;
      renderEpisodes();
      ensureThumbnailsRequested();
-    });
-    if (bar) el.episodeSection.insertBefore(bar, el.episodeList);
+    }, r => r.episode);
+    if (bar) browserEl.insertBefore(bar, el.episodeList);
     slice = visible.slice(page * pageSize, (page + 1) * pageSize);
    }
 

@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.8.2 — 2026-12-25
+- Moved episode range pills to a sticky **vertical sidebar on the left** of the episode list (collapsing to a horizontal strip on phones) so episode ranges and horizontal Season tabs stay clearly separated.
+- Fixed episode range labels to reflect actual episode numbers in each slice (e.g. `1180–1131` instead of `1–50` for newest-first anime like *One Piece*).
+- Prefetched online metadata (without unused artwork downloads) when adding an external title to Library, added a bounded in-memory LRU cache to `MetadataProviders.cached_series()`, and showed a subtle `Loading rating…` shimmer while `meta_pending` is active.
+- Ensured TVmaze is queried only when show metadata or per-episode synopses are actually missing from AniList.
+
 ## 0.8.1 — 2026-12-25
 - Fixed Back navigation when opening an external show/episode from **Home**: exiting the player lands on series details, and pressing **Back** again returns straight to **Home** (`/`) instead of dropping into the Extensions page (coming from Extensions still returns to Extensions).
 

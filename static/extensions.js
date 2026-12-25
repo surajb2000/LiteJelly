@@ -713,6 +713,11 @@
     if (metaParts.length) {
       var prefix = $('ext-detail-meta').childNodes.length ? ' \u00b7 ' : '';
       $('ext-detail-meta').appendChild(document.createTextNode(prefix + metaParts.join(' \u00b7 ')));
+    } else if (!$('ext-detail-meta').childNodes.length && data.meta_pending) {
+      var loadingPill = document.createElement('span');
+      loadingPill.className = 'meta-loading-pill';
+      setText(loadingPill, 'Loading rating\u2026');
+      $('ext-detail-meta').appendChild(loadingPill);
     } else if (!$('ext-detail-meta').childNodes.length && data.online_metadata === false) {
       setText($('ext-detail-meta'), 'Enable Online metadata in Admin \u2192 Library for ratings & episode descriptions');
     }
@@ -807,11 +812,14 @@
       : '\u25b6 Play';
     var uiShared = window.LiteJelly && window.LiteJelly.seriesUi;
     var pageSize = uiShared ? uiShared.EPISODE_PAGE_SIZE : 50;
-    var oldRange = $('ext-panel-detail').querySelector('.episode-range-bar');
+    var epBrowser = $('ext-episode-browser') || epList.parentNode;
+    var oldRange = epBrowser.querySelector('.episode-range-bar');
     if (oldRange && oldRange.parentNode) { oldRange.parentNode.removeChild(oldRange); }
     var startIdx = 0;
     var endIdx = eps.length;
-    if (uiShared && eps.length > pageSize) {
+    var hasRanges = !!(uiShared && eps.length > pageSize);
+    if (epBrowser && epBrowser.classList) { epBrowser.classList.toggle('has-ranges', hasRanges); }
+    if (hasRanges) {
       var pageKey = extId + '\n' + itemId;
       if (state.epPageKey !== pageKey) {
         state.epPageKey = pageKey;
@@ -820,11 +828,11 @@
       }
       var maxPages = Math.ceil(eps.length / pageSize);
       var curPage = Math.max(0, Math.min(maxPages - 1, state.epPage || 0));
-      var rangeBar = uiShared.createEpisodeRangeBar(eps.length, curPage, function (nextPage) {
+      var rangeBar = uiShared.createEpisodeRangeBar(eps, curPage, function (nextPage) {
         state.epPage = nextPage;
         renderDetail(data, extId, itemId);
-      });
-      if (rangeBar) { epList.parentNode.insertBefore(rangeBar, epList); }
+      }, function (ep) { return ep.episode_number; });
+      if (rangeBar) { epBrowser.insertBefore(rangeBar, epList); }
       startIdx = curPage * pageSize;
       endIdx = Math.min(eps.length, startIdx + pageSize);
     }

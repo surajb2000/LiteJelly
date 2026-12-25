@@ -386,6 +386,8 @@ class MetadataProviders:
         self.omdb_key = (omdb_key or "").strip()
         # Providers that refused their key; a settings change builds a fresh instance.
         self._refused: dict[str, str] = {}
+        self._mem_lock = threading.Lock()
+        self._series_mem: dict[tuple[str, str], SeriesInfo | bool] = {}
 
     def _keyed_json(self, provider: str, url: str) -> dict | None:
         """Fetch with a configured key, and stop sending a key once it is refused."""
@@ -401,6 +403,23 @@ class MetadataProviders:
             raise
 
     # -- series -----------------------------------------------------------
+    def _mem_get(self, namespace: str, title: str):
+        with self._mem_lock:
+            return self._series_mem.get((namespace, title.strip().lower()))
+
+    def _mem_put(self, namespace: str, title: str, value: SeriesInfo | bool) -> None:
+        key = (namespace, title.strip().lower())
+        with self._mem_lock:
+            if len(self._series_mem) >= 128 and key not in self._series_mem:
+                self._series_mem.pop(next(iter(self._series_mem)))
+            self._series_mem[key] = value
+
+    def _mem_drop(self, title: str) -> None:
+        low = title.strip().lower()
+        with self._mem_lock:
+            self._series_mem.pop(("anilist", low), None)
+            self._series_mem.pop(("tvmaze", low), None)
+
     def cached_series(self, title: str, anime: bool = False) -> SeriesInfo | None:
         """What we already know. Never goes near the network.
 
@@ -408,14 +427,25 @@ class MetadataProviders:
         """
         if not title.strip():
             return None
-        cached = self.cache.get("anilist" if anime else "tvmaze", title)
-        return SeriesInfo.from_dict(cached) if cached else None
+        namespace = "anilist" if anime else "tvmaze"
+        hit = self._mem_get(namespace, title)
+        if hit is not None:
+            return hit if isinstance(hit, SeriesInfo) else None
+        cached = self.cache.get(namespace, title)
+        if cached is None:
+            return None
+        parsed = SeriesInfo.from_dict(cached) if cached else False
+        self._mem_put(namespace, title, parsed)
+        return parsed if isinstance(parsed, SeriesInfo) else None
 
     def has_looked_up(self, title: str, anime: bool = False) -> bool:
         """True once a lookup happened, hit or miss, so it is not repeated."""
         if not title.strip():
             return False
-        return self.cache.get("anilist" if anime else "tvmaze", title) is not None
+        namespace = "anilist" if anime else "tvmaze"
+        if self._mem_get(namespace, title) is not None:
+            return True
+        return self.cache.get(namespace, title) is not None
 
     def cached_skip_times(self, mal_id: int, episode: int,
                           duration: float = 0.0) -> list[dict]:
@@ -485,6 +515,7 @@ class MetadataProviders:
         if not title.strip():
             return 0
         info = self.cached_series(title, anime)
+        self._mem_drop(title)
         removed = self.cache.forget("anilist" if anime else "tvmaze", title)
         removed += self.cache.forget("tvmaze" if anime else "anilist", title)
         if info is None:
@@ -567,9 +598,11 @@ class MetadataProviders:
                 return None
         if info is None:
             self.cache.put(namespace, title, None, miss=True)
+            self._mem_put(namespace, title, False)
             return None
         self._attach_imdb_rating(info)
         self.cache.put(namespace, title, info.to_dict())
+        self._mem_put(namespace, title, info)
         return info
 
     def movie(self, title: str, year: int | None = None) -> SeriesInfo | None:

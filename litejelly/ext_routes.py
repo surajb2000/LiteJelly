@@ -123,10 +123,11 @@ def _enrich_extension_details(app, payload: dict) -> bool:
 
     _merge_show_meta(info)
 
-    # AniList omits per-episode synopses (and may miss ratings on new seasons);
-    # fall back to TVmaze using the base title without "Season N".
+    # AniList supplies show-level data (rating/genres/year/banner/mal_id) but no
+    # per-episode synopses; only query TVmaze when show info OR episode synopses
+    # are actually missing.
     ep_source = info.episodes if (info is not None and info.episodes) else {}
-    tv_missing_meta = (
+    tv_missing_meta = info is None or (
         anime.get("rating") is None
         or not anime.get("genres")
         or not anime.get("year")
@@ -539,16 +540,25 @@ class ExtRoutes:
             _handle_ext_error(h, exc)
             return
 
+        title_saved = str(body.get("title") or item_id)
+        media_type_saved = str(body.get("media_type") or "anime")
         saved = h.app.progress.upsert_ext_library(
             profile,
             ext_id,
             item_id,
-            title=str(body.get("title") or item_id),
+            title=title_saved,
             poster_url=_original_artwork_url(h.app, body.get("poster_url")),
-            media_type=str(body.get("media_type") or "anime"),
+            media_type=media_type_saved,
             status=str(body.get("status") or "watching"),
             category=str(body.get("category") or ""),
         )
+        # Warm AniList/TVmaze cache right when adding so the first detail open feels instant.
+        enricher = getattr(h.app, "enricher", None)
+        providers = getattr(h.app, "metadata", None)
+        if enricher is not None and providers is not None and title_saved.strip():
+            is_anime = media_type_saved.strip().lower() == "anime"
+            if not providers.has_looked_up(title_saved, anime=is_anime):
+                enricher.enqueue_series(title_saved, anime=is_anime, download_artwork=False)
         h.send_json({"ok": True, "in_library": True, "item": saved})
 
     @staticmethod
