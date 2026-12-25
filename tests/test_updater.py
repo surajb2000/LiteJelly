@@ -82,12 +82,70 @@ class UpdaterTests(unittest.TestCase):
             self.assertIn("local modifications", msg_dirty)
             (work_b / "hello.txt").write_text("v1\n", encoding="utf-8")
 
-            # Clean fast-forward apply brings work_b up to date
-            ok, _msg = updater.apply_update(work_b)
+            # Clean fast-forward apply brings work_b up to date and stays quiet on success
+            ok, msg = updater.apply_update(work_b)
             self.assertTrue(ok)
+            self.assertEqual(msg, "")
             self.assertEqual((work_b / "hello.txt").read_text(encoding="utf-8"), "v2\n")
             st2 = updater.check_for_updates(work_b, force=True)
             self.assertFalse(st2["update_available"])
+
+    def test_changelog_parsing_and_remote_version_diff(self):
+        sample = """# Changelog
+
+## 0.5.0 — 2026-12-26
+- Added new feature X
+
+## 0.4.0 — 2026-12-25
+- Added feature Y
+* Fixed bug Z
+
+## 0.3.0 — 2026-12-20
+- Initial release notes
+"""
+        entries = updater.parse_changelog(sample)
+        self.assertEqual([e["version"] for e in entries], ["0.5.0", "0.4.0", "0.3.0"])
+        self.assertEqual(entries[1]["notes"], ["Added feature Y", "Fixed bug Z"])
+
+        diff = updater.changes_between(entries, "0.3.0", "0.5.0")
+        self.assertEqual([e["version"] for e in diff], ["0.5.0", "0.4.0"])
+        self.assertEqual(updater.changes_between(entries, "0.5.0", "0.5.0"), [])
+
+        # End-to-end with bare remote containing litejelly/__init__.py + CHANGELOG.md
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            remote = root / "remote.git"
+            work_a = root / "work_a"
+            work_b = root / "work_b"
+            _git(root, "init", "--bare", str(remote))
+            _git(root, "clone", str(remote), str(work_a))
+            _git(work_a, "config", "user.email", "test@example.com")
+            _git(work_a, "config", "user.name", "Test")
+            (work_a / "litejelly").mkdir()
+            (work_a / "litejelly" / "__init__.py").write_text('__version__ = "0.3.1"\n', encoding="utf-8")
+            (work_a / "CHANGELOG.md").write_text("## 0.3.1 — 2026-12-25\n- Base\n", encoding="utf-8")
+            _git(work_a, "add", ".")
+            _git(work_a, "commit", "-m", "base")
+            _git(work_a, "push", "-u", "origin", "HEAD")
+
+            _git(root, "clone", str(remote), str(work_b))
+            _git(work_b, "config", "user.email", "test@example.com")
+            _git(work_b, "config", "user.name", "Test")
+
+            (work_a / "litejelly" / "__init__.py").write_text('__version__ = "0.4.0"\n', encoding="utf-8")
+            (work_a / "CHANGELOG.md").write_text(
+                "## 0.4.0 — 2026-12-26\n- Better update sheet\n\n## 0.3.1 — 2026-12-25\n- Base\n",
+                encoding="utf-8",
+            )
+            _git(work_a, "commit", "-am", "chore: internal commit subject")
+            _git(work_a, "push")
+
+            st = updater.check_for_updates(work_b, force=True)
+            self.assertTrue(st["update_available"])
+            self.assertEqual(st["remote_version"], "0.4.0")
+            self.assertEqual(len(st["changes"]), 1)
+            self.assertEqual(st["changes"][0]["version"], "0.4.0")
+            self.assertEqual(st["changes"][0]["notes"], ["Better update sheet"])
 
     def test_admin_updates_endpoint_requires_admin(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -10,6 +10,7 @@ import importlib.util
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,9 @@ import litejelly
 
 CACHE_TTL_SECONDS = 60.0
 GIT_TIMEOUT_SECONDS = 12.0
+_VERSION_RE = re.compile(r'__version__\s*=\s*["\']([^"\']+)["\']')
+_SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+_CHANGELOG_HEAD_RE = re.compile(r"^##\s+v?(\d+\.\d+\.\d+)(?:\s+[—–-]\s+(.+?))?\s*$")
 
 OPTIONAL_PACKAGES: tuple[dict[str, str], ...] = (
     {
@@ -160,9 +164,71 @@ def _git_available(repo_dir: Path) -> bool:
     return bool(shutil.which("git")) and (repo_dir / ".git").exists()
 
 
+def parse_semver(version: str) -> tuple[int, int, int] | None:
+    """Parse an ``a.b.c`` version string (with optional leading ``v``)."""
+    m = _SEMVER_RE.match(str(version or "").strip())
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+
+
+def parse_version_from_init(text: str) -> str:
+    """Extract ``__version__`` from ``litejelly/__init__.py`` text."""
+    m = _VERSION_RE.search(str(text or ""))
+    return m.group(1).strip() if m else ""
+
+
+def parse_changelog(text: str) -> list[dict[str, Any]]:
+    """Parse ``## a.b.c — date`` sections and bullet notes from ``CHANGELOG.md``."""
+    entries: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for raw_line in str(text or "").splitlines():
+        line = raw_line.strip()
+        head = _CHANGELOG_HEAD_RE.match(line)
+        if head:
+            if current is not None:
+                entries.append(current)
+            current = {
+                "version": head.group(1),
+                "date": (head.group(2) or "").strip(),
+                "notes": [],
+            }
+            continue
+        if current is not None and line.startswith(("- ", "* ")):
+            note = line[2:].strip()
+            if note:
+                current["notes"].append(note)
+    if current is not None:
+        entries.append(current)
+    return entries
+
+
+def changes_between(
+    entries: list[dict[str, Any]],
+    current_version: str,
+    remote_version: str = "",
+) -> list[dict[str, Any]]:
+    """Return changelog entries strictly newer than ``current_version`` (up to ``remote_version``)."""
+    cur = parse_semver(current_version)
+    rem = parse_semver(remote_version) if remote_version else None
+    matched: list[dict[str, Any]] = []
+    for entry in entries:
+        ver = parse_semver(entry.get("version", ""))
+        if ver is None:
+            continue
+        if cur is not None and ver <= cur:
+            continue
+        if rem is not None and ver > rem:
+            continue
+        matched.append(entry)
+    matched.sort(key=lambda e: parse_semver(e["version"]) or (0, 0, 0), reverse=True)
+    return matched
+
+
 def _base_status(repo_dir: Path) -> dict[str, Any]:
     return {
         "version": litejelly.__version__,
+        "remote_version": "",
         "checked_at": time.time(),
         "is_git_repo": _git_available(repo_dir),
         "branch": "",
@@ -173,6 +239,7 @@ def _base_status(repo_dir: Path) -> dict[str, Any]:
         "behind_count": 0,
         "ahead_count": 0,
         "dirty": False,
+        "changes": [],
         "commits": [],
         "can_auto_update": False,
         "error": "",
@@ -242,6 +309,15 @@ def check_for_updates(
 
         if result["behind_count"] > 0:
             result["update_available"] = True
+            ver_proc = _run_git(repo_dir, ["show", f"{upstream}:litejelly/__init__.py"], timeout=timeout)
+            if ver_proc.returncode == 0:
+                result["remote_version"] = parse_version_from_init(ver_proc.stdout)
+            cl_proc = _run_git(repo_dir, ["show", f"{upstream}:CHANGELOG.md"], timeout=timeout)
+            if cl_proc.returncode == 0:
+                entries = parse_changelog(cl_proc.stdout)
+                result["changes"] = changes_between(
+                    entries, result["version"], result["remote_version"],
+                )
             log_proc = _run_git(
                 repo_dir,
                 ["log", "--oneline", "--no-decorate", "-n", "10", f"HEAD..{upstream}"],
@@ -286,4 +362,4 @@ def apply_update(repo_dir: Path, *, timeout: float = 60.0) -> tuple[bool, str]:
 
     with _cache_lock:
         _update_cache.pop(str(Path(repo_dir).resolve()), None)
-    return True, (pull_proc.stdout or "Updated successfully.").strip()
+    return True, ""

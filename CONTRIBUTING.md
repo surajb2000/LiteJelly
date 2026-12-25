@@ -259,3 +259,13 @@ No formatter, hook manager, package or browser is installed by these commands.
    in a 3,334-file folder took 2,529 ms before, 62 ms after), the public listing
    is built once per scan, and JSON of 8 KB or more is gzipped when accepted.
    `tools/mutate_performance.ps1` is the matching negative-control gate.
+
+## Versioning & Changelog (`a.b.c`)
+
+Bump `__version__` in `litejelly/__init__.py` and prepend a new section to `CHANGELOG.md` with every pushed release:
+
+- **Major (`a.0.0`)**: breaking changes (incompatible config, database, API, or minimum Python version).
+- **Minor (`0.b.0`)**: new user-facing features that remain backward-compatible.
+- **Patch (`0.0.c`)**: bug fixes, small UI polish, performance/security fixes, refactors, and documentation.
+
+Both `start.py` and **Admin → General → Updates** read `CHANGELOG.md` from the remote branch to display user-friendly release notes between the installed and available versions. Keep entries written for users rather than raw commit subjects.

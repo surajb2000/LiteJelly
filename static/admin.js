@@ -1532,29 +1532,54 @@
         if (detail) { detail.hidden = true; clear(detail); }
         return;
       }
-      var n = data.behind_count || 1;
-      showStatus(
-        'updates-status',
-        n + ' update' + (n === 1 ? '' : 's') + ' available (' +
-          (data.current_commit || '?') + ' → ' + (data.remote_commit || '?') + ').',
-        'ok'
-      );
+      var curVer = data.version ? ('v' + data.version) : '';
+      var remVer = data.remote_version ? ('v' + data.remote_version) : '';
+      var headline;
+      if (curVer && remVer && curVer !== remVer) {
+        headline = 'Update available: ' + curVer + ' \u2192 ' + remVer;
+      } else {
+        var n = data.behind_count || 1;
+        headline = n + ' update' + (n === 1 ? '' : 's') + ' available.';
+      }
+      showStatus('updates-status', headline, 'ok');
       if (detail) {
         clear(detail);
-        var ul = document.createElement('ul');
-        ul.style.margin = '8px 0 6px';
-        ul.style.paddingLeft = '20px';
-        var commits = data.commits || [];
-        for (var i = 0; i < commits.length; i++) {
-          var li = document.createElement('li');
-          text(li, commits[i]);
-          ul.appendChild(li);
+        var changes = data.changes || [];
+        if (changes.length) {
+          for (var c = 0; c < changes.length; c++) {
+            var ch = changes[c];
+            var hdr = document.createElement('p');
+            hdr.style.margin = '10px 0 4px';
+            hdr.style.fontWeight = '600';
+            text(hdr, 'v' + ch.version + (ch.date ? (' \u2014 ' + ch.date) : ''));
+            detail.appendChild(hdr);
+            var cul = document.createElement('ul');
+            cul.style.margin = '0 0 6px';
+            cul.style.paddingLeft = '20px';
+            var notes = ch.notes || [];
+            for (var k = 0; k < notes.length; k++) {
+              var cli = document.createElement('li');
+              text(cli, notes[k]);
+              cul.appendChild(cli);
+            }
+            if (notes.length) { detail.appendChild(cul); }
+          }
+        } else {
+          var ul = document.createElement('ul');
+          ul.style.margin = '8px 0 6px';
+          ul.style.paddingLeft = '20px';
+          var commits = data.commits || [];
+          for (var i = 0; i < commits.length; i++) {
+            var li = document.createElement('li');
+            text(li, commits[i]);
+            ul.appendChild(li);
+          }
+          if (commits.length) { detail.appendChild(ul); }
         }
-        if (commits.length) { detail.appendChild(ul); }
-        var note = document.createElement('p');
-        note.style.margin = '6px 0 0';
-        text(note, 'Restart with python3 start.py (or run git pull and restart) to update.');
-        detail.appendChild(note);
+        var noteEl = document.createElement('p');
+        noteEl.style.margin = '6px 0 0';
+        text(noteEl, 'Restart with python3 start.py to apply this update.');
+        detail.appendChild(noteEl);
         detail.hidden = false;
       }
     });

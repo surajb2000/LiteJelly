@@ -120,26 +120,46 @@ def maybe_prompt_update(repo_dir: Path, raw_argv: list[str]) -> None:
         print(f"LiteJelly {status['version']} ({commit}) is up to date.")
         return
 
-    count = status["behind_count"]
+    cur_ver = status.get("version") or "?"
+    rem_ver = status.get("remote_version") or ""
+    changes = status.get("changes") or []
     print()
-    print(f"Update available: {count} new commit{'s' if count != 1 else ''} on {status['upstream']} "
-          f"({status['current_commit']} -> {status['remote_commit']})")
-    for line in status.get("commits", []):
-        print(f"  • {line}")
+    if rem_ver and rem_ver != cur_ver:
+        print(f"Update available: v{cur_ver} -> v{rem_ver}")
+    else:
+        count = status["behind_count"]
+        print(f"Update available ({count} new update{'s' if count != 1 else ''})")
+
+    if changes:
+        for entry in changes:
+            date_part = f" ({entry['date']})" if entry.get("date") else ""
+            print(f"\n  v{entry['version']}{date_part}")
+            for note in entry.get("notes", []):
+                print(f"    • {note}")
+    else:
+        for line in status.get("commits", []):
+            print(f"  • {line}")
+    print()
+
     if status.get("dirty"):
-        print("Local changes detected — commit or stash them before running git pull.")
+        print("Local changes detected — commit or stash them before updating.")
         return
     if not status.get("can_auto_update"):
-        print("Branch has diverged from upstream — please update manually with git.")
+        print("Branch has diverged from upstream — please update manually.")
         return
 
-    if _ask_yes_no("Update now (git pull --ff-only) and restart?", default=False):
+    if _ask_yes_no("Update now and restart?", default=False):
         ok, message = updater.apply_update(repo_dir)
-        print(message)
-        if ok:
-            print("Restarting with the updated version...\n")
-            next_args = [sys.executable, str(Path(__file__).resolve()), "--no-update-check", *raw_argv]
-            os.execv(sys.executable, next_args)
+        if not ok:
+            print("Update failed:")
+            print(message or "Unknown git error.")
+            return
+        if rem_ver and rem_ver != cur_ver:
+            print(f"Updated to v{rem_ver}. Restarting...\n")
+        else:
+            print("Update complete. Restarting...\n")
+        next_args = [sys.executable, str(Path(__file__).resolve()), "--no-update-check", *raw_argv]
+        os.execv(sys.executable, next_args)
 
 
 def main(argv: list[str] | None = None) -> None:
