@@ -168,6 +168,63 @@ def _enrich_extension_details(app, payload: dict) -> bool:
     return pending
 
 
+def enrich_extension_playback_payload(app, payload: dict) -> None:
+    """Populate episode plot/title/season on an ``ext:`` playback plan from cache only."""
+    if not payload or not payload.get("is_extension"):
+        return
+    item_key = str(payload.get("item_key") or "")
+    vid = str(payload.get("id") or "")
+    cached = app.progress.get_ext_details_cache(item_key) if item_key else None
+    anime = (cached.get("anime") if cached else None) or {}
+    if cached and cached.get("episodes"):
+        ep_row = next((e for e in cached["episodes"] if e.get("video_id") == vid), None)
+        if ep_row:
+            if not payload.get("plot") and ep_row.get("description"):
+                payload["plot"] = str(ep_row["description"]).strip()
+            if ep_row.get("season_number") is not None:
+                payload["season"] = int(ep_row.get("season_number") or 1)
+            if ep_row.get("episode_number") is not None:
+                payload["episode"] = ep_row.get("episode_number")
+            if ep_row.get("title"):
+                payload["episode_title"] = str(ep_row["title"]).strip()
+
+    series_title = str(payload.get("series_title") or anime.get("title") or "").strip()
+    providers = getattr(app, "metadata", None)
+    if providers is None or not series_title:
+        if not payload.get("plot") and anime.get("description"):
+            payload["plot"] = str(anime["description"]).strip()
+        return
+
+    base_title, inferred_season = _base_series_title_and_season(series_title)
+    raw_season = int(payload.get("season") or 1)
+    eff_season = inferred_season if raw_season == 1 and inferred_season > 1 else raw_season
+    raw_num = payload.get("episode")
+    try:
+        ep_num = int(raw_num) if raw_num is not None and float(raw_num).is_integer() else 0
+    except (TypeError, ValueError):
+        ep_num = 0
+
+    tv_info = providers.cached_series(base_title, anime=False) or (
+        providers.cached_series(series_title, anime=False) if base_title != series_title else None
+    )
+    if tv_info and tv_info.episodes and ep_num > 0:
+        ep_meta = tv_info.episodes.get(episode_key(eff_season, ep_num)) or tv_info.episodes.get(episode_key(raw_season, ep_num))
+        if ep_meta:
+            if not payload.get("plot") and ep_meta.get("summary"):
+                payload["plot"] = str(ep_meta["summary"]).strip()
+            cur_ep_title = str(payload.get("episode_title") or "").strip()
+            if (not cur_ep_title or cur_ep_title.lower() == f"episode {ep_num}") and ep_meta.get("title"):
+                payload["episode_title"] = str(ep_meta["title"]).strip()
+        if eff_season > 1 and raw_season == 1:
+            payload["season"] = eff_season
+
+    if not payload.get("plot"):
+        ani_info = providers.cached_series(series_title, anime=True)
+        fallback = (anime.get("description") or (ani_info.summary if ani_info else "") or (tv_info.summary if tv_info else ""))
+        if fallback:
+            payload["plot"] = str(fallback).strip()
+
+
 def _rewrite_anime_images(app, item: dict, *, allowed_hosts: tuple[str, ...] = (),
                           headers: dict | None = None, ext_id: str = "") -> dict:
     out = dict(item)

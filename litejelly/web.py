@@ -37,7 +37,7 @@ from .admin_routes import AdminRoutes, apply_library_identify, get_local_ip, get
 from .auth_routes import AuthRoutes
 from .enrich import Enricher
 from .ext_crypto import ExtensionDependencyError
-from .ext_routes import ExtRoutes
+from .ext_routes import ExtRoutes, enrich_extension_playback_payload
 from .extensions import ExtensionAccessError, ExtensionManager
 from .ffmpeg import FFmpegTools
 from .hls import HlsManager, HlsSupersededError
@@ -1133,6 +1133,7 @@ class Routes:
                 ext_payload = playback.build_extension_payload(
                     h.app.extensions, profile, raw_id, query, h.app.progress,
                 )
+                enrich_extension_playback_payload(h.app, ext_payload)
                 h.send_json(ext_payload)
             except ExtensionAccessError as exc:
                 h.send_api_error(HTTPStatus.FORBIDDEN, str(exc))

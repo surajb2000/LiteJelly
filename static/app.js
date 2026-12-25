@@ -2870,14 +2870,16 @@
    if (state.seriesData && Array.isArray(state.seriesData.episodes)) {
    epRow = state.seriesData.episodes.find(e => e.id === plan.id) || null;
   }
-   const epCode = (video.season != null && video.episode != null)
-   ? 'Season ' + video.season + ': Ep. ' + video.episode
+   const sNum = video.season != null ? video.season : plan.season;
+   const eNum = video.episode != null ? video.episode : plan.episode;
+   const epCode = (sNum != null && eNum != null)
+   ? 'Season ' + sNum + ': Ep. ' + eNum
    : '';
    if (el.pausedIdleEpCode) {
    el.pausedIdleEpCode.textContent = epCode;
    el.pausedIdleEpCode.classList.toggle('hidden', !epCode);
   }
-   const epName = video.episode_title || (epRow && epRow.title) || '';
+   const epName = video.episode_title || plan.episode_title || (epRow && epRow.title) || '';
    if (el.pausedIdleEp) {
    el.pausedIdleEp.textContent = epName;
    el.pausedIdleEp.classList.toggle('hidden', !epName);

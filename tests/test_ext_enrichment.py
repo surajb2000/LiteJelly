@@ -87,6 +87,46 @@ class ExternalSeriesEnrichmentTests(unittest.TestCase):
             finally:
                 app.shutdown()
 
+    def test_playback_payload_enriches_episode_plot_and_title_from_cache(self):
+        from litejelly.ext_routes import enrich_extension_playback_payload
+
+        tv_info = SeriesInfo(
+            source="TVmaze",
+            title="Black Clover",
+            summary="A boy without magic aims to become Wizard King.",
+            episodes={
+                episode_key(2, 6): {"title": "Beyond the Limit", "summary": "Asta pushes past his limit."},
+            },
+        )
+
+        class _FakeProgress:
+            def get_ext_details_cache(self, _key):
+                return {
+                    "anime": {"title": "Black Clover Season 2", "description": "Season 2 synopsis."},
+                    "episodes": [
+                        {"video_id": "ext:anikoto:ep6", "season_number": 1, "episode_number": 6, "title": "Episode 6", "description": ""},
+                    ],
+                }
+
+        app = types.SimpleNamespace(
+            progress=_FakeProgress(),
+            metadata=_FakeProviders({("Black Clover", False): tv_info}),
+        )
+        payload = {
+            "id": "ext:anikoto:ep6",
+            "item_key": "ext:anikoto:/watch/black-clover-season-2",
+            "is_extension": True,
+            "series_title": "Black Clover Season 2",
+            "season": 1,
+            "episode": 6,
+            "episode_title": "Episode 6",
+            "plot": "",
+        }
+        enrich_extension_playback_payload(app, payload)
+        self.assertEqual(payload["plot"], "Asta pushes past his limit.")
+        self.assertEqual(payload["episode_title"], "Beyond the Limit")
+        self.assertEqual(payload["season"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

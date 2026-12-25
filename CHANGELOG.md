@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.8.3 — 2026-12-25
+- Fixed the player's paused screensaver overlay for external episodes so it now displays the **season/episode code**, **episode title**, and **episode description** (from extension data or cached TVmaze/AniList metadata, falling back to the show synopsis).
+
 ## 0.8.2 — 2026-12-25
 - Moved episode range pills to a sticky **vertical sidebar on the left** of the episode list (collapsing to a horizontal strip on phones) so episode ranges and horizontal Season tabs stay clearly separated.
 - Fixed episode range labels to reflect actual episode numbers in each slice (e.g. `1180–1131` instead of `1–50` for newest-first anime like *One Piece*).
