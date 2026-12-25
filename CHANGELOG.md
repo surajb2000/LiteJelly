@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.6.0 — 2026-12-25
+- Added chunked grid rendering (60 cards per batch with automatic scroll and D-pad arrow expansion) so large libraries (3,000+ videos) paint quickly and stay responsive.
+- Fixed empty-library button spacing, replaced the emoji empty-state icon with an inline SVG (avoids missing glyphs on TVs), and standardized pages to a single `<h1>` heading.
+- Aligned posterless cards and skeleton hero heights to eliminate blank space above frames and reduce first-load layout shift.
+
 ## 0.5.0 — 2026-12-25
 - Added HDR-to-SDR (BT.709) tone mapping when transcoding HDR10/HLG video on FFmpeg builds with `zscale` and `tonemap` support.
 - Transcoded 10-bit H.264 files automatically for TV compatibility, and added a one-time automatic transcode fallback if a direct-play file fails to decode in the browser.

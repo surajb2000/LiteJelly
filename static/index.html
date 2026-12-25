@@ -56,7 +56,7 @@
 <div class="hero-body">
 <div class="hero-poster"><img id="hero-poster-img" class="hero-poster-img" alt="" decoding="async"></div>
 <div class="hero-copy">
-<p id="hero-eyebrow" class="hero-eyebrow"></p><h1 id="hero-title" class="hero-title"></h1><p id="hero-meta" class="hero-meta"></p><p id="hero-plot" class="hero-plot"></p>
+<p id="hero-eyebrow" class="hero-eyebrow"></p><h2 id="hero-title" class="hero-title"></h2><p id="hero-meta" class="hero-meta"></p><p id="hero-plot" class="hero-plot"></p>
 <div class="hero-actions"><button type="button" id="hero-play" class="btn-primary hero-play"></button><button type="button" id="hero-browse" class="btn-secondary hero-browse">Episodes</button></div>
 </div>
 </div>
@@ -77,7 +77,7 @@
 <div class="series-poster"><img id="series-poster-img" class="series-poster-img" alt="" decoding="async"></div>
 <div class="series-info">
 <button id="series-back" class="series-back" type="button"><span aria-hidden="true">‹</span> Back</button>
-<h1 id="series-title" class="series-title"></h1><p id="series-meta" class="series-meta"></p><p id="series-summary" class="series-summary"></p>
+<h2 id="series-title" class="series-title"></h2><p id="series-meta" class="series-meta"></p><p id="series-summary" class="series-summary"></p>
 <div class="series-actions"><button type="button" id="series-play" class="hero-play"></button><button type="button" id="series-tracker-btn" class="hero-browse hidden">Trackers</button><button type="button" id="series-more-btn" class="hero-browse hero-more hidden" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">&#8943;</button></div>
 </div>
 </div>
@@ -89,7 +89,7 @@
 <div id="rails"></div>
 <div id="loading" class="loading-container" role="status" aria-label="Loading library"><span class="sr-only">Scanning library…</span><div class="skeleton-hero" aria-hidden="true"><div class="skeleton-hero-body"><span class="skeleton-bar skeleton-pill"></span><span class="skeleton-bar skeleton-h1"></span><span class="skeleton-bar skeleton-meta"></span><div class="skeleton-actions"><span class="skeleton-bar skeleton-btn"></span><span class="skeleton-bar skeleton-btn skeleton-btn-alt"></span></div></div></div><div class="skeleton-section" aria-hidden="true"><span class="skeleton-bar skeleton-heading"></span><div class="skeleton-rail"><div class="skeleton-card"><span class="skeleton-thumb"></span><span class="skeleton-bar skeleton-line"></span><span class="skeleton-bar skeleton-line skeleton-line-short"></span></div><div class="skeleton-card"><span class="skeleton-thumb"></span><span class="skeleton-bar skeleton-line"></span><span class="skeleton-bar skeleton-line skeleton-line-short"></span></div><div class="skeleton-card"><span class="skeleton-thumb"></span><span class="skeleton-bar skeleton-line"></span><span class="skeleton-bar skeleton-line skeleton-line-short"></span></div><div class="skeleton-card"><span class="skeleton-thumb"></span><span class="skeleton-bar skeleton-line"></span><span class="skeleton-bar skeleton-line skeleton-line-short"></span></div></div></div><div class="skeleton-section" aria-hidden="true"><span class="skeleton-bar skeleton-heading"></span><div class="skeleton-grid"><div class="skeleton-card skeleton-card-poster"><span class="skeleton-thumb"></span><span class="skeleton-bar skeleton-line"></span></div><div class="skeleton-card skeleton-card-poster"><span class="skeleton-thumb"></span><span class="skeleton-bar skeleton-line"></span></div><div class="skeleton-card skeleton-card-poster"><span class="skeleton-thumb"></span><span class="skeleton-bar skeleton-line"></span></div><div class="skeleton-card skeleton-card-poster"><span class="skeleton-thumb"></span><span class="skeleton-bar skeleton-line"></span></div><div class="skeleton-card skeleton-card-poster"><span class="skeleton-thumb"></span><span class="skeleton-bar skeleton-line"></span></div></div></div></div>
 <div id="video-grid" class="grid" role="list"></div>
-<div id="empty-state" class="empty-container hidden"><div class="empty-icon" aria-hidden="true">🎬</div><h2 id="empty-title">No videos found</h2><p id="empty-hint" class="hint">Drop video files into your media folder and rescan.</p><a id="empty-action" class="identify-btn identify-btn-primary hidden" href="/admin">Open Admin settings</a></div>
+<div id="empty-state" class="empty-container hidden"><div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="48" height="48" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="2" y1="8" x2="22" y2="8"/><line x1="8" y1="4" x2="6" y2="8"/><line x1="14" y1="4" x2="12" y2="8"/></svg></div><h2 id="empty-title">No videos found</h2><p id="empty-hint" class="hint">Drop video files into your media folder and rescan.</p><a id="empty-action" class="identify-btn identify-btn-primary hidden" href="/admin">Open Admin settings</a></div>
 </main>
 <!-- Player View -->
 <div id="player" class="player-container hidden" role="region" aria-label="Video player">
@@ -207,7 +207,7 @@
 </div>
 <div class="auth-stage">
 <div id="auth-profiles-view" class="auth-profiles-view hidden">
-<h1 id="auth-profiles-title" class="auth-heading">Who's watching?</h1>
+<h2 id="auth-profiles-title" class="auth-heading">Who's watching?</h2>
 <p class="auth-sub">Select a viewer profile to resume your library and watch progress.</p>
 <div id="auth-account-grid" class="auth-account-grid" role="list"></div>
 <div class="auth-profile-footer">
@@ -219,7 +219,7 @@
 <div id="auth-signin-view" class="auth-signin-view hidden">
 <div class="auth-signin-card">
 <button id="auth-show-profiles" class="series-back hidden" type="button">‹ Saved accounts</button>
-<h1 id="auth-gate-title" class="auth-heading">Sign in</h1>
+<h2 id="auth-gate-title" class="auth-heading">Sign in</h2>
 <p id="auth-signin-sub" class="auth-sub">Enter your viewer account credentials to continue.</p>
 <div id="auth-no-users-note" class="auth-notice hidden">No viewer accounts exist yet. Create one in <a href="/admin">Admin Settings</a> (the server admin account cannot be used to watch).</div>
 <div class="auth-columns">

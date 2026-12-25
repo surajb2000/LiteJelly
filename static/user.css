@@ -1,14 +1,6 @@
 /* User settings page — consumes tokens.css and extends admin.css surface and form primitives */
 
 [hidden] { display: none !important; }
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
 
 .btn.primary {
   background: var(--accent);

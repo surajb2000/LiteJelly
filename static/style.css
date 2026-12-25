@@ -93,7 +93,7 @@ a,button,input,select{font:inherit;touch-action:manipulation;-webkit-tap-highlig
 .clear-filters-btn:not(:disabled):active{transform:scale(0.96);}
 
 /* Video Cards Grid */
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));grid-gap:22px;gap:22px;}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));grid-gap:22px;gap:22px;align-items:start;}
 .grid.grid-poster{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));}
 [data-profile="tv"] .grid{grid-template-columns:repeat(auto-fill,minmax(340px,1fr));grid-gap:var(--space-8);gap:var(--space-8);}
 [data-profile="tv"] .grid.grid-poster{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));}
@@ -231,7 +231,7 @@ body.is-leaving #library{opacity:0;transform:translateY(var(--distance-small));t
 .loading-container{display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-1) 0 var(--space-12);color:var(--text-secondary);}
 .skeleton-bar,.skeleton-thumb{display:block;border-radius:var(--radius-sm);background:linear-gradient(90deg,var(--surface-low) 0%,var(--card-bg) 45%,var(--surface-low) 90%);background-size:200% 100%;animation:skeletonShimmer var(--duration-shimmer) var(--ease-in-out) infinite;}
 @keyframes skeletonShimmer{from{background-position:200% 0;}to{background-position:-200% 0;}}
-.skeleton-hero{position:relative;min-height:360px;border-radius:var(--radius-lg);border:1px solid var(--card-border);background:var(--surface-low);display:flex;align-items:flex-end;overflow:hidden;}
+.skeleton-hero{position:relative;min-height:380px;border-radius:var(--radius-lg);border:1px solid var(--card-border);background:var(--surface-low);display:flex;align-items:flex-end;overflow:hidden;}
 .skeleton-hero-body{padding:var(--space-9) var(--space-10);width:100%;max-width:680px;display:flex;flex-direction:column;gap:14px;}
 .skeleton-pill{width:140px;height:24px;border-radius:var(--radius-pill);}
 .skeleton-h1{width:68%;height:38px;border-radius:10px;}
@@ -256,9 +256,10 @@ body.is-leaving #library{opacity:0;transform:translateY(var(--distance-small));t
 .spinner{width:40px;height:40px;border:3px solid var(--border-subtle);border-top-color:var(--accent);border-radius:50%;animation:spin var(--duration-spin) var(--ease-linear) infinite;}
 @keyframes spin{to{transform:rotate(360deg);}}
 .empty-container{text-align:center;padding:80px 0;}
-.empty-icon{font-size:3.5rem;margin-bottom:var(--space-3);}
+.empty-icon{display:inline-flex;align-items:center;justify-content:center;color:var(--text-muted);margin-bottom:var(--space-3);}
 .empty-container h2{font-size:1.4rem;color:var(--text-primary);margin-bottom:6px;}
-.empty-container .hint{font-size:0.9rem;color:var(--text-muted);}
+.empty-container .hint{font-size:0.9rem;color:var(--text-muted);margin-bottom:var(--space-4);}
+.grid-sentinel{grid-column:1 / -1;height:1px;pointer-events:none;}
 
 /* ==========================================================================
    Toast Notification
@@ -301,7 +302,6 @@ body.is-leaving #library{opacity:0;transform:translateY(var(--distance-small));t
    Shared Primitives & Keyboard Focus
    ========================================================================== */
 [hidden]{display:none !important;}
-.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
 button:focus,select:focus,input:focus{outline:var(--focus-ring) solid var(--accent);outline-offset:2px;}
 .card:focus,.search-box input:focus{outline:none;}
 button:focus:not(:focus-visible),select:focus:not(:focus-visible){outline:none;}
@@ -315,7 +315,7 @@ button:focus:not(:focus-visible),select:focus:not(:focus-visible){outline:none;}
 .genre-control.hidden{display:none;}
 .rail-section{margin-bottom:var(--space-9);}
 .rail-title{font-family:var(--font-display);font-size:var(--fs-rail);font-weight:700;letter-spacing:-0.02em;margin-bottom:14px;color:var(--text-primary);}
-.rail{display:flex;gap:var(--space-4);overflow-x:auto;overflow-y:hidden;padding:6px var(--space-1) 14px;scroll-snap-type:x proximity;scrollbar-width: none; -ms-overflow-style: none;}
+.rail{display:flex;align-items:flex-start;gap:var(--space-4);overflow-x:auto;overflow-y:hidden;padding:6px var(--space-1) 14px;scroll-snap-type:x proximity;scrollbar-width: none; -ms-overflow-style: none;}
 .rail::-webkit-scrollbar{width:0;height:0;}
 .rail-card{flex:0 0 240px;scroll-snap-align:start;}
 .card-progress{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(0,0,0,0.55);z-index:3;display:block;}

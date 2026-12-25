@@ -1879,6 +1879,54 @@
    }, 2500);
   }
 
+  const GRID_CHUNK_SIZE = 60;
+  let renderedCount = 0;
+  let gridSentinel = null;
+  let gridObserver = null;
+
+  function appendGridChunk() {
+   const entries = state.entries || [];
+   if (renderedCount >= entries.length) {
+    if (gridSentinel && gridSentinel.parentNode) gridSentinel.parentNode.removeChild(gridSentinel);
+    return false;
+   }
+   const end = Math.min(entries.length, renderedCount + GRID_CHUNK_SIZE);
+   const fragment = document.createDocumentFragment();
+   for (let i = renderedCount; i < end; i++) {
+    fragment.appendChild(cardFor(entries[i]));
+   }
+   renderedCount = end;
+   if (gridSentinel && gridSentinel.parentNode === el.grid) {
+    el.grid.insertBefore(fragment, gridSentinel);
+   } else {
+    el.grid.appendChild(fragment);
+   }
+   if (renderedCount >= entries.length) {
+    if (gridSentinel && gridSentinel.parentNode) gridSentinel.parentNode.removeChild(gridSentinel);
+   } else {
+    if (!gridSentinel) {
+     gridSentinel = document.createElement('div');
+     gridSentinel.className = 'grid-sentinel';
+     gridSentinel.setAttribute('aria-hidden', 'true');
+    }
+    el.grid.appendChild(gridSentinel);
+    if (window.IntersectionObserver && !gridObserver) {
+     gridObserver = new IntersectionObserver(items => {
+      if (items.some(item => item.isIntersecting)) appendGridChunk();
+     }, { rootMargin: '600px 0px' });
+    }
+    if (gridObserver) {
+     gridObserver.disconnect();
+     gridObserver.observe(gridSentinel);
+    }
+   }
+   el.grid.classList.toggle('grid-poster',
+    !state.seriesId && $$('.shape-poster', el.grid).length > $$('.shape-still', el.grid).length);
+   requestAnimationFrame(measureColumns);
+   ensureThumbnailsRequested();
+   return true;
+  }
+
   function renderGrid() {
    const entries = state.entries;
    const count = entries.length;
@@ -1886,6 +1934,8 @@
    const extCount = entries.filter(entry => entry.isExternal).length;
    el.mediaCount.textContent = videoCount + (videoCount === 1 ? ' video' : ' videos') +
     (extCount ? ' \u00b7 ' + extCount + ' external' : '');
+   renderedCount = 0;
+   if (gridObserver) gridObserver.disconnect();
 
    if (!count) {
     el.grid.replaceChildren();
@@ -1900,18 +1950,8 @@
    }
 
    el.emptyState.classList.add('hidden');
-   const fragment = document.createDocumentFragment();
-   entries.forEach(entry => {
-    fragment.appendChild(cardFor(entry));
-   });
-   el.grid.replaceChildren(fragment);
-   // Portrait tiles want a narrower column than landscape ones, and a grid
-   // cannot size its tracks from the shape of its children.
-   el.grid.classList.toggle('grid-poster',
-               !state.seriesId && $$('.shape-poster', el.grid).length
-                > $$('.shape-still', el.grid).length);
-   requestAnimationFrame(measureColumns);
-   ensureThumbnailsRequested();
+   el.grid.replaceChildren();
+   appendGridChunk();
   }
 
   function renderContinueWatching() {
@@ -2019,6 +2059,7 @@
    focusFirstCard: focusFirstCard,
    setupThumbObserver: setupThumbObserver,
    renderGrid: renderGrid,
+   appendGridChunk: appendGridChunk,
    syncTopbar: syncTopbar,
    onRailWheel: onRailWheel,
    measureColumns: measureColumns,

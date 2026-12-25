@@ -40,8 +40,10 @@ CLIP_ARGS = ["-t", str(CLIP_SECONDS), "-c:v", "libx264", "-preset", "ultrafast",
              "-bufsize", "3000k", "-x264-params", "nal-hrd=cbr", "-c:a", "aac", "-b:a", "64k",
              "-movflags", "+faststart"]
 # The player idles after buffering 90 s ahead and resumes at 30 s; shrunk so a short clip cycles.
+# STREAM_WRITE_TIMEOUT is scaled 15 s -> 1 s below, so RECONNECT_QUICK_MS scales proportionally.
 THRESHOLDS = (("const MSE_AHEAD_MAX = 90;", "const MSE_AHEAD_MAX = 20;"),
-              ("const MSE_AHEAD_RESUME = 30;", "const MSE_AHEAD_RESUME = 8;"))
+              ("const MSE_AHEAD_RESUME = 30;", "const MSE_AHEAD_RESUME = 8;"),
+              ("const RECONNECT_QUICK_MS = 5000;", "const RECONNECT_QUICK_MS = 350;"))
 SAMPLE = """() => {
   const v = document.querySelector('#video-player');
   return { t: v.currentTime, paused: v.paused };

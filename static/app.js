@@ -3252,6 +3252,14 @@
    if (event.key === 'ArrowUp') {
     event.preventDefault();
     el.searchInput.focus();
+   } else if (event.key === 'ArrowDown' && libraryView && libraryView.appendGridChunk && libraryView.appendGridChunk()) {
+    const grown = navigableTargets();
+    const after = nearestInDirection(active, grown, event.key);
+    if (after) {
+     event.preventDefault();
+     after.focus();
+     after.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
    }
    return;
   }
