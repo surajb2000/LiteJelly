@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.7.0 — 2026-12-25
+- Added device media capability probing (lazy-loaded) so compatible TVs and browsers can direct-play HEVC, 10-bit H.264, AC-3/EAC-3, keep HDR metadata without unnecessary tone-mapping, and preserve 5.1 surround audio (when dialogue levelling is off).
+- Added dual-audio gapless track preloading and selectable **Crossfade** (`Off`, `2s`, `4s`, `6s`, `8s`) in the full-screen music player using an equal-power curve.
+- Added **ReplayGain** volume normalization (`Off`, `Track`, `Album`) in Music using embedded track/album gain and peak tags (works with both `mutagen` and `ffprobe`).
+
 ## 0.6.1 — 2026-12-25
 - Added a **Migrate this title** quick action when an extension detail page fails to load (broken/dead URL recovery), plus keyboard focus trapping and focus restore for the Migrate modal.
 - Preserved previously cached extension episodes if a background or manual refresh transiently returns an empty episode list.

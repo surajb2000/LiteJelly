@@ -8,6 +8,7 @@ import urllib.parse
 from pathlib import Path
 
 from .chapters import read_chapters, skippable
+from .codecs import parse_client_caps
 from .config import Config
 from .ffmpeg import (AUDIO_MODES, QUALITY_LADDER, FFmpegTools, MediaInfo,
                      PlaybackPlan, QualityLevel, resolve_quality, stream_mime)
@@ -68,6 +69,11 @@ def _audio_tracks(info: MediaInfo) -> list[dict]:
     return tracks
 
 
+def caps_from_query(query: dict) -> frozenset[str]:
+    """Parse validated client capability flags from query parameters."""
+    return parse_client_caps(query.get("caps", [""])[0])
+
+
 def _selection(tools: FFmpegTools, config: Config, path: Path, query: dict
                ) -> tuple[MediaInfo, QualityLevel, int | None, str, PlaybackPlan]:
     """Use shared file facts to construct a fresh plan for this request's options."""
@@ -75,8 +81,9 @@ def _selection(tools: FFmpegTools, config: Config, path: Path, query: dict
     quality = resolve_quality(query.get("quality", [""])[0])
     audio_index = _audio_index(info, query)
     audio_mode = _audio_mode(query)
+    caps = caps_from_query(query)
     plan = tools.plan_playback(info, config.allow_hevc_direct, quality, audio_index, audio_mode,
-                               _audio_delay_ms(info, None, query))
+                               _audio_delay_ms(info, None, query), caps=caps)
     return info, quality, audio_index, audio_mode, plan
 
 
@@ -95,6 +102,9 @@ def build_payload(tools: FFmpegTools, config: Config, video: Video, path: Path,
         params["audio"] = audio_index
     if audio_mode != "off":
         params["level"] = audio_mode
+    caps = caps_from_query(query)
+    if caps:
+        params["caps"] = ",".join(sorted(caps))
     manual_offset = query.get("adelay", ["0"])[0]
     try:
         if float(manual_offset):
@@ -196,6 +206,7 @@ def build_stream(tools: FFmpegTools, config: Config, video: Video, path: Path,
         audio_delay_ms=_audio_delay_ms(info, plan, query), info=info,
         audio_index=audio_index, audio_mode=audio_mode,
         mse=query.get("mse", [""])[0] == "1",
+        caps=caps_from_query(query),
     )
     return command, f"{video.name} @ {start:.0f}s ({plan.mode}/{quality.id})"
 
@@ -221,9 +232,10 @@ def hls_stream_key(tools: FFmpegTools, config: Config, video: Video, path: Path,
         f"{config.transcode.video_codec}:{config.transcode.audio_codec}:"
         f"{config.transcode.crf}:{config.transcode.max_video_bitrate}"
     )
+    caps_sig = ",".join(sorted(caps_from_query(query)))
     key = (
         f"{video.id}|{sig}|{quality.id}|{audio_index}|{audio_mode}|"
-        f"{delay_ms:.1f}|{burn_index}|{plan.video_action}:{plan.audio_action}|{enc_sig}"
+        f"{delay_ms:.1f}|{burn_index}|{plan.video_action}:{plan.audio_action}|{enc_sig}|{caps_sig}"
     )
     return key, info, quality, audio_index, audio_mode, plan, burn_index, delay_ms
 

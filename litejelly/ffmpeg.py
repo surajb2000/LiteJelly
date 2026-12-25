@@ -408,9 +408,10 @@ class FFmpegTools:
                       quality: QualityLevel | None = None,
                       audio_index: int | None = None,
                       audio_mode: str = "off",
-                      audio_delay_ms: float = 0.0) -> PlaybackPlan:
+                      audio_delay_ms: float = 0.0,
+                      caps: frozenset[str] = frozenset()) -> PlaybackPlan:
         """Pick the cheapest playback path the browser will accept."""
-        plan = self._natural_plan(info, allow_hevc_direct, audio_index)
+        plan = self._natural_plan(info, allow_hevc_direct, audio_index, caps=caps)
 
         # Levelling and manual delay are filters, and a filter needs the audio rebuilt.
         levelling = bool(AUDIO_MODES.get(audio_mode or "off"))
@@ -453,7 +454,8 @@ class FFmpegTools:
         self._filters = found
         return found
 
-    def _video_prep_filters(self, info: MediaInfo | None) -> tuple[list[str], list[str]]:
+    def _video_prep_filters(self, info: MediaInfo | None,
+                            caps: frozenset[str] = frozenset()) -> tuple[list[str], list[str]]:
         """Return (pre_scale_filters, extra_output_tags) for interlaced/HDR sources."""
         if info is None:
             return [], []
@@ -466,7 +468,14 @@ class FFmpegTools:
             elif "yadif" in avail:
                 filters.append("yadif")
         if info.is_hdr:
-            if "zscale" in avail and "tonemap" in avail:
+            if "hdr" in caps:
+                if info.color_primaries:
+                    tags += ["-color_primaries", info.color_primaries]
+                if info.color_transfer:
+                    tags += ["-color_trc", info.color_transfer]
+                if info.color_space:
+                    tags += ["-colorspace", info.color_space]
+            elif "zscale" in avail and "tonemap" in avail:
                 filters.append(
                     "zscale=t=linear:npl=100,format=gbrpf32le,"
                     "zscale=p=bt709,tonemap=tonemap=hable:desat=0,"
@@ -478,7 +487,8 @@ class FFmpegTools:
         return filters, tags
 
     def _natural_plan(self, info: MediaInfo, allow_hevc_direct: bool,
-                      audio_index: int | None = None) -> PlaybackPlan:
+                      audio_index: int | None = None,
+                      caps: frozenset[str] = frozenset()) -> PlaybackPlan:
         if not self.available:
             return PlaybackPlan("direct", "copy", "copy", "ffmpeg unavailable", True)
 
@@ -487,12 +497,18 @@ class FFmpegTools:
                 return PlaybackPlan("direct", "copy", "copy", "Container is browser-native", True)
             return PlaybackPlan("transcode", "encode", "encode", "Unknown format", False)
 
-        video_ok = info.video_codec in DIRECT_VIDEO_CODECS and not info.is_10bit_h264
-        if not video_ok and info.video_codec == "hevc" and allow_hevc_direct:
+        video_ok = info.video_codec in DIRECT_VIDEO_CODECS and (
+            not info.is_10bit_h264 or "h10" in caps
+        )
+        if not video_ok and info.video_codec == "hevc" and (allow_hevc_direct or "hevc" in caps):
             video_ok = True
         track = info.audio(audio_index)
         audio_codec = track.codec if track is not None else info.audio_codec
-        audio_ok = audio_codec in DIRECT_AUDIO_CODECS or not audio_codec
+        audio_ok = (
+            audio_codec in DIRECT_AUDIO_CODECS
+            or (audio_codec in ("ac3", "eac3") and audio_codec in caps)
+            or not audio_codec
+        )
         container_ok = info.container in DIRECT_CONTAINERS
         # A file plays directly only as ffmpeg would mux it; any other track
         # has to be selected, which means going through the pipe.
@@ -629,6 +645,7 @@ class FFmpegTools:
         audio_index: int | None = None,
         audio_mode: str = "off",
         negative_ts: str = "make_zero",
+        caps: frozenset[str] = frozenset(),
     ) -> list[str]:
         """Build the shared input, mapping, codec, and audio filter args for FFmpeg streams."""
         keep_source = quality is not None and quality.id == "original"
@@ -654,7 +671,7 @@ class FFmpegTools:
         # Map the track the plan was made for: the file's default is not always the first.
         track = info.audio(audio_index) if info is not None else None
         will_encode_v = plan.video_action != "copy" or burning
-        prep_filters, color_tags = self._video_prep_filters(info) if will_encode_v else ([], [])
+        prep_filters, color_tags = self._video_prep_filters(info, caps=caps) if will_encode_v else ([], [])
         cmd += _stream_mapping_args(
             burn_subtitle_index, keep_source, scale,
             track.index if track is not None else audio_index,
@@ -664,7 +681,16 @@ class FFmpegTools:
             plan, settings, info, burning, keep_source, max_rate, scale,
             prep_filters=prep_filters, color_tags=color_tags,
         )
-        cmd += _stream_audio_args(plan, settings, burning, audio_delay_ms, audio_mode)
+        preserve_channels = (
+            "s51" in caps
+            and (audio_mode or "off") == "off"
+            and track is not None
+            and track.channels > 2
+        )
+        cmd += _stream_audio_args(
+            plan, settings, burning, audio_delay_ms, audio_mode,
+            preserve_channels=preserve_channels,
+        )
         cmd += ["-avoid_negative_ts", negative_ts, "-max_muxing_queue_size", "1024"]
         return cmd
 
@@ -681,6 +707,7 @@ class FFmpegTools:
         audio_index: int | None = None,
         audio_mode: str = "off",
         mse: bool = False,
+        caps: frozenset[str] = frozenset(),
     ) -> list[str]:
         """Build an ffmpeg command producing a fragmented MP4 on stdout.
 
@@ -692,6 +719,7 @@ class FFmpegTools:
             audio_delay_ms=audio_delay_ms, info=info,
             audio_index=audio_index, audio_mode=audio_mode,
             negative_ts="make_non_negative" if mse else "make_zero",
+            caps=caps,
         )
         cmd += [
             # Measured: frag_keyframe alone gave one fragment per GOP (10 s on
@@ -717,6 +745,7 @@ class FFmpegTools:
         audio_index: int | None = None,
         audio_mode: str = "off",
         segment_seconds: int = 4,
+        caps: frozenset[str] = frozenset(),
     ) -> list[str]:
         """Build an ffmpeg command producing segmented fMP4 HLS in ``output_dir``."""
         cmd = self._stream_prefix(
@@ -724,6 +753,7 @@ class FFmpegTools:
             burn_subtitle_index=burn_subtitle_index, quality=quality,
             audio_delay_ms=audio_delay_ms, info=info,
             audio_index=audio_index, audio_mode=audio_mode,
+            caps=caps,
         )
         seg = max(2, int(segment_seconds))
         if plan.video_action != "copy" or burn_subtitle_index is not None:
@@ -884,15 +914,18 @@ def _stream_mapping_args(burn_subtitle_index: int | None, keep_source: bool,
 
 
 def _stream_audio_args(plan: PlaybackPlan, settings, burning: bool,
-                       audio_delay_ms: float, audio_mode: str) -> list[str]:
+                       audio_delay_ms: float, audio_mode: str,
+                       preserve_channels: bool = False) -> list[str]:
     if plan.audio_action == "copy":
         return ["-c:a", "copy"]
+    bitrate = "384k" if preserve_channels else settings.audio_bitrate
     args = [
         "-c:a", settings.audio_codec,
-        "-b:a", settings.audio_bitrate,
-        "-ac", "2",
-        "-ar", str(AUDIO_SAMPLE_RATE),
+        "-b:a", bitrate,
     ]
+    if not preserve_channels:
+        args += ["-ac", "2"]
+    args += ["-ar", str(AUDIO_SAMPLE_RATE)]
     # Copied video keeps source timestamps while the audio is rebuilt,
     # so pad/trim the audio to stay locked to the video clock.
     filters = []

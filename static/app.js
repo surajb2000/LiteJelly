@@ -1585,8 +1585,15 @@
    if (level && level !== 'off') query += '&level=' + encodeURIComponent(level);
    const subtitle = extra && 'sub' in extra ? extra.sub : state.burnSubtitle;
    if (subtitle) query += '&sub=' + encodeURIComponent(subtitle);
+   const c = capsParam();
+   if (c) query += '&caps=' + encodeURIComponent(c);
    return query;
   }
+ let capsLoaded = 0;
+ function capsParam() {
+  if (!capsLoaded) { capsLoaded = 1; const s = document.createElement('script'); s.src = '/static/capabilities.js'; s.async = 1; document.head.appendChild(s); }
+  try { return sessionStorage.getItem('litejelly_caps_v1') || ''; } catch (e) { return ''; }
+ }
 
  async function openVideo(videoId, options) {
    let video = state.videos.find(item => item.id === videoId);

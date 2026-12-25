@@ -1,0 +1,84 @@
+/* Lazy-loaded device media capability probe (F1: HEVC, 10-bit H.264, HDR, AC-3/EAC-3, 5.1). */
+(function () {
+  'use strict';
+
+  var CACHE_KEY = 'litejelly_caps_v1';
+  var cachedParam = null;
+
+  function save(val) {
+    cachedParam = val;
+    try { sessionStorage.setItem(CACHE_KEY, val); } catch (e) {}
+  }
+
+  function loadCached() {
+    if (cachedParam !== null) { return cachedParam; }
+    try {
+      var stored = sessionStorage.getItem(CACHE_KEY);
+      if (stored !== null) { cachedParam = stored; return stored; }
+    } catch (e) {}
+    return '';
+  }
+
+  function canVideo(video, mime) {
+    try {
+      if (window.MediaSource && typeof MediaSource.isTypeSupported === 'function' && MediaSource.isTypeSupported(mime)) {
+        return true;
+      }
+    } catch (e) {}
+    try {
+      var res = video.canPlayType(mime);
+      return res === 'probably';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function probeAudio(mc, video, contentType, channels) {
+    if (mc && typeof mc.decodingInfo === 'function') {
+      return mc.decodingInfo({
+        type: 'media-source',
+        audio: { contentType: contentType, channels: String(channels || 2), bitrate: 384000, samplerate: 48000 }
+      }).then(function (info) {
+        return !!(info && info.supported);
+      }).catch(function () { return false; });
+    }
+    try { return Promise.resolve(video.canPlayType(contentType) === 'probably'); }
+    catch (e) { return Promise.resolve(false); }
+  }
+
+  function probeAll() {
+    var video = document.createElement('video');
+    var caps = [];
+    if (canVideo(video, 'video/mp4; codecs="hvc1.1.6.L120.B0"')) { caps.push('hevc'); }
+    if (canVideo(video, 'video/mp4; codecs="avc1.6e0028"')) { caps.push('h10'); }
+    try {
+      if (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches) {
+        caps.push('hdr');
+      }
+    } catch (e) {}
+
+    var mc = navigator.mediaCapabilities;
+    return Promise.all([
+      probeAudio(mc, video, 'audio/mp4; codecs="ac-3"', 6),
+      probeAudio(mc, video, 'audio/mp4; codecs="ec-3"', 6),
+      probeAudio(mc, video, 'audio/mp4; codecs="mp4a.40.2"', 6)
+    ]).then(function (res) {
+      if (res[0]) { caps.push('ac3'); }
+      if (res[1]) { caps.push('eac3'); }
+      if (res[2]) { caps.push('s51'); }
+      var joined = caps.join(',');
+      save(joined);
+      return joined;
+    }).catch(function () {
+      var joined = caps.join(',');
+      save(joined);
+      return joined;
+    });
+  }
+
+  window.LiteJelly = window.LiteJelly || {};
+  window.LiteJelly.getCapsParam = function () { return loadCached(); };
+  window.LiteJelly.probeCapabilities = probeAll;
+
+  if (loadCached() === '') { probeAll(); }
+})();

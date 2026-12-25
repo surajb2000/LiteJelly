@@ -9,8 +9,17 @@ from dataclasses import dataclass, field
 # Codecs every mainstream browser can decode natively.
 DIRECT_VIDEO_CODECS = {"h264", "vp8", "vp9", "av1"}
 DIRECT_AUDIO_CODECS = {"aac", "mp3", "opus", "vorbis"}
+KNOWN_CLIENT_CAPS = frozenset({"hevc", "h10", "hdr", "ac3", "eac3", "s51"})
 # Containers a browser will accept from a plain byte-range stream.
 DIRECT_CONTAINERS = {"mp4", "m4v", "webm"}
+
+
+def parse_client_caps(raw: str) -> frozenset[str]:
+    """Parse a comma-separated client capability string against the safe allowlist."""
+    if not raw:
+        return frozenset()
+    return frozenset(tok for tok in (p.strip().lower() for p in str(raw).split(","))
+                     if tok in KNOWN_CLIENT_CAPS)
 
 TEXT_SUBTITLE_CODECS = {
     "subrip", "srt", "ass", "ssa", "mov_text", "webvtt",

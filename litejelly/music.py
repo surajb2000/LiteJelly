@@ -206,6 +206,35 @@ def _parse_year(raw: Any) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _parse_replaygain_db(raw: Any) -> float | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)", text)
+    if not m:
+        return None
+    try:
+        val = float(m.group(1))
+    except ValueError:
+        return None
+    if val != val:  # NaN
+        return None
+    return max(-24.0, min(24.0, round(val, 2)))
+
+
+def _parse_replaygain_peak(raw: Any) -> float | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        val = float(text)
+    except ValueError:
+        return None
+    if val != val or val <= 0.0:
+        return None
+    return min(2.0, round(val, 4))
+
+
 def _parse_filename_meta(rel_path: str) -> dict[str, Any]:
     """Derive sensible artist/album/track/title fallbacks from folder layout."""
     p = Path(rel_path)
@@ -294,6 +323,9 @@ class MusicTrack:
     hi_res: bool = False
     quality_badge: str = ""
     needs_transcode: bool = False
+    rg_track_gain: float | None = None
+    rg_album_gain: float | None = None
+    rg_track_peak: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -444,6 +476,24 @@ class MusicLibrary:
         bit_depth = int(getattr(info, "bits_per_sample", 0) or 0)
         bitrate = int(getattr(info, "bitrate", 0) or 0)
         codec = str(getattr(info, "codec", "") or type(audio).__name__.replace("MP4", "alac" if bit_depth else "aac")).lower()
+        def _raw_tag(name: str) -> str:
+            raw_tags = getattr(audio, "tags", None)
+            if not raw_tags:
+                return ""
+            for cand in (name, name.upper(), f"TXXX:{name.upper()}", f"TXXX:{name}",
+                         f"----:com.apple.iTunes:{name.upper()}", f"----:com.apple.iTunes:{name}"):
+                val = raw_tags.get(cand)
+                if val is None:
+                    continue
+                if isinstance(val, (list, tuple)) and val:
+                    item = val[0]
+                    return item.decode("utf-8", "replace").strip() if isinstance(item, (bytes, bytearray)) else str(item).strip()
+                text_attr = getattr(val, "text", None)
+                if text_attr:
+                    return str(text_attr[0]).strip()
+                return str(val).strip()
+            return ""
+
         tags = {
             "title": _first("title"),
             "artist": _first("artist"),
@@ -458,6 +508,9 @@ class MusicLibrary:
             "bit_depth": bit_depth,
             "bitrate": bitrate,
             "codec": codec,
+            "rg_track_gain": _parse_replaygain_db(_raw_tag("replaygain_track_gain")),
+            "rg_album_gain": _parse_replaygain_db(_raw_tag("replaygain_album_gain")),
+            "rg_track_peak": _parse_replaygain_peak(_raw_tag("replaygain_track_peak")),
         }
         embedded_cover = self._extract_mutagen_cover(audio, full_path)
         return tags, embedded_cover
@@ -495,7 +548,7 @@ class MusicLibrary:
         key = f"{full_path}"
         cached = self._tag_cache.get(key)
         if cached and cached.get("size") == size and cached.get("mtime") == mtime:
-            if cached.get("v") == 3:
+            if cached.get("v") == 4:
                 return cached.get("tags") or {}, str(cached.get("cover") or "")
 
         mut_res = self._probe_with_mutagen(full_path)
@@ -503,7 +556,7 @@ class MusicLibrary:
             tags, emb_cover = mut_res
             if not emb_cover:
                 emb_cover = self._extract_ffmpeg_cover(full_path)
-            self._tag_cache[key] = {"v": 3, "size": size, "mtime": mtime, "tags": tags, "cover": emb_cover}
+            self._tag_cache[key] = {"v": 4, "size": size, "mtime": mtime, "tags": tags, "cover": emb_cover}
             return tags, emb_cover
 
         if not self.ffprobe_bin:
@@ -569,9 +622,12 @@ class MusicLibrary:
             "bit_depth": bit_depth,
             "bitrate": bitrate,
             "codec": codec,
+            "rg_track_gain": _parse_replaygain_db(raw_tags.get("replaygain_track_gain")),
+            "rg_album_gain": _parse_replaygain_db(raw_tags.get("replaygain_album_gain")),
+            "rg_track_peak": _parse_replaygain_peak(raw_tags.get("replaygain_track_peak")),
         }
         emb_cover = self._extract_ffmpeg_cover(full_path) if has_pic else ""
-        self._tag_cache[key] = {"v": 3, "size": size, "mtime": mtime, "tags": tags, "cover": emb_cover}
+        self._tag_cache[key] = {"v": 4, "size": size, "mtime": mtime, "tags": tags, "cover": emb_cover}
         return tags, emb_cover
 
     def scan(self, force: bool = False) -> list[MusicTrack]:
@@ -662,6 +718,9 @@ class MusicLibrary:
                             hi_res=hi_res,
                             quality_badge=quality_badge,
                             needs_transcode=needs_transcode,
+                            rg_track_gain=probed.get("rg_track_gain"),
+                            rg_album_gain=probed.get("rg_album_gain"),
+                            rg_track_peak=probed.get("rg_track_peak"),
                         ))
             except OSError as exc:
                 log.warning("Could not scan music directory %s: %s", entry.path, exc)

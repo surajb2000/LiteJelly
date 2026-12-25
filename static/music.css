@@ -176,6 +176,9 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
 .np-play { width: 58px; height: 58px; box-shadow: var(--shadow-accent); }
 .np-skip-btn { font-size: 0.72rem; font-weight: 800; letter-spacing: -0.02em; width: 40px; height: 40px; }
 .np-vol-row { display: flex; align-items: center; gap: 8px; width: min(220px, 100%); }
+.np-audio-opts { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 2px; }
+.np-opt { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; color: var(--text-secondary); }
+.np-opt select { padding: 4px 10px; border-radius: var(--radius-pill); border: 1px solid var(--card-border); background: var(--surface-low); color: var(--text-primary); font: inherit; min-height: 30px; cursor: pointer; }
 .np-vol { width: 100%; }
 .np-side { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--glass-bg); border: 1px solid var(--card-border); border-radius: var(--radius-lg); padding: var(--space-3); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
 .np-seg { align-self: center; margin-bottom: var(--space-3); flex: 0 0 auto; }

@@ -222,6 +222,26 @@
             </button>
             <input type="range" id="np-volume" class="mp-range np-vol" min="0" max="1" value="1" step="0.02" aria-label="Volume">
           </div>
+          <div class="np-audio-opts">
+            <label class="np-opt">
+              <span>Crossfade</span>
+              <select id="np-crossfade" aria-label="Crossfade duration">
+                <option value="0">Off</option>
+                <option value="2">2s</option>
+                <option value="4">4s</option>
+                <option value="6">6s</option>
+                <option value="8">8s</option>
+              </select>
+            </label>
+            <label class="np-opt">
+              <span>Normalize</span>
+              <select id="np-replaygain" aria-label="ReplayGain volume normalization">
+                <option value="off">Off</option>
+                <option value="track">Track</option>
+                <option value="album">Album</option>
+              </select>
+            </label>
+          </div>
         </div>
         <aside class="np-side">
           <div class="music-seg np-seg" role="tablist" aria-label="Player panel">
@@ -294,6 +314,7 @@
       <input type="range" id="mp-volume" class="mp-range mp-vol" min="0" max="1" value="1" step="0.02" aria-label="Volume">
     </div>
     <audio id="music-audio" preload="metadata"></audio>
+    <audio id="music-audio-b" preload="auto"></audio>
   </footer>
 
   <script src="/static/music.js"></script>

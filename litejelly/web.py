@@ -1273,6 +1273,7 @@ class Routes:
             playback.hls_stream_key(app.tools, app.config, video, path, query)
         )
         client, seq = _hls_client(query.get("client", [""])[0], query.get("seq", [""])[0])
+        caps = playback.caps_from_query(query)
         try:
             sess = app.hls.ensure_session(
                 video.id, stream_key, anchor,
@@ -1281,6 +1282,7 @@ class Routes:
                     burn_subtitle_index=burn_index, quality=quality,
                     audio_delay_ms=delay_ms, info=info,
                     audio_index=audio_index, audio_mode=audio_mode,
+                    caps=caps,
                 ),
                 client=client, seq=seq,
             )
