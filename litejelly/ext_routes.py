@@ -320,6 +320,7 @@ class ExtRoutes:
             return
 
         payload["meta_pending"] = _enrich_extension_details(app, payload)
+        payload["online_metadata"] = getattr(app, "providers", None) is not None
         hosts, img_headers = app.extensions.artwork_policy(rec)
         payload["anime"] = _rewrite_anime_images(
             app, payload["anime"], allowed_hosts=hosts, headers=img_headers, ext_id=ext_id,

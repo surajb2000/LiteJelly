@@ -310,8 +310,9 @@ class ExtensionsBrowserTests(unittest.TestCase):
         alice_page.click("#ext-fav-btn")
         expect(alice_page.locator("#ext-fav-btn")).to_contain_text("In library")
 
-        # Mark episode 1 watched via tick button without launching player, then bulk mark/unmark
-        alice_page.locator("#ext-episodes-list .ext-ep-tick-btn").first.click()
+        # Mark episode 1 watched via shared .episode-watch SVG button without launching player, then bulk mark/unmark
+        expect(alice_page.locator("#ext-episodes-list .episode-watch svg").first).to_be_visible()
+        alice_page.locator("#ext-episodes-list .episode-watch").first.click()
         expect(alice_page.locator("#ext-detail-progress-text")).to_have_text("1 / 2 watched")
         expect(alice_page.locator("#ext-play-btn")).to_contain_text("Ep 2")
         alice_page.click("#ext-mark-all-btn")

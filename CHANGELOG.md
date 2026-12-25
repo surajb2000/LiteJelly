@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.7.2 — 2026-12-25
+- Extracted shared series/episode watch controls (`static/series-ui.js` and `tokens.css`) so local and external series detail pages use the exact same watched/in-progress/not-started SVG icons, colors, tooltips, and progress bars.
+- Added an honest inline note on external detail pages when **Online metadata** is disabled in **Admin → Library** (explaining why ratings and episode descriptions are empty).
+
 ## 0.7.1 — 2026-12-25
 - Added series completion progress bars (`X / Y watched`) on local Shows & Anime series cards and inside the local series **Episodes** header, while keeping episode completion bars on episode rows and Continue Watching cards.
 - Redesigned external media detail pages (`/extensions?ext=...&item=...`) to match the local series detail design language (cinema hero scrim, larger shadowed poster, Back button inside hero, bold rounded-rect action buttons, star rating highlight, clamped synopsis, and unified Obsidian episode cards with inline watch toggle and episode progress bars).

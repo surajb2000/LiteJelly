@@ -461,6 +461,68 @@ html.lj-theme-switching *, html.lj-theme-switching *::before, html.lj-theme-swit
   border: 0;
 }
 
+/* Shared Series & Episode Watch Controls (used by both / and /extensions) */
+.episode-watch {
+  position: relative;
+  flex: 0 0 auto;
+  align-self: center;
+  margin-left: 14px;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  background: var(--hover-bg);
+  color: var(--text-muted);
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+}
+.episode-watch svg { width: 20px; height: 20px; display: block; }
+.episode-watch.is-watched { color: var(--ok); border-color: var(--ok-border); background: var(--ok-surface); }
+.episode-watch.is-in-progress { color: var(--accent); border-color: var(--accent-glow); background: var(--accent-tint); }
+.episode-watch.is-not-started { color: var(--text-muted); border-color: var(--border-strong); background: var(--hover-bg); }
+@media (hover: hover) {
+  .episode-watch:hover { color: var(--text-primary); border-color: var(--border-strong); background: var(--hover-bg-strong); transform: scale(1.06); }
+  .episode-watch:hover .watch-tooltip { opacity: 1; }
+}
+.episode-watch:focus { outline: none; box-shadow: var(--shadow-focus); }
+.episode-watch:focus .watch-tooltip { opacity: 1; }
+.episode-watch:not(:disabled):active { transform: scale(0.95); }
+.episode-watch:disabled { opacity: 0.5; cursor: default; }
+.watch-tooltip {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  white-space: nowrap;
+  padding: var(--space-1) 10px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-highest);
+  border: 1px solid var(--card-border);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+  z-index: 20;
+}
+[data-profile="tv"] .episode-watch { width: 60px; height: 60px; }
+[data-profile="tv"] .episode-watch svg { width: 26px; height: 26px; }
+[data-theme="daylight"] .episode-watch { color: var(--text-muted); border-color: var(--border-strong); background: var(--hover-bg); }
+[data-theme="daylight"] .episode-watch.is-watched { color: var(--ok); border-color: var(--ok-border); background: var(--ok-surface); }
+[data-theme="daylight"] .episode-watch.is-in-progress { color: var(--accent); border-color: var(--accent); background: var(--accent-tint); }
+.series-progress-wrap { display: inline-flex; align-items: center; gap: var(--space-2); }
+.series-progress-text { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.series-progress { width: 110px; height: 5px; border-radius: var(--radius-pill); background: var(--surface-highest); overflow: hidden; }
+.series-progress-fill { display: block; height: 100%; width: 0%; background: linear-gradient(to right, var(--accent), var(--accent-secondary)); transition: width var(--duration-base) var(--ease-emphasized); }
+.episode-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(0, 0, 0, 0.6); }
+.episode-progress.is-inline { position: relative; left: auto; right: auto; bottom: auto; margin-top: 6px; max-width: 240px; height: 4px; border-radius: var(--radius-pill); background: var(--surface-highest); overflow: hidden; display: block; }
+.episode-progress span { display: block; height: 100%; background: linear-gradient(to right, var(--accent), var(--accent-secondary)); }
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-instant: 0.01ms;

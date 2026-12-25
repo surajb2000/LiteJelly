@@ -526,35 +526,6 @@ select:focus,
   min-width: 0;
 }
 
-.ext-detail-progress-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.ext-detail-progress-text {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.ext-detail-progress {
-  width: 110px;
-  height: 5px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-highest);
-  overflow: hidden;
-}
-
-.ext-detail-progress span {
-  display: block;
-  height: 100%;
-  width: 0%;
-  background: linear-gradient(to right, var(--accent), var(--accent-secondary));
-  transition: width var(--duration-base) var(--ease-emphasized);
-}
-
 .ext-episodes-tools {
   display: flex;
   align-items: center;
@@ -628,7 +599,6 @@ select:focus,
   border: 1px solid var(--card-border);
   border-radius: var(--radius-md);
   transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
-  overflow: hidden;
 }
 
 .ext-ep-row-wrap:hover {
@@ -648,38 +618,6 @@ select:focus,
 .ext-ep-row-wrap > .ext-ep-row:hover {
   background: transparent;
   border-color: transparent;
-}
-
-.ext-ep-tick-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  border-radius: 50%;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
-}
-
-.ext-ep-tick-btn:hover,
-.ext-ep-tick-btn:focus {
-  border-color: var(--card-border);
-  background: var(--hover-bg);
-  outline: none;
-}
-
-.ext-ep-tick-btn:focus-visible {
-  box-shadow: var(--shadow-focus);
-}
-
-.ext-ep-tick-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .ext-ep-row:hover {
@@ -720,45 +658,6 @@ select:focus,
   margin-top: 4px;
   font-size: 0.8rem;
   font-weight: 600;
-  color: var(--accent);
-}
-
-.ext-ep-progress {
-  margin-top: 6px;
-  height: 4px;
-  max-width: 240px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-highest);
-  overflow: hidden;
-}
-
-.ext-ep-progress span {
-  display: block;
-  height: 100%;
-  background: linear-gradient(to right, var(--accent), var(--accent-secondary));
-}
-
-.ext-ep-tick {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 2px solid var(--text-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  font-weight: 800;
-  flex-shrink: 0;
-}
-
-.ext-ep-tick.watched {
-  background: var(--watched-bg, rgba(16, 185, 129, 0.16));
-  border-color: var(--watched-color);
-  color: var(--watched-color);
-}
-
-.ext-ep-tick.partial {
-  border-color: var(--accent);
   color: var(--accent);
 }
 

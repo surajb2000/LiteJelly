@@ -1389,13 +1389,7 @@
    still.appendChild(img);
 
    if (row.duration && row.position > 0 && !row.finished) {
-    const bar = document.createElement('span');
-    bar.className = 'episode-progress';
-    const fill = document.createElement('span');
-    fill.style.width =
-     (Math.min(1, row.position / row.duration) * 100).toFixed(1) + '%';
-    bar.appendChild(fill);
-    still.appendChild(bar);
+    still.appendChild(window.LiteJelly.seriesUi.createEpisodeProgressBar(row.position / row.duration));
    }
    main.appendChild(still);
 
@@ -1442,85 +1436,11 @@
   }
 
   function episodeWatchState(row) {
-   if (row && typeof row === 'object') {
-    if (row.finished) return 'watched';
-    if (row.duration > 0 && row.position > 0) return 'in-progress';
-    return 'not-started';
-   }
-   return row ? 'watched' : 'not-started';
-  }
-
-  function watchStateSvg(stateName) {
-   const ns = 'http://www.w3.org/2000/svg';
-   const svg = document.createElementNS(ns, 'svg');
-   svg.setAttribute('viewBox', '0 0 24 24');
-   svg.setAttribute('fill', 'none');
-   svg.setAttribute('aria-hidden', 'true');
-   if (stateName === 'watched') {
-    const bg = document.createElementNS(ns, 'circle');
-    bg.setAttribute('cx', '12');
-    bg.setAttribute('cy', '12');
-    bg.setAttribute('r', '9');
-    bg.setAttribute('fill', 'currentColor');
-    bg.setAttribute('opacity', '0.18');
-    const ring = document.createElementNS(ns, 'circle');
-    ring.setAttribute('cx', '12');
-    ring.setAttribute('cy', '12');
-    ring.setAttribute('r', '9');
-    ring.setAttribute('stroke', 'currentColor');
-    ring.setAttribute('stroke-width', '2');
-    const poly = document.createElementNS(ns, 'polyline');
-    poly.setAttribute('points', '8.5 12.5 10.8 14.8 15.8 9.6');
-    poly.setAttribute('stroke', 'currentColor');
-    poly.setAttribute('stroke-width', '2.2');
-    poly.setAttribute('stroke-linecap', 'round');
-    poly.setAttribute('stroke-linejoin', 'round');
-    svg.appendChild(bg);
-    svg.appendChild(ring);
-    svg.appendChild(poly);
-   } else if (stateName === 'in-progress') {
-    const ring = document.createElementNS(ns, 'circle');
-    ring.setAttribute('cx', '12');
-    ring.setAttribute('cy', '12');
-    ring.setAttribute('r', '9');
-    ring.setAttribute('stroke', 'currentColor');
-    ring.setAttribute('stroke-width', '2');
-    const arc = document.createElementNS(ns, 'path');
-    arc.setAttribute('d', 'M12 7a5 5 0 0 1 5 5h-5V7z');
-    arc.setAttribute('fill', 'currentColor');
-    svg.appendChild(ring);
-    svg.appendChild(arc);
-   } else {
-    const ring = document.createElementNS(ns, 'circle');
-    ring.setAttribute('cx', '12');
-    ring.setAttribute('cy', '12');
-    ring.setAttribute('r', '8.5');
-    ring.setAttribute('stroke', 'currentColor');
-    ring.setAttribute('stroke-width', '2');
-    svg.appendChild(ring);
-   }
-   return svg;
+   return window.LiteJelly.seriesUi.episodeWatchState(row);
   }
 
   function paintWatched(button, row) {
-   const status = episodeWatchState(row);
-   button.classList.toggle('is-watched', status === 'watched');
-   button.classList.toggle('is-in-progress', status === 'in-progress');
-   button.classList.toggle('is-not-started', status === 'not-started');
-   button.dataset.watchState = status;
-
-   const label = status === 'watched' ? 'Watched'
-    : (status === 'in-progress' ? 'In progress' : 'Not started');
-   const actionLabel = status === 'watched' ? 'Watched \u2014 mark as unwatched' : label + ' \u2014 mark as watched';
-
-   const tooltip = document.createElement('span');
-   tooltip.className = 'watch-tooltip';
-   tooltip.setAttribute('aria-hidden', 'true');
-   tooltip.textContent = label;
-
-   button.replaceChildren(watchStateSvg(status), tooltip);
-   button.setAttribute('aria-label', actionLabel);
-   button.setAttribute('aria-pressed', status === 'watched' ? 'true' : 'false');
+   window.LiteJelly.seriesUi.paintWatchedButton(button, row);
   }
 
   async function toggleWatched(row, button) {
@@ -1630,30 +1550,11 @@
    if (!sp && el.episodeSection) {
     const hl = $('.episode-head-left', el.episodeSection);
     if (hl) {
-     sp = document.createElement('span');
-     sp.id = 'series-progress-wrap';
-     sp.className = 'series-progress-wrap';
-     const pt = document.createElement('span');
-     pt.className = 'series-progress-text';
-     const pb = document.createElement('span');
-     pb.className = 'series-progress';
-     const pf = document.createElement('span');
-     pf.className = 'series-progress-fill';
-     pb.appendChild(pf);
-     sp.appendChild(pt);
-     sp.appendChild(pb);
+     sp = window.LiteJelly.seriesUi.createSeriesProgressWrap('series-progress-wrap');
      hl.appendChild(sp);
     }
    }
-   if (sp) {
-    if (count > 0) {
-     sp.classList.remove('hidden');
-     $('.series-progress-text', sp).textContent = watchedCount + ' / ' + count + ' watched';
-     $('.series-progress-fill', sp).style.width = (Math.min(1, watchedCount / count) * 100).toFixed(1) + '%';
-    } else {
-     sp.classList.add('hidden');
-    }
-   }
+   window.LiteJelly.seriesUi.updateSeriesProgressWrap(sp, watchedCount, count);
    if (el.seriesTrackerBtn) el.seriesTrackerBtn.classList.add('hidden');
    if (el.seriesMoreBtn) el.seriesMoreBtn.classList.add('hidden');
    syncSeriesPlay(sorted);

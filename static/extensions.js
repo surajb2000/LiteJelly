@@ -707,6 +707,8 @@
     if (metaParts.length) {
       var prefix = $('ext-detail-meta').childNodes.length ? ' \u00b7 ' : '';
       $('ext-detail-meta').appendChild(document.createTextNode(prefix + metaParts.join(' \u00b7 ')));
+    } else if (!$('ext-detail-meta').childNodes.length && data.online_metadata === false) {
+      setText($('ext-detail-meta'), 'Enable Online metadata in Admin \u2192 Library for ratings & episode descriptions');
     }
     setText($('ext-detail-desc'), anime.description || '');
 
@@ -740,7 +742,9 @@
     }
     var progWrap = $('ext-detail-progress-wrap');
     if (progWrap) {
-      if (totalEps > 0) {
+      if (window.LiteJelly && window.LiteJelly.seriesUi) {
+        window.LiteJelly.seriesUi.updateSeriesProgressWrap(progWrap, watchedCount, totalEps);
+      } else if (totalEps > 0) {
         setText($('ext-detail-progress-text'), watchedCount + ' / ' + totalEps + ' watched');
         $('ext-detail-progress-fill').style.width = (Math.min(1, watchedCount / totalEps) * 100).toFixed(1) + '%';
         progWrap.hidden = false;
@@ -826,35 +830,26 @@
           setText(edesc, ep.description);
           main.appendChild(edesc);
         }
+        var seriesUi = window.LiteJelly && window.LiteJelly.seriesUi;
         if (prog && prog.position > 0 && !prog.finished) {
-          var pctVal = prog.duration > 0 ? Math.min(99, Math.round((prog.position / prog.duration) * 100)) : 0;
+          var frac = prog.duration > 0 ? Math.min(0.99, prog.position / prog.duration) : 0;
+          var pctVal = Math.round(frac * 100);
           var sub = document.createElement('div');
           sub.className = 'ext-ep-sub';
           setText(sub, pctVal > 0 ? pctVal + '% watched' : 'In progress');
           main.appendChild(sub);
-          if (pctVal > 0) {
-            var epBar = document.createElement('div');
-            epBar.className = 'ext-ep-progress';
-            var epFill = document.createElement('span');
-            epFill.style.width = pctVal + '%';
-            epBar.appendChild(epFill);
-            main.appendChild(epBar);
+          if (pctVal > 0 && seriesUi) {
+            main.appendChild(seriesUi.createEpisodeProgressBar(frac, 'is-inline'));
           }
         }
         var isWatched = !!(prog && prog.finished);
         var tickBtn = document.createElement('button');
         tickBtn.type = 'button';
-        tickBtn.className = 'ext-ep-tick-btn';
-        tickBtn.setAttribute('aria-pressed', isWatched ? 'true' : 'false');
-        tickBtn.setAttribute(
-          'aria-label',
-          (isWatched ? 'Mark unwatched: ' : 'Mark watched: ') + (ep.title || ('Episode ' + (ep.episode_number || '')))
-        );
-        tickBtn.title = isWatched ? 'Mark as unwatched' : 'Mark as watched';
-        var tick = document.createElement('span');
-        tick.className = 'ext-ep-tick' + (isWatched ? ' watched' : (prog && prog.position > 0 ? ' partial' : ''));
-        setText(tick, isWatched ? '\u2713' : '');
-        tickBtn.appendChild(tick);
+        if (seriesUi) {
+          seriesUi.paintWatchedButton(tickBtn, prog, ep.title || ('Episode ' + (ep.episode_number || '')));
+        } else {
+          tickBtn.className = 'episode-watch';
+        }
         tickBtn.addEventListener('click', function () {
           toggleEpisodeWatched(ep, !isWatched, tickBtn);
         });

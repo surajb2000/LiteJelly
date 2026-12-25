@@ -16,9 +16,6 @@
 [data-theme="daylight"] .active-filter-bar{background:var(--surface-low);border-color:var(--card-border);}
 [data-theme="daylight"] .clear-filters-btn,[data-theme="daylight"] .sort-control select{background-color:var(--surface-lowest);border-color:var(--card-border);color:var(--text-primary);}
 [data-theme="daylight"] .sort-control option{background:var(--surface-lowest);color:var(--text-primary);}
-[data-theme="daylight"] .episode-watch{color:var(--text-muted);border-color:var(--border-strong);background:var(--hover-bg);}
-[data-theme="daylight"] .episode-watch.is-watched{color:var(--ok);border-color:var(--ok-border);background:var(--ok-surface);}
-[data-theme="daylight"] .episode-watch.is-in-progress{color:var(--accent);border-color:var(--accent);background:var(--accent-tint);}
 [data-theme="daylight"] .meta-rating{color:var(--warn);}
 [data-theme="daylight"] .identify-panel,[data-theme="daylight"] .auth-signin-card,[data-theme="daylight"] .user-menu{background:var(--surface-low);border-color:var(--card-border);}
 [data-theme="daylight"] .identify-search-form input,[data-theme="daylight"] .identify-input-wrap input,[data-theme="daylight"] .theme-preview-stage,[data-theme="daylight"] .identify-chip-group,[data-theme="daylight"] .identify-result,[data-theme="daylight"] .surface-card,[data-theme="daylight"] .auth-form input{background:var(--surface-lowest);color:var(--text-primary);border-color:var(--card-border);}
@@ -456,8 +453,6 @@ button:focus:not(:focus-visible),select:focus:not(:focus-visible){outline:none;}
   .user-menu-item:hover{background:var(--hover-bg);}
   .user-menu-danger:hover{background:var(--danger-surface);color:var(--danger-text);}
   .episode-row:hover{border-color:var(--border-strong);background:var(--card-bg);}
-  .episode-watch:hover{color:var(--text-primary);border-color:var(--border-strong);background:var(--hover-bg-strong);transform:scale(1.06);}
-  .episode-watch:hover .watch-tooltip{opacity:1;}
   .timing-btn:hover,.timing-step:hover,.timing-reset:hover{background:var(--hover-bg-strong);border-color:var(--border-strong);}
   .stats-close:hover{color:#fff;background:var(--hover-bg-strong);}
   .card-identify-btn:hover{background:var(--accent-tint);border-color:var(--accent);color:var(--text-primary);}
@@ -694,10 +689,6 @@ body.playing #topbar .main-nav{display:none;}
 .episode-list.is-compact .episode-heading{margin-bottom:0;font-size:var(--fs-card);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .episode-list.is-compact .episode-sub{flex:0 0 auto;}
 .episode-head-right{display:inline-flex;align-items:center;gap:var(--space-3);}
-.series-progress-wrap{display:inline-flex;align-items:center;gap:var(--space-2);}
-.series-progress-text{font-size:0.82rem;font-weight:600;color:var(--text-secondary);white-space:nowrap;}
-.series-progress{width:110px;height:5px;border-radius:var(--radius-pill);background:var(--surface-highest);overflow:hidden;}
-.series-progress-fill{display:block;height:100%;width:0%;background:linear-gradient(to right,var(--accent),var(--accent-secondary));}
 .episode-density{height:32px;padding:0 14px;border-radius:var(--radius-pill);border:1px solid var(--card-border);background:var(--surface-low);color:var(--text-secondary);font-size:var(--fs-card-sub);font-weight:700;cursor:pointer;}
 .episode-density[aria-pressed="true"]{background:var(--accent-tint);border-color:var(--accent);color:var(--text-primary);}
 .episode-density:focus{outline:none;box-shadow:var(--shadow-focus);}
@@ -759,18 +750,6 @@ body.playing #topbar .main-nav{display:none;}
 .quality-btn .btn-label{min-width:3.2em;text-align:left;}
 #btn-prev-episode,#btn-next-episode,#btn-mute,#btn-options,#player-fs-btn{padding:0;width:44px;border-radius:50%;}
 [data-profile="tv"] #btn-prev-episode,[data-profile="tv"] #btn-next-episode,[data-profile="tv"] #btn-mute,[data-profile="tv"] #btn-options,[data-profile="tv"] #player-fs-btn{width:64px;}
-
-.episode-watch{position:relative;flex:0 0 auto;align-self:center;margin-left:14px;width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1.5px solid var(--border-strong);background:var(--hover-bg);color:var(--text-muted);line-height:1;cursor:pointer;transition:color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard);}
-.episode-watch svg{width:20px;height:20px;display:block;}
-.episode-watch.is-watched{color:var(--ok);border-color:var(--ok-border);background:var(--ok-surface);}
-.episode-watch.is-in-progress{color:var(--accent);border-color:var(--accent-glow);background:var(--accent-tint);}
-.episode-watch.is-not-started{color:var(--text-muted);border-color:var(--border-strong);background:var(--hover-bg);}
-.watch-tooltip{pointer-events:none;opacity:0;transition:opacity var(--duration-fast) var(--ease-standard);position:absolute;right:0;bottom:calc(100% + var(--space-2));white-space:nowrap;padding:var(--space-1) 10px;border-radius:var(--radius-xs);background:var(--surface-highest);border:1px solid var(--card-border);font-size:0.72rem;font-weight:700;color:var(--text-primary);box-shadow:var(--shadow-sm);z-index:20;}
-.episode-watch:focus .watch-tooltip{opacity:1;}
-.episode-watch:focus{outline:none;box-shadow:var(--shadow-focus);}
-.episode-watch:not(:disabled):active{transform:scale(0.95);}
-[data-profile="tv"] .episode-watch{width:60px;height:60px;}
-[data-profile="tv"] .episode-watch svg{width:26px;height:26px;}
 
 /* ==========================================================================
    Timing Menu, Scrub Preview & Player Stats HUD
