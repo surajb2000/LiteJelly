@@ -1150,6 +1150,24 @@ class ExtensionNetworkPolicyTests(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_extension_skip_segments_normalization(self):
+        from litejelly.playback import _normalize_ext_skip_segments
+
+        segs = _normalize_ext_skip_segments({
+            "skip_segments": [
+                {"start": 10, "end": 95, "type": "op"},
+                {"start": 10, "end": 95, "kind": "intro"},  # duplicate
+                {"start": 100, "end": 101, "kind": "intro"},  # too short
+                {"start": 5, "end": "bad"},  # invalid
+                {"start": 1300, "end": 1400, "kind": "outro"},
+            ],
+            "recap": {"start": 0, "end": 12},
+        }, duration=1380.0)
+        self.assertEqual(len(segs), 3)
+        self.assertEqual(segs[0], {"start": 0.0, "end": 12.0, "label": "Skip recap", "kind": "intro"})
+        self.assertEqual(segs[1], {"start": 10.0, "end": 95.0, "label": "Skip intro", "kind": "intro"})
+        self.assertEqual(segs[2], {"start": 1300.0, "end": 1380.0, "label": "Skip credits", "kind": "credits"})
+
 
 if __name__ == "__main__":
     unittest.main()

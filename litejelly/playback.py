@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import urllib.parse
 from pathlib import Path
@@ -368,6 +369,65 @@ def _match_quality_candidate(pool: list[dict], wanted: str) -> dict | None:
     return None
 
 
+_SKIP_KIND_MAP = {
+    "intro": ("intro", "Skip intro"),
+    "op": ("intro", "Skip intro"),
+    "opening": ("intro", "Skip intro"),
+    "recap": ("intro", "Skip recap"),
+    "outro": ("credits", "Skip credits"),
+    "ed": ("credits", "Skip credits"),
+    "ending": ("credits", "Skip credits"),
+    "credits": ("credits", "Skip credits"),
+}
+
+
+def _normalize_ext_skip_segments(source: dict, duration: float = 0.0) -> list[dict]:
+    """Validate optional skip timestamps returned by an extension source."""
+    raw_items: list[dict] = []
+    if isinstance(source.get("skip_segments"), list):
+        raw_items.extend(x for x in source["skip_segments"] if isinstance(x, dict))
+    elif isinstance(source.get("skip"), list):
+        raw_items.extend(x for x in source["skip"] if isinstance(x, dict))
+    for key in ("intro", "outro", "credits", "recap"):
+        val = source.get(key)
+        if isinstance(val, dict):
+            raw_items.append({**val, "kind": val.get("kind") or key})
+
+    clean: list[dict] = []
+    seen: set[tuple[float, float, str]] = set()
+    for item in raw_items:
+        try:
+            start = float(item.get("start"))
+            end = float(item.get("end"))
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(start) and math.isfinite(end)):
+            continue
+        if start < 0:
+            start = 0.0
+        if duration > 0:
+            if start >= duration:
+                continue
+            end = min(end, duration)
+        if end - start < 2.0:
+            continue
+        raw_kind = str(item.get("kind") or item.get("type") or "intro").strip().lower()
+        kind, default_label = _SKIP_KIND_MAP.get(raw_kind, ("intro", "Skip intro"))
+        label = str(item.get("label") or default_label).strip()[:40] or default_label
+        sig = (round(start, 2), round(end, 2), kind)
+        if sig in seen:
+            continue
+        seen.add(sig)
+        clean.append({
+            "start": round(start, 3),
+            "end": round(end, 3),
+            "label": label,
+            "kind": kind,
+        })
+    clean.sort(key=lambda s: (s["start"], s["end"]))
+    return clean[:12]
+
+
 def build_extension_payload(
     ext_mgr,
     profile_id: int,
@@ -608,6 +668,6 @@ def build_extension_payload(
         "resume": resume,
         "next_id": next_id,
         "prev_id": prev_id,
-        "skip": [],
+        "skip_segments": _normalize_ext_skip_segments(chosen, float(ep.get("duration") or 0.0)),
         "skip_pending": False,
     }
