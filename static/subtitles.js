@@ -113,8 +113,10 @@
     }
 
     function isAssTrack(track) {
-      const codec = (track && track.codec ? String(track.codec) : '').toLowerCase();
-      return codec === 'ass' || codec === 'ssa';
+      if (!track) return false;
+      if (track.is_ass) return true;
+      const fmt = String(track.codec || track.format || '').toLowerCase();
+      return fmt === 'ass' || fmt === 'ssa';
     }
 
     function clearStageDom() {

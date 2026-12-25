@@ -567,7 +567,8 @@ def build_extension_payload(
             "label": str(sub.get("label") or f"Subtitle {idx + 1}"),
             "language": str(sub.get("language") or "und"),
             "format": sub_fmt,
-            "is_ass": sub_fmt == "ass",
+            "codec": sub_fmt,
+            "is_ass": sub_fmt in ("ass", "ssa"),
             "burn_in_only": False,
         })
 

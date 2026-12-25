@@ -1216,6 +1216,54 @@ class ExtensionNetworkPolicyTests(unittest.TestCase):
         ])
         self.assertFalse(payload["skip_pending"])
 
+    def test_extension_subtitle_ass_metadata_for_jassub(self):
+        from litejelly.ext_sdk import RemoteSubtitle, VideoSource
+        from litejelly.playback import build_extension_payload
+
+        src = VideoSource(
+            url="https://cdn.example.test/master.m3u8",
+            server="HD-1",
+            format="hls",
+            subtitles=[
+                RemoteSubtitle(url="https://cdn.example.test/en.ass", label="English ASS", language="en"),
+                RemoteSubtitle(url="https://cdn.example.test/ja", label="Japanese SSA", language="ja", format="ssa"),
+                RemoteSubtitle(url="https://cdn.example.test/es.vtt", label="Spanish", language="es"),
+            ],
+        )
+
+        class _FakeExtMgr:
+            def resolve_video_sources(self, _pid, _vid):
+                return {
+                    "episode": {
+                        "ext_id": "test_ext",
+                        "item_id": "show_1",
+                        "episode_id": "ep_1",
+                        "title": "Episode 1",
+                        "series_title": "Test Show",
+                        "duration": 0.0,
+                    },
+                    "sources": [src.to_dict()],
+                    "allowed_hosts": (),
+                }
+
+            def issue_media_token(self, **_kw):
+                return "tok123"
+
+        class _FakeStore:
+            def list_ext_episode_index_for_item(self, *_a):
+                return []
+
+            def get_ext_progress(self, *_a):
+                return {}
+
+        payload = build_extension_payload(_FakeExtMgr(), 1, "ext:test_ext:ep1", {}, _FakeStore())
+        subs = payload["subtitles"]
+        self.assertEqual([(s["codec"], s["format"], s["is_ass"]) for s in subs], [
+            ("ass", "ass", True),
+            ("ssa", "ssa", True),
+            ("vtt", "vtt", False),
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()
