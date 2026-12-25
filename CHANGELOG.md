@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.8.0 — 2026-12-25
+- Added Crunchyroll / Hotstar-style **50-episode range pills** (`1–50`, `51–100`, …, auto-selecting the range containing your current/next episode) on both local and external series pages so long anime like *One Piece* (1,000+ episodes) render instantly.
+- Sped up external metadata enrichment by running 2 background lookup workers, skipping unused cast/poster image downloads for external titles, and backing off detail polling intervals (`1.5s → 2.5s → 4s → 5s`).
+- Consolidated remaining duplicate UI rules (`.card-status`, `.card-progress`, `.card-progress-fill`, `.episode-range-bar`) into `tokens.css` and reused `.series-back` in Books.
+
 ## 0.7.3 — 2026-12-25
 - Fixed external media metadata enrichment silently skipping AniList and TVmaze lookups (`ext_routes.py` looked for `app.providers` / `app.enrich` instead of `Application`'s real `app.metadata` / `app.enricher` attributes). Ratings, genres, year, banner, and episode descriptions now populate automatically for external anime and shows when Online metadata is enabled.
 - Consolidated shared `.series-back` and `.meta-rating` styles into `tokens.css` so Home, Extensions, and Music share the exact same Back button and rating styling without duplicating CSS.

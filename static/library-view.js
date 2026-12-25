@@ -1236,8 +1236,31 @@
     };
    }
 
+   const ui = window.LiteJelly && window.LiteJelly.seriesUi;
+   const pageSize = ui ? ui.EPISODE_PAGE_SIZE : 50;
+   const oldBar = $('.episode-range-bar', el.episodeSection);
+   if (oldBar && oldBar.parentNode) oldBar.parentNode.removeChild(oldBar);
+   let slice = visible;
+   if (ui && visible.length > pageSize) {
+    const pages = Math.ceil(visible.length / pageSize);
+    const key = state.seriesId + ':' + state.season;
+    if (state.epPageKey !== key) {
+     state.epPageKey = key;
+     const targetIdx = visible.findIndex(r => !r.finished);
+     state.epPage = targetIdx >= 0 ? Math.floor(targetIdx / pageSize) : 0;
+    }
+    const page = Math.max(0, Math.min(pages - 1, state.epPage || 0));
+    const bar = ui.createEpisodeRangeBar(visible.length, page, nextPage => {
+     state.epPage = nextPage;
+     renderEpisodes();
+     ensureThumbnailsRequested();
+    });
+    if (bar) el.episodeSection.insertBefore(bar, el.episodeList);
+    slice = visible.slice(page * pageSize, (page + 1) * pageSize);
+   }
+
    const fragment = document.createDocumentFragment();
-   visible.forEach(row => fragment.appendChild(buildEpisodeRow(row)));
+   slice.forEach(row => fragment.appendChild(buildEpisodeRow(row)));
    el.episodeList.replaceChildren(fragment);
   }
 

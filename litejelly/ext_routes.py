@@ -100,7 +100,7 @@ def _enrich_extension_details(app, payload: dict) -> bool:
     pending = False
     info = providers.cached_series(title, anime=is_anime)
     if info is None and not providers.has_looked_up(title, anime=is_anime):
-        if enrich is not None and enrich.enqueue_series(title, anime=is_anime):
+        if enrich is not None and enrich.enqueue_series(title, anime=is_anime, download_artwork=False):
             pending = True
 
     def _merge_show_meta(src) -> None:
@@ -142,7 +142,7 @@ def _enrich_extension_details(app, payload: dict) -> bool:
             if tv_info.episodes and not ep_source:
                 ep_source = tv_info.episodes
         elif not providers.has_looked_up(tv_title, anime=False) and enrich is not None:
-            if enrich.enqueue_series(tv_title, anime=False):
+            if enrich.enqueue_series(tv_title, anime=False, download_artwork=False):
                 pending = True
 
     if ep_source:

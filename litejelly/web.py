@@ -305,7 +305,7 @@ def _build_metadata(config):
     providers = MetadataProviders(config.cache_dir,
                                   tmdb_key=getattr(config, "tmdb_api_key", ""),
                                   omdb_key=getattr(config, "omdb_api_key", ""))
-    return providers, Enricher(providers)
+    return providers, Enricher(providers, workers=2)
 
 
 def _build_search_providers(config) -> MetadataProviders:

@@ -378,22 +378,6 @@ select:focus,
   display: block;
 }
 
-.ext-card-progress {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 4px;
-  background: rgba(0, 0, 0, 0.55);
-  z-index: 3;
-}
-
-.ext-card-progress-fill {
-  display: block;
-  height: 100%;
-  background: linear-gradient(to right, var(--accent), var(--accent-secondary));
-}
-
 .ext-card.in-library .ext-card-poster {
   opacity: 0.52;
   filter: saturate(0.55);
@@ -424,23 +408,6 @@ select:focus,
   background: rgba(8, 12, 16, 0.82);
   border: 1px solid var(--accent);
   color: var(--accent);
-}
-
-.ext-card-watched {
-  position: absolute;
-  top: var(--space-2);
-  left: var(--space-2);
-  padding: 3px var(--space-2);
-  border-radius: var(--radius-xs);
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  backdrop-filter: blur(8px);
-  z-index: 2;
-  background: var(--surface-lowest);
-  border: 1px solid var(--warn-border);
-  color: var(--watched-color);
 }
 
 .ext-card-placeholder {

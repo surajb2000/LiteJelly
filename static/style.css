@@ -115,7 +115,6 @@ a,button,input,select{font:inherit;touch-action:manipulation;-webkit-tap-highlig
 .card.focused .card-play-icon{transform:scale(1);}
 
 /* Card Status Badge */
-.card-status{position:absolute;top:var(--space-2);left:var(--space-2);padding:3px var(--space-2);border-radius:var(--radius-xs);font-size:0.75rem;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;backdrop-filter:blur(8px);z-index:2;background:var(--surface-lowest);border:1px solid var(--warn-border);color:var(--watched-color);}
 .card-external{position:absolute;top:var(--space-2);right:var(--space-2);padding:3px var(--space-2);border-radius:var(--radius-xs);font-size:0.7rem;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;z-index:2;background:rgba(8,12,16,0.78);border:1px solid var(--accent);color:var(--accent);pointer-events:none;}
 
 /* Card Info */
@@ -311,8 +310,6 @@ button:focus:not(:focus-visible),select:focus:not(:focus-visible){outline:none;}
 .rail{display:flex;align-items:flex-start;gap:var(--space-4);overflow-x:auto;overflow-y:hidden;padding:6px var(--space-1) 14px;scroll-snap-type:x proximity;scrollbar-width: none; -ms-overflow-style: none;}
 .rail::-webkit-scrollbar{width:0;height:0;}
 .rail-card{flex:0 0 240px;scroll-snap-align:start;}
-.card-progress{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(0,0,0,0.55);z-index:3;display:block;}
-.card-progress-fill{display:block;height:100%;width:0%;background:linear-gradient(to right,var(--accent),var(--accent-secondary));}
 
 /* ==========================================================================
    Player Controls, Popups, Subtitles & Paused Overlay

@@ -523,7 +523,55 @@ html.lj-theme-switching *, html.lj-theme-switching *::before, html.lj-theme-swit
 .episode-progress.is-inline { position: relative; left: auto; right: auto; bottom: auto; margin-top: 6px; max-width: 240px; height: 4px; border-radius: var(--radius-pill); background: var(--surface-highest); overflow: hidden; display: block; }
 .episode-progress span { display: block; height: 100%; background: linear-gradient(to right, var(--accent), var(--accent-secondary)); }
 
-/* Shared Rating & Back Pill Controls (used by /, /extensions, /music, /books) */
+/* Shared Rating, Card Status/Progress, Range Pills & Back Controls */
+.card-status {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-xs);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  backdrop-filter: blur(8px);
+  z-index: 2;
+  background: var(--surface-lowest);
+  border: 1px solid var(--warn-border);
+  color: var(--watched-color);
+}
+.card-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0, 0, 0, 0.55); z-index: 3; display: block; }
+.card-progress-fill { display: block; height: 100%; width: 0%; background: linear-gradient(to right, var(--accent), var(--accent-secondary)); }
+.episode-range-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 2px 12px;
+  margin-bottom: var(--space-2);
+  scrollbar-width: none;
+}
+.episode-range-bar::-webkit-scrollbar { display: none; }
+.episode-range-pill {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--card-border);
+  background: var(--surface-low);
+  color: var(--text-secondary);
+  font: 600 0.82rem/1 var(--font-stack);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+.episode-range-pill:focus { outline: none; box-shadow: var(--shadow-focus); }
+.episode-range-pill.is-active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+@media (hover: hover) {
+  .episode-range-pill:not(.is-active):hover { border-color: var(--border-strong); color: var(--text-primary); }
+}
+[data-profile="phone"] .episode-range-pill { min-height: 44px; padding: 8px 14px; }
 .meta-rating { color: var(--watched-color); font-weight: 700; }
 [data-theme="daylight"] .meta-rating { color: var(--warn); }
 .series-back {

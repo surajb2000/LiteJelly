@@ -137,13 +137,45 @@
     return bar;
   }
 
+  var EPISODE_PAGE_SIZE = 50;
+
+  function createEpisodeRangeBar(total, activePage, onSelect) {
+    var count = Number(total || 0);
+    if (count <= EPISODE_PAGE_SIZE) { return null; }
+    var pages = Math.ceil(count / EPISODE_PAGE_SIZE);
+    var cur = Math.max(0, Math.min(pages - 1, Number(activePage || 0)));
+    var bar = document.createElement('div');
+    bar.className = 'episode-range-bar';
+    bar.setAttribute('role', 'tablist');
+    bar.setAttribute('aria-label', 'Episode ranges');
+    for (var p = 0; p < pages; p++) {
+      (function (pageIdx) {
+        var start = pageIdx * EPISODE_PAGE_SIZE + 1;
+        var end = Math.min(count, (pageIdx + 1) * EPISODE_PAGE_SIZE);
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.role = 'tab';
+        btn.className = 'episode-range-pill' + (pageIdx === cur ? ' is-active' : '');
+        btn.setAttribute('aria-selected', pageIdx === cur ? 'true' : 'false');
+        btn.textContent = start + '\u2013' + end;
+        btn.addEventListener('click', function () {
+          if (typeof onSelect === 'function') { onSelect(pageIdx); }
+        });
+        bar.appendChild(btn);
+      })(p);
+    }
+    return bar;
+  }
+
   window.LiteJelly = window.LiteJelly || {};
   window.LiteJelly.seriesUi = {
+    EPISODE_PAGE_SIZE: EPISODE_PAGE_SIZE,
     episodeWatchState: episodeWatchState,
     watchStateSvg: watchStateSvg,
     paintWatchedButton: paintWatchedButton,
     createSeriesProgressWrap: createSeriesProgressWrap,
     updateSeriesProgressWrap: updateSeriesProgressWrap,
-    createEpisodeProgressBar: createEpisodeProgressBar
+    createEpisodeProgressBar: createEpisodeProgressBar,
+    createEpisodeRangeBar: createEpisodeRangeBar
   };
 })();

@@ -315,6 +315,8 @@
       if (st && state.detail) { setText(st, formatCacheAge(state.detail.cached_at)); }
       return;
     }
+    var delays = [1500, 2500, 4000, 5000];
+    var waitMs = delays[Math.min(delays.length - 1, Math.max(0, 4 - triesLeft))];
     state.detailPollTimer = setTimeout(function () {
       state.detailPollTimer = null;
       if (token !== state.detailToken || state.view !== 'detail') { return; }
@@ -340,7 +342,7 @@
           }
         }
       });
-    }, 1500);
+    }, waitMs);
   }
 
   function prefetchDetail(extId, itemId) {
@@ -422,15 +424,15 @@
     var totalEps = Number(item.total_episodes || 0);
     if (totalEps > 0 && watchedCount > 0) {
       var pWrap = document.createElement('div');
-      pWrap.className = 'ext-card-progress';
+      pWrap.className = 'card-progress';
       var pFill = document.createElement('span');
-      pFill.className = 'ext-card-progress-fill';
+      pFill.className = 'card-progress-fill';
       pFill.style.width = (Math.min(1, watchedCount / totalEps) * 100).toFixed(1) + '%';
       pWrap.appendChild(pFill);
       posterBox.appendChild(pWrap);
       if (watchedCount >= totalEps) {
         var wBadge = document.createElement('span');
-        wBadge.className = 'ext-card-watched';
+        wBadge.className = 'card-status';
         setText(wBadge, '\u2713 Watched');
         posterBox.appendChild(wBadge);
       }
@@ -799,9 +801,32 @@
     var playLabel = nextEp
       ? (nextResume ? '\u25b6 Resume' : '\u25b6 Play') + (nextEp.episode_number ? ' Ep ' + nextEp.episode_number : '')
       : '\u25b6 Play';
-    // Batched, so a 1,000-episode show does not stall the page while it builds.
+    var uiShared = window.LiteJelly && window.LiteJelly.seriesUi;
+    var pageSize = uiShared ? uiShared.EPISODE_PAGE_SIZE : 50;
+    var oldRange = $('ext-panel-detail').querySelector('.episode-range-bar');
+    if (oldRange && oldRange.parentNode) { oldRange.parentNode.removeChild(oldRange); }
+    var startIdx = 0;
+    var endIdx = eps.length;
+    if (uiShared && eps.length > pageSize) {
+      var pageKey = extId + '\n' + itemId;
+      if (state.epPageKey !== pageKey) {
+        state.epPageKey = pageKey;
+        var nextPos = nextEp ? eps.indexOf(nextEp) : 0;
+        state.epPage = nextPos >= 0 ? Math.floor(nextPos / pageSize) : 0;
+      }
+      var maxPages = Math.ceil(eps.length / pageSize);
+      var curPage = Math.max(0, Math.min(maxPages - 1, state.epPage || 0));
+      var rangeBar = uiShared.createEpisodeRangeBar(eps.length, curPage, function (nextPage) {
+        state.epPage = nextPage;
+        renderDetail(data, extId, itemId);
+      });
+      if (rangeBar) { epList.parentNode.insertBefore(rangeBar, epList); }
+      startIdx = curPage * pageSize;
+      endIdx = Math.min(eps.length, startIdx + pageSize);
+    }
+    // Batched & paginated (50/page) so a 1,000+ episode show renders instantly.
     var frag = document.createDocumentFragment();
-    for (var i = 0; i < eps.length; i++) {
+    for (var i = startIdx; i < endIdx; i++) {
       (function (ep) {
         var prog = ep.progress || null;
         var row = document.createElement('button');

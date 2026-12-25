@@ -34,8 +34,8 @@ class Enricher:
         self._pending_updates = False
 
     # -- public API -------------------------------------------------------
-    def enqueue_series(self, title: str, anime: bool) -> bool:
-        return self._enqueue(("series", title, anime))
+    def enqueue_series(self, title: str, anime: bool, *, download_artwork: bool = True) -> bool:
+        return self._enqueue(("series", title, anime, download_artwork))
 
     def enqueue_movie(self, title: str, year) -> bool:
         return self._enqueue(("movie", title, year))
@@ -137,12 +137,14 @@ class Enricher:
                 self.providers.artwork(url)
         return True
 
-    def _run_series(self, title: str, anime: bool) -> None:
+    def _run_series(self, title: str, anime: bool, download_artwork: bool = True) -> None:
         info = self.providers.series(title, anime)
         if info is None:
             log.debug("No online match for %r", title)
             return
         log.info("Found %s on %s", info.title or title, info.source)
+        if not download_artwork:
+            return
         urls = [info.poster_url, info.backdrop_url]
         urls.extend(member.get("image") or "" for member in info.cast)
         if self._download_artwork(urls):
