@@ -35,7 +35,13 @@
     if (navigator.sendBeacon) {
       navigator.sendBeacon('/api/hls/release', new Blob([body], { type: 'application/json' }));
     } else if (window.fetch) {
-      fetch('/api/hls/release', { method: 'POST', body: body, keepalive: true }).catch(() => {});
+      fetch('/api/hls/release', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: body,
+        keepalive: true
+      }).catch(() => {});
     }
   }
 
@@ -631,7 +637,11 @@
       let gotFirstByte = false;
       try {
         // mse=1: MediaSource needs a different MP4 layout from a plain <video src>.
-        response = await fetch(streamUrl(plan, point.ss) + '&mse=1', { cache: 'no-store', signal: operation.signal });
+        response = await fetch(streamUrl(plan, point.ss) + '&mse=1', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          signal: operation.signal
+        });
         if (!response.ok || !response.body) {
           if (response.status === 503) {
             deps.showToast('The server is busy transcoding. Waiting for a free slot\u2026', 5000);

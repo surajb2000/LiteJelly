@@ -286,7 +286,11 @@
   }
 
  async function getJSON(url, signal) {
-   const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: signal });
+   const response = await fetch(url, {
+   credentials: 'same-origin',
+   headers: { Accept: 'application/json' },
+   signal: signal
+   });
    if (!response.ok) {
    let message = 'Request failed (' + response.status + ')';
    try {
@@ -303,6 +307,7 @@
  function postJSON(url, payload, signal) {
    return fetch(url, {
    method: 'POST',
+   credentials: 'same-origin',
    signal: signal,
    headers: { 'Content-Type': 'application/json' },
    body: JSON.stringify(payload)
@@ -1049,6 +1054,7 @@
  function completeSignedIn(user, prefs, accounts) {
    closeAuthGate();
    state.authUser = user;
+   state.justSignedIn = true;
    state.hasUsers = true;
    if (Array.isArray(accounts)) state.accounts = accounts;
    const profileId = user.profile_id || 1;
@@ -1386,6 +1392,7 @@
   }
    try {
    const data = await getJSON(withViewer(API.library));
+   state.justSignedIn = false;
    state.videos = indexForSearch(Array.isArray(data.videos) ? data.videos : []);
    state.progress = data.progress || {};
    state.continueWatching = Array.isArray(data.continue_watching)
@@ -1417,6 +1424,17 @@
    }
    } catch (err) {
    if (err && err.status === 401) {
+    if (state.justSignedIn) {
+     state.justSignedIn = false;
+     state.authUser = null;
+     state.accounts = [];
+     openAuthGate('signin');
+     if (el.authError) {
+      el.authError.textContent = 'Sign-in succeeded, but this browser did not keep the session cookie. Allow cookies for this site and try again.';
+      el.authError.classList.remove('hidden');
+     }
+     return;
+    }
     openAuthGate();
     return;
    }

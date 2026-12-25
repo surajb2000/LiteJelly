@@ -63,6 +63,7 @@
     } else {
       try {
         const resp = await fetch(hlsSessionUrl(plan, point.ss, point.landing) + ctx.hlsRequestParams(), {
+          credentials: 'same-origin',
           cache: 'no-store',
           signal: operation.signal
         });
@@ -239,7 +240,9 @@
           if (failedUrl && failedUrl.indexOf('/media/ext/') !== -1) {
             const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
             const timer = ctrl ? setTimeout(() => ctrl.abort(), 3000) : null;
-            fetch(failedUrl, ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' })
+            fetch(failedUrl, ctrl
+              ? { credentials: 'same-origin', cache: 'no-store', signal: ctrl.signal }
+              : { credentials: 'same-origin', cache: 'no-store' })
               .then(r => r.json())
               .then(j => report((j && j.error) || ('HTTP ' + status)))
               .catch(() => report('HTTP ' + status))

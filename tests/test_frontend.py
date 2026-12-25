@@ -744,6 +744,14 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         self.assertIn("preloadNextPlan(plan.next_id)", app_js)
         self.assertIn("clearPreloadedPlan();", app_js)
 
+    def test_fetch_calls_include_same_origin_credentials(self):
+        # Chrome < 68 defaults fetch() to credentials: 'omit', breaking Quick Connect cookies.
+        for name in ("app.js", "transport.js", "hls-player.js", "subtitles.js"):
+            src = read(name)
+            for match in re.finditer(r"(?<!\.)\bfetch\s*\(", src):
+                window = src[match.start():match.start() + 260]
+                self.assertIn("credentials: 'same-origin'", window, f"{name}: {window[:80]}")
+
 
 if __name__ == "__main__":
     unittest.main()

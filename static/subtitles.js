@@ -154,6 +154,7 @@
       const gen = session.generation;
       const origin = window.location.origin || (window.location.protocol + '//' + window.location.host);
       jassubState.fontsPromise = fetch(API.subtitleFonts + '?id=' + encodeURIComponent(plan.id), {
+        credentials: 'same-origin',
         headers: { Accept: 'application/json' }
       })
         .then(res => (res.ok ? res.json() : null))
@@ -686,6 +687,7 @@
         (attempt ? '&retry=' + attempt : '');
       try {
         const response = await fetch(url, {
+          credentials: 'same-origin',
           headers: { Accept: 'application/json' },
           signal: operation.signal
         });
@@ -727,6 +729,7 @@
       try {
         fetchJassubFonts(plan);
         const response = await fetch(url, {
+          credentials: 'same-origin',
           headers: { Accept: 'text/plain' },
           signal: operation.signal
         });
@@ -1101,7 +1104,11 @@
         '&q=' + encodeURIComponent(el.searchQuery.value || '');
       let body;
       try {
-        const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: operation.signal });
+        const response = await fetch(url, {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+          signal: operation.signal
+        });
         if (!session.current(operation)) return;
         if (response.status === 401) {
           el.searchStatus.textContent = 'Sign in to search OpenSubtitles.';
