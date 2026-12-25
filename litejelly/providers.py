@@ -70,7 +70,7 @@ MISS_TTL = 3 * 24 * 3600
 # Bump when the shape of a cached record changes. Without this, a record
 # written before a field existed stays valid for its full month and the new
 # field simply never appears, which is indistinguishable from a broken fetch.
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 
 ANILIST_QUERY = """
 query ($search: String) {

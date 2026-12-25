@@ -1621,10 +1621,39 @@
 
    const sorted = group.episodes.slice().sort(compareByEpisode);
    const count = sorted.length;
+   const watchedCount = sorted.filter(ep => state.progress[ep.id] && state.progress[ep.id].finished).length;
    el.seriesHero.classList.remove('hidden');
    el.seriesTitle.textContent = group.title || '';
    el.seriesMeta.textContent = count + (count === 1 ? ' episode' : ' episodes');
    el.seriesSummary.textContent = '';
+   let sp = $('#series-progress-wrap');
+   if (!sp && el.episodeSection) {
+    const hl = $('.episode-head-left', el.episodeSection);
+    if (hl) {
+     sp = document.createElement('span');
+     sp.id = 'series-progress-wrap';
+     sp.className = 'series-progress-wrap';
+     const pt = document.createElement('span');
+     pt.className = 'series-progress-text';
+     const pb = document.createElement('span');
+     pb.className = 'series-progress';
+     const pf = document.createElement('span');
+     pf.className = 'series-progress-fill';
+     pb.appendChild(pf);
+     sp.appendChild(pt);
+     sp.appendChild(pb);
+     hl.appendChild(sp);
+    }
+   }
+   if (sp) {
+    if (count > 0) {
+     sp.classList.remove('hidden');
+     $('.series-progress-text', sp).textContent = watchedCount + ' / ' + count + ' watched';
+     $('.series-progress-fill', sp).style.width = (Math.min(1, watchedCount / count) * 100).toFixed(1) + '%';
+    } else {
+     sp.classList.add('hidden');
+    }
+   }
    if (el.seriesTrackerBtn) el.seriesTrackerBtn.classList.add('hidden');
    if (el.seriesMoreBtn) el.seriesMoreBtn.classList.add('hidden');
    syncSeriesPlay(sorted);
@@ -1793,23 +1822,26 @@
    $('.card-letter', card).textContent = (group.title || '?').charAt(0).toUpperCase();
 
    const count = group.episodes.length;
+   const watchedCount = group.episodes.filter(ep => state.progress[ep.id] && state.progress[ep.id].finished).length;
    const sub = $('.card-subtitle', card);
-   sub.textContent = count + (count === 1 ? ' episode' : ' episodes');
+   sub.textContent = watchedCount > 0
+    ? watchedCount + ' / ' + count + ' watched'
+    : count + (count === 1 ? ' episode' : ' episodes');
    sub.classList.remove('hidden');
 
    $('.card-size', card).textContent = humanSize(group.size);
    $('.card-date', card).textContent = group.newest ? formatDate(group.newest.modified) : '';
 
    const status = $('.card-status', card);
-   if (status && count > 0 && group.episodes.every(ep => state.progress[ep.id] && state.progress[ep.id].finished)) {
+   if (status && count > 0 && watchedCount >= count) {
     status.textContent = '\u2713 Watched';
     status.classList.remove('hidden');
     status.classList.add('is-watched');
    }
 
-   // Resume marker for whichever episode is part-watched.
-   const started = group.episodes.find(episode => progressFraction(episode) > 0.01);
-   if (started) applyProgressBar(card, progressFraction(started));
+   if (count > 0 && watchedCount > 0) {
+    applyProgressBar(card, Math.min(1, watchedCount / count));
+   }
 
    const poster = group.episodes.slice().sort(compareByEpisode)[0] || group.newest;
    const img = $('.thumb-img', card);

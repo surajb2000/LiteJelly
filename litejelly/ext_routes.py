@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from http import HTTPStatus
 import json
+import re
 import urllib.parse
 
 from . import ext_proxy
@@ -49,6 +50,23 @@ def _saved_library_keys(app, profile: int, ext_id: str | None = None) -> set[str
     return keys
 
 
+_SEASON_SUFFIX_RE = re.compile(
+    r"^(?P<base>.+?)\s*(?:[-:–—]\s*)?(?:\bseason\s*(?P<s1>\d{1,2})|\bs(?P<s2>\d{1,2}))\b.*$",
+    re.IGNORECASE,
+)
+
+
+def _base_series_title_and_season(title: str) -> tuple[str, int]:
+    """Extract base title and season number from titles like 'Black Clover Season 2'."""
+    text = str(title or "").strip()
+    m = _SEASON_SUFFIX_RE.match(text)
+    if not m:
+        return text, 1
+    base = m.group("base").strip(" -:–—")
+    num = int(m.group("s1") or m.group("s2") or 1)
+    return (base or text), max(1, num)
+
+
 def _enrich_extension_details(app, payload: dict) -> bool:
     """Fill missing rating/description/genres/episode synopses from cached providers.
 
@@ -65,6 +83,7 @@ def _enrich_extension_details(app, payload: dict) -> bool:
     if not title:
         return False
 
+    base_title, inferred_season = _base_series_title_and_season(title)
     is_anime = str(anime.get("media_type") or "anime").strip().lower() == "anime"
     episodes = payload.get("episodes") or []
     need_show_meta = (
@@ -84,35 +103,52 @@ def _enrich_extension_details(app, payload: dict) -> bool:
         if enrich is not None and enrich.enqueue_series(title, anime=is_anime):
             pending = True
 
-    if info is not None:
-        if not str(anime.get("description") or "").strip() and info.summary:
-            anime["description"] = info.summary
-        if anime.get("rating") is None and (info.imdb_rating or info.rating):
-            anime["rating"] = info.imdb_rating or info.rating
-        if not anime.get("genres") and info.genres:
-            anime["genres"] = list(info.genres)
-        if not anime.get("year") and info.year:
-            anime["year"] = info.year
-        if not str(anime.get("banner_url") or "").strip() and info.backdrop_url:
-            anime["banner_url"] = info.backdrop_url
-        if not anime.get("meta_source") and info.source:
-            anime["meta_source"] = info.source
-        if info.mal_id and not anime.get("mal_id"):
-            anime["mal_id"] = info.mal_id
+    def _merge_show_meta(src) -> None:
+        if src is None:
+            return
+        if not str(anime.get("description") or "").strip() and src.summary:
+            anime["description"] = src.summary
+        if anime.get("rating") is None and (src.imdb_rating or src.rating):
+            anime["rating"] = src.imdb_rating or src.rating
+        if not anime.get("genres") and src.genres:
+            anime["genres"] = list(src.genres)
+        if not anime.get("year") and src.year:
+            anime["year"] = src.year
+        if not str(anime.get("banner_url") or "").strip() and src.backdrop_url:
+            anime["banner_url"] = src.backdrop_url
+        if not anime.get("meta_source") and src.source:
+            anime["meta_source"] = src.source
+        if src.mal_id and not anime.get("mal_id"):
+            anime["mal_id"] = src.mal_id
 
-    # AniList omits per-episode synopses; fall back to TVmaze cache for episode descriptions.
+    _merge_show_meta(info)
+
+    # AniList omits per-episode synopses (and may miss ratings on new seasons);
+    # fall back to TVmaze using the base title without "Season N".
     ep_source = info.episodes if (info is not None and info.episodes) else {}
-    if need_ep_desc and not ep_source and is_anime:
-        tv_info = providers.cached_series(title, anime=False)
-        if tv_info is not None and tv_info.episodes:
-            ep_source = tv_info.episodes
-        elif not providers.has_looked_up(title, anime=False) and enrich is not None:
-            if enrich.enqueue_series(title, anime=False):
+    tv_missing_meta = (
+        anime.get("rating") is None
+        or not anime.get("genres")
+        or not anime.get("year")
+        or not str(anime.get("banner_url") or "").strip()
+    )
+    if is_anime and ((need_ep_desc and not ep_source) or tv_missing_meta):
+        tv_title = base_title or title
+        tv_info = providers.cached_series(tv_title, anime=False)
+        if tv_info is None and tv_title != title:
+            tv_info = providers.cached_series(title, anime=False)
+        if tv_info is not None:
+            _merge_show_meta(tv_info)
+            if tv_info.episodes and not ep_source:
+                ep_source = tv_info.episodes
+        elif not providers.has_looked_up(tv_title, anime=False) and enrich is not None:
+            if enrich.enqueue_series(tv_title, anime=False):
                 pending = True
 
     if ep_source:
         for ep in episodes:
-            season = int(ep.get("season_number") or 1)
+            raw_season = int(ep.get("season_number") or 1)
+            eff_season = inferred_season if raw_season == 1 and inferred_season > 1 else raw_season
             raw_num = ep.get("episode_number") or 0
             try:
                 ep_num = int(raw_num) if float(raw_num).is_integer() else 0
@@ -120,7 +156,7 @@ def _enrich_extension_details(app, payload: dict) -> bool:
                 ep_num = 0
             if ep_num <= 0:
                 continue
-            ep_meta = ep_source.get(episode_key(season, ep_num))
+            ep_meta = ep_source.get(episode_key(eff_season, ep_num)) or ep_source.get(episode_key(raw_season, ep_num))
             if not ep_meta:
                 continue
             if not str(ep.get("description") or "").strip() and ep_meta.get("summary"):

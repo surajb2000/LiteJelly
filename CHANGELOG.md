@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.7.1 — 2026-12-25
+- Added series completion progress bars (`X / Y watched`) on local Shows & Anime series cards and inside the local series **Episodes** header, while keeping episode completion bars on episode rows and Continue Watching cards.
+- Redesigned external media detail pages (`/extensions?ext=...&item=...`) to match the local series detail design language (cinema hero scrim, larger shadowed poster, Back button inside hero, bold rounded-rect action buttons, star rating highlight, clamped synopsis, and unified Obsidian episode cards with inline watch toggle and episode progress bars).
+- Fixed anime metadata enrichment for titles with a `Season N` suffix (e.g. `Black Clover Season 2`) so TVmaze fallback queries the base show title and matches season-specific episode synopses and missing ratings/genres.
+- Bumped the online metadata cache schema (`CACHE_VERSION = 3`) so older cached AniList entries automatically refresh `rating`, `year`, `genres`, `description`, and `banner` fields.
+
 ## 0.7.0 — 2026-12-25
 - Added device media capability probing (lazy-loaded) so compatible TVs and browsers can direct-play HEVC, 10-bit H.264, AC-3/EAC-3, keep HDR metadata without unnecessary tone-mapping, and preserve 5.1 surround audio (when dialogue levelling is off).
 - Added dual-audio gapless track preloading and selectable **Crossfade** (`Off`, `2s`, `4s`, `6s`, `8s`) in the full-screen music player using an equal-power curve.

@@ -692,16 +692,22 @@
     $('ext-tracker-btn').disabled = false;
 
     setText($('ext-detail-title'), anime.title || itemId);
+    clear($('ext-detail-meta'));
     var metaParts = [];
     if (anime.rating != null && anime.rating > 0) {
-      var ratingText = '\u2605 ' + Number(anime.rating).toFixed(1);
-      if (anime.meta_source) { ratingText += ' (' + anime.meta_source + ')'; }
-      metaParts.push(ratingText);
+      var rSpan = document.createElement('span');
+      rSpan.className = 'ext-meta-rating';
+      setText(rSpan, '\u2605 ' + Number(anime.rating).toFixed(1));
+      if (anime.meta_source) { rSpan.title = anime.meta_source; }
+      $('ext-detail-meta').appendChild(rSpan);
     }
     if (anime.year) { metaParts.push(String(anime.year)); }
     if (anime.status) { metaParts.push(anime.status); }
     if (anime.genres && anime.genres.length) { metaParts.push(anime.genres.join(', ')); }
-    setText($('ext-detail-meta'), metaParts.join(' \u00b7 '));
+    if (metaParts.length) {
+      var prefix = $('ext-detail-meta').childNodes.length ? ' \u00b7 ' : '';
+      $('ext-detail-meta').appendChild(document.createTextNode(prefix + metaParts.join(' \u00b7 ')));
+    }
     setText($('ext-detail-desc'), anime.description || '');
 
     var poster = $('ext-detail-poster');
@@ -821,11 +827,19 @@
           main.appendChild(edesc);
         }
         if (prog && prog.position > 0 && !prog.finished) {
+          var pctVal = prog.duration > 0 ? Math.min(99, Math.round((prog.position / prog.duration) * 100)) : 0;
           var sub = document.createElement('div');
           sub.className = 'ext-ep-sub';
-          var pct = prog.duration > 0 ? Math.min(99, Math.round((prog.position / prog.duration) * 100)) + '% watched' : 'In progress';
-          setText(sub, pct);
+          setText(sub, pctVal > 0 ? pctVal + '% watched' : 'In progress');
           main.appendChild(sub);
+          if (pctVal > 0) {
+            var epBar = document.createElement('div');
+            epBar.className = 'ext-ep-progress';
+            var epFill = document.createElement('span');
+            epFill.style.width = pctVal + '%';
+            epBar.appendChild(epFill);
+            main.appendChild(epBar);
+          }
         }
         var isWatched = !!(prog && prog.finished);
         var tickBtn = document.createElement('button');

@@ -620,14 +620,34 @@ select:focus,
 
 .ext-ep-row-wrap {
   display: flex;
-  align-items: stretch;
+  align-items: center;
   gap: var(--space-2);
   width: 100%;
+  padding-right: var(--space-3);
+  background: var(--surface-low);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+  overflow: hidden;
+}
+
+.ext-ep-row-wrap:hover {
+  background: var(--card-hover);
+  border-color: var(--accent);
 }
 
 .ext-ep-row-wrap > .ext-ep-row {
   flex: 1 1 auto;
   min-width: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: var(--space-4) var(--space-4);
+}
+
+.ext-ep-row-wrap > .ext-ep-row:hover {
+  background: transparent;
+  border-color: transparent;
 }
 
 .ext-ep-tick-btn {
@@ -635,10 +655,11 @@ select:focus,
   align-items: center;
   justify-content: center;
   width: 44px;
+  height: 44px;
   min-width: 44px;
-  border-radius: var(--radius-sm);
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
+  border-radius: 50%;
+  background: transparent;
+  border: 1px solid transparent;
   color: var(--text-secondary);
   cursor: pointer;
   flex-shrink: 0;
@@ -647,8 +668,8 @@ select:focus,
 
 .ext-ep-tick-btn:hover,
 .ext-ep-tick-btn:focus {
-  border-color: var(--accent);
-  background: var(--card-hover);
+  border-color: var(--card-border);
+  background: var(--hover-bg);
   outline: none;
 }
 
@@ -696,13 +717,30 @@ select:focus,
 }
 
 .ext-ep-sub {
-  font-size: 13px;
-  color: var(--text-muted);
+  margin-top: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.ext-ep-progress {
+  margin-top: 6px;
+  height: 4px;
+  max-width: 240px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-highest);
+  overflow: hidden;
+}
+
+.ext-ep-progress span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(to right, var(--accent), var(--accent-secondary));
 }
 
 .ext-ep-tick {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   border: 2px solid var(--text-secondary);
   display: inline-flex;
@@ -714,9 +752,9 @@ select:focus,
 }
 
 .ext-ep-tick.watched {
-  background: var(--watched-color);
+  background: var(--watched-bg, rgba(16, 185, 129, 0.16));
   border-color: var(--watched-color);
-  color: #11161b;
+  color: var(--watched-color);
 }
 
 .ext-ep-tick.partial {
@@ -726,17 +764,28 @@ select:focus,
 
 .ext-detail-hero {
   position: relative;
-  border-radius: var(--radius-md);
+  min-height: 340px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   border: 1px solid var(--card-border);
-  background: var(--surface-low);
+  background: var(--surface-lowest);
+  box-shadow: var(--shadow-overlay);
+  display: flex;
+  align-items: stretch;
 }
 
 .ext-detail-art {
   position: absolute;
   inset: 0;
-  opacity: 0.25;
   pointer-events: none;
+}
+
+.ext-detail-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, var(--scrim-edge) 6%, var(--scrim-mid) 48%, rgba(7, 9, 14, 0.18) 88%),
+              linear-gradient(to top, var(--scrim-edge) 2%, rgba(7, 9, 14, 0) 64%);
 }
 
 .ext-detail-art img {
@@ -750,18 +799,21 @@ select:focus,
   z-index: 1;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-6);
-  padding: var(--space-6);
-  background: var(--hero-scrim);
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: var(--space-9) var(--space-10);
+  width: 100%;
 }
 
 .ext-detail-poster {
-  width: 190px;
-  flex-shrink: 0;
+  width: 220px;
+  flex: 0 0 220px;
   aspect-ratio: 2 / 3;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   overflow: hidden;
-  border: 1px solid var(--card-border);
+  outline: 1px solid var(--image-outline);
+  outline-offset: -1px;
+  box-shadow: var(--shadow-lg);
   background: var(--surface-lowest);
 }
 
@@ -777,27 +829,59 @@ select:focus,
   min-width: 0;
 }
 
+.ext-detail-info .ext-back-btn {
+  margin-bottom: var(--space-3);
+  background: var(--hover-bg);
+  color: var(--text-primary);
+}
+
 .ext-detail-title {
   font-family: var(--font-display);
   font-size: var(--fs-title);
-  margin: var(--space-3) 0 var(--space-2);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.06;
+  margin: 0 0 var(--space-3);
 }
 
 .ext-detail-meta {
+  font-size: var(--fs-body);
   color: var(--text-secondary);
   margin: 0 0 var(--space-3);
 }
 
+.ext-meta-rating {
+  color: var(--watched-color);
+  font-weight: 700;
+}
+
 .ext-detail-desc {
-  color: var(--text-primary);
-  max-width: 68ch;
-  margin: 0 0 var(--space-4);
+  font-size: var(--fs-body);
+  line-height: var(--lh-relaxed);
+  color: var(--text-secondary);
+  max-width: 62ch;
+  margin: 0 0 var(--space-5);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .ext-detail-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-3);
+}
+
+.ext-detail-actions .ext-btn {
+  border-radius: 10px;
+  padding: 11px 20px;
+  font-size: var(--fs-control);
+  font-weight: 700;
+}
+
+.ext-detail-actions .ext-btn.primary {
+  box-shadow: var(--shadow-accent);
 }
 
 @media (max-width: 640px) {

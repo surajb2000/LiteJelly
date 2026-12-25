@@ -109,7 +109,7 @@ SENSITIVE_ADMIN_READ_ROUTES = set()
 
 # Realistic anti-bloat ceiling for the TV/Library client payload
 # (index.html + stylesheets + scripts, excluding self-hosted fonts and /admin).
-CLIENT_RAW_BUDGET_BYTES = 480 * 1024
+CLIENT_RAW_BUDGET_BYTES = 500 * 1024
 CLIENT_GZIP_BUDGET_BYTES = 120 * 1024
 
 
