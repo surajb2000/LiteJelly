@@ -45,6 +45,8 @@ class Phase3HardeningTests(unittest.TestCase):
         self.assertEqual(codecs.HWACCELS["v4l2m2m"][0], "h264_v4l2m2m")
 
         tools = FFmpegTools(Path("."))
+        tools.ffmpeg = "/usr/bin/ffmpeg"
+        tools.ffprobe = "/usr/bin/ffprobe"
         with mock.patch.object(tools, "listed_encoders", return_value={"h264_vaapi"}), \
              mock.patch("litejelly.ffmpeg.os.path.exists", return_value=False):
             res = tools.test_encoder("vaapi", seconds=2)
@@ -53,6 +55,8 @@ class Phase3HardeningTests(unittest.TestCase):
 
     def test_xc3_auto_deinterlace_forces_transcode_only_when_opted_in(self):
         tools = FFmpegTools(Path("."))
+        tools.ffmpeg = "/usr/bin/ffmpeg"
+        tools.ffprobe = "/usr/bin/ffprobe"
         info = codecs.MediaInfo(
             probed=True,
             container="mp4",

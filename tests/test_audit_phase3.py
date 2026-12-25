@@ -130,12 +130,14 @@ class Phase3AuditFixTests(unittest.TestCase):
                 hdr_in = root / "hdr.mkv"
                 hdr_out = root / "hdr_out.mp4"
                 subprocess.run([
-                    tools.ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                    tools.ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
                     "-f", "lavfi", "-i", "testsrc=duration=1:size=320x240:rate=24",
+                    "-vf", "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc",
                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le",
+                    "-x264-params", "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc",
                     "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
                     str(hdr_in),
-                ], check=True)
+                ], check=True, stdin=subprocess.DEVNULL)
                 hdr_info = tools.probe(hdr_in)
                 self.assertTrue(hdr_info.is_hdr)
                 hdr_plan = PlaybackPlan("transcode", "encode", "copy", "hdr test", False)
