@@ -647,6 +647,7 @@
     $('ext-play-btn').disabled = true;
     $('ext-fav-btn').disabled = true;
     $('ext-tracker-btn').disabled = true;
+    if ($('ext-mark-all-btn')) { $('ext-mark-all-btn').hidden = true; }
     setRefreshBusy(true, 'Refresh');
     var progWrap = $('ext-detail-progress-wrap');
     if (progWrap) { progWrap.hidden = true; }
@@ -707,6 +708,13 @@
       if (eps[wc].progress && eps[wc].progress.finished) { watchedCount++; }
     }
     var totalEps = data.total_episodes != null ? Number(data.total_episodes) : eps.length;
+    var markAllBtn = $('ext-mark-all-btn');
+    if (markAllBtn) {
+      markAllBtn.hidden = eps.length === 0;
+      markAllBtn.disabled = false;
+      var allWatched = eps.length > 0 && watchedCount >= eps.length;
+      setText(markAllBtn, allWatched ? 'Mark all unwatched' : 'Mark all watched');
+    }
     var progWrap = $('ext-detail-progress-wrap');
     if (progWrap) {
       if (totalEps > 0) {
@@ -802,15 +810,32 @@
           setText(sub, pct);
           main.appendChild(sub);
         }
+        var isWatched = !!(prog && prog.finished);
+        var tickBtn = document.createElement('button');
+        tickBtn.type = 'button';
+        tickBtn.className = 'ext-ep-tick-btn';
+        tickBtn.setAttribute('aria-pressed', isWatched ? 'true' : 'false');
+        tickBtn.setAttribute(
+          'aria-label',
+          (isWatched ? 'Mark unwatched: ' : 'Mark watched: ') + (ep.title || ('Episode ' + (ep.episode_number || '')))
+        );
+        tickBtn.title = isWatched ? 'Mark as unwatched' : 'Mark as watched';
         var tick = document.createElement('span');
-        tick.className = 'ext-ep-tick' + (prog && prog.finished ? ' watched' : (prog && prog.position > 0 ? ' partial' : ''));
-        setText(tick, prog && prog.finished ? '\u2713' : '');
+        tick.className = 'ext-ep-tick' + (isWatched ? ' watched' : (prog && prog.position > 0 ? ' partial' : ''));
+        setText(tick, isWatched ? '\u2713' : '');
+        tickBtn.appendChild(tick);
+        tickBtn.addEventListener('click', function () {
+          toggleEpisodeWatched(ep, !isWatched, tickBtn);
+        });
         row.appendChild(main);
-        row.appendChild(tick);
         row.addEventListener('click', function () {
           playEpisode(ep.video_id);
         });
-        frag.appendChild(row);
+        var wrap = document.createElement('div');
+        wrap.className = 'ext-ep-row-wrap';
+        wrap.appendChild(row);
+        wrap.appendChild(tickBtn);
+        frag.appendChild(wrap);
       })(eps[i]);
     }
     epList.appendChild(frag);
@@ -826,6 +851,77 @@
     $('ext-play-btn').onclick = function () {
       if (nextToPlay) { playEpisode(nextToPlay); }
     };
+  }
+
+  function toggleEpisodeWatched(ep, nextFinished, btn) {
+    if (!state.detail || !ep || !ep.video_id) { return; }
+    if (btn) { btn.disabled = true; }
+    var dur = Number((ep.progress && ep.progress.duration) || ep.duration || 0);
+    apiPost('/api/progress', {
+      id: ep.video_id,
+      position: nextFinished ? dur : 0,
+      duration: dur,
+      finished: !!nextFinished
+    }).then(function (res) {
+      if (btn) { btn.disabled = false; }
+      if (!res.ok) {
+        showAlert((res.data && res.data.error) || 'Could not update episode progress.');
+        return;
+      }
+      ep.progress = {
+        position: res.data.position,
+        duration: res.data.duration,
+        finished: !!res.data.finished,
+        updated_at: res.data.updated_at || Date.now() / 1000
+      };
+      delete detailCache[state.detail.ext_id + '\n' + state.detailItemId];
+      renderDetail(state.detail, state.detail.ext_id, state.detailItemId);
+    }, function () {
+      if (btn) { btn.disabled = false; }
+      showAlert('Could not reach the server.');
+    });
+  }
+
+  function markAllEpisodes(finished) {
+    var d = state.detail;
+    var eps = (d && d.episodes) || [];
+    if (!eps.length) { return; }
+    var btn = $('ext-mark-all-btn');
+    if (btn) { btn.disabled = true; }
+    var items = [];
+    for (var i = 0; i < eps.length; i++) {
+      items.push({
+        id: eps[i].video_id,
+        duration: Number((eps[i].progress && eps[i].progress.duration) || eps[i].duration || 0)
+      });
+    }
+    apiPost('/api/progress/bulk', { items: items, finished: !!finished }).then(function (res) {
+      if (btn) { btn.disabled = false; }
+      if (!res.ok) {
+        showAlert((res.data && res.data.error) || 'Could not update episodes.');
+        return;
+      }
+      var updatedSet = {};
+      var updatedIds = (res.data && res.data.updated) || [];
+      for (var u = 0; u < updatedIds.length; u++) { updatedSet[updatedIds[u]] = true; }
+      var nowSec = Date.now() / 1000;
+      for (var j = 0; j < eps.length; j++) {
+        if (!updatedSet[eps[j].video_id]) { continue; }
+        var dur = Number((eps[j].progress && eps[j].progress.duration) || eps[j].duration || 0);
+        eps[j].progress = {
+          position: finished ? dur : 0,
+          duration: dur,
+          finished: !!finished,
+          updated_at: nowSec
+        };
+      }
+      delete detailCache[d.ext_id + '\n' + state.detailItemId];
+      renderDetail(d, d.ext_id, state.detailItemId);
+      showNotice(finished ? 'Marked all episodes watched.' : 'Marked all episodes unwatched.');
+    }, function () {
+      if (btn) { btn.disabled = false; }
+      showAlert('Could not reach the server.');
+    });
   }
 
   function openDetail(extId, itemId, returnView, opts) {
@@ -1200,6 +1296,16 @@
     });
     $('ext-tracker-btn').addEventListener('click', openTrackerModal);
     $('ext-refresh-btn').addEventListener('click', refreshDetailManual);
+    if ($('ext-mark-all-btn')) {
+      $('ext-mark-all-btn').addEventListener('click', function () {
+        var eps = (state.detail && state.detail.episodes) || [];
+        var allWatched = eps.length > 0;
+        for (var i = 0; i < eps.length; i++) {
+          if (!(eps[i].progress && eps[i].progress.finished)) { allWatched = false; break; }
+        }
+        markAllEpisodes(!allWatched);
+      });
+    }
   }
 
   function start() {

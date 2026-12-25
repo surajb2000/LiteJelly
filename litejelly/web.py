@@ -1057,15 +1057,55 @@ class Routes:
         for item in items:
             if not isinstance(item, dict):
                 continue
-            video = h.app.library.get(str(item.get("id") or ""))
-            if video is None or not _user_allows_video(h.app, viewer, video):
-                continue
+            vid = str(item.get("id") or "")
             try:
                 duration = float(item.get("duration") or 0)
             except (TypeError, ValueError):
                 duration = 0.0
             if not math.isfinite(duration) or duration < 0:
                 duration = 0.0
+            if vid.startswith("ext:"):
+                ext_idx = h.app.progress.get_ext_episode_index(vid)
+                if ext_idx is None:
+                    continue
+                try:
+                    h.app.extensions.require_profile_access(profile, ext_idx["ext_id"])
+                except ExtensionAccessError:
+                    continue
+                eff_dur = duration or float(ext_idx.get("duration") or 0.0)
+                item_key = ext_idx.get("item_key") or f"ext:{ext_idx['ext_id']}:{ext_idx['item_id']}"
+                saved = h.app.progress.upsert_ext_progress(
+                    profile,
+                    ext_item_key=item_key,
+                    episode_id=ext_idx["episode_id"],
+                    video_id=vid,
+                    position=eff_dur if finished else 0.0,
+                    duration=eff_dur,
+                    finished=finished,
+                    title=ext_idx.get("title") or "",
+                    series_title=ext_idx.get("series_title") or "",
+                    season=int(ext_idx.get("season") or 1),
+                    episode=float(ext_idx.get("episode") or 0.0),
+                )
+                proxy_video = SimpleNamespace(
+                    id=vid,
+                    series_id=item_key,
+                    series_title=ext_idx.get("series_title") or "",
+                    title=ext_idx.get("title") or "",
+                    category="anime",
+                    season=int(ext_idx.get("season") or 1),
+                    episode=float(ext_idx.get("episode") or 1),
+                    mal_id=None,
+                    year=None,
+                    meta={},
+                )
+                h.app.trackers.record_progress(
+                    profile, proxy_video, saved["position"], saved["duration"], finished=saved["finished"])
+                updated.append(vid)
+                continue
+            video = h.app.library.get(vid)
+            if video is None or not _user_allows_video(h.app, viewer, video):
+                continue
             saved = h.app.progress.save(
                 video.id, duration if finished else 0.0, duration, finished, profile=profile)
             h.app.trackers.record_progress(

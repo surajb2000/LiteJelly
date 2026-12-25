@@ -605,6 +605,49 @@ select:focus,
   cursor: pointer;
 }
 
+.ext-ep-row-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.ext-ep-row-wrap > .ext-ep-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ext-ep-tick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-width: 44px;
+  border-radius: var(--radius-sm);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+
+.ext-ep-tick-btn:hover,
+.ext-ep-tick-btn:focus {
+  border-color: var(--accent);
+  background: var(--card-hover);
+  outline: none;
+}
+
+.ext-ep-tick-btn:focus-visible {
+  box-shadow: var(--shadow-focus);
+}
+
+.ext-ep-tick-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .ext-ep-row:hover {
   background: var(--card-hover);
   border-color: var(--accent);

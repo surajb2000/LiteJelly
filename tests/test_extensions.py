@@ -1480,6 +1480,24 @@ class CacheTestSource(AnimeSource):
                 self.assertEqual(len(lib2["recent"]), 0)
                 self.assertEqual(lib2["items"][0]["watched_count"], 2)
                 self.assertEqual(lib2["items"][0]["total_episodes"], 2)
+
+                # Bulk unmark and re-mark extension episodes via POST /api/progress/bulk
+                st, bulk_off, _c = req("POST", "/api/progress/bulk", {
+                    "items": [{"id": ep1["video_id"], "duration": 120}, {"id": ep2["video_id"], "duration": 120}],
+                    "finished": False,
+                }, cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                self.assertEqual(len(bulk_off["updated"]), 2)
+                st, lib3, _c = req("GET", "/api/extensions/library", cookie=alice_cookie)
+                self.assertEqual(lib3["items"][0]["watched_count"], 0)
+                st, bulk_on, _c = req("POST", "/api/progress/bulk", {
+                    "items": [{"id": ep1["video_id"], "duration": 120}, {"id": ep2["video_id"], "duration": 120}],
+                    "finished": True,
+                }, cookie=alice_cookie)
+                self.assertEqual(st, 200)
+                self.assertEqual(len(bulk_on["updated"]), 2)
+                st, lib4, _c = req("GET", "/api/extensions/library", cookie=alice_cookie)
+                self.assertEqual(lib4["items"][0]["watched_count"], 2)
             finally:
                 server.shutdown()
                 server.server_close()
