@@ -489,18 +489,23 @@ class FrontendBudgetTests(unittest.TestCase):
 
         raw_total = 0
         gz_total = 0
+        breakdown = []
         for name in assets:
             data = (STATIC_DIR / name).read_bytes()
-            raw_total += len(data)
-            gz_total += len(gzip.compress(data))
+            r = len(data)
+            g = len(gzip.compress(data))
+            raw_total += r
+            gz_total += g
+            breakdown.append((r, g, name))
 
+        top = ", ".join(f"{name}={r:,}B/{g:,}B gz" for r, g, name in sorted(breakdown, reverse=True)[:5])
         self.assertLessEqual(
             raw_total, CLIENT_RAW_BUDGET_BYTES,
-            f"Client raw payload {raw_total} B exceeds {CLIENT_RAW_BUDGET_BYTES} B budget",
+            f"Client raw payload {raw_total} B exceeds {CLIENT_RAW_BUDGET_BYTES} B budget (largest: {top})",
         )
         self.assertLessEqual(
             gz_total, CLIENT_GZIP_BUDGET_BYTES,
-            f"Client gzipped payload {gz_total} B exceeds {CLIENT_GZIP_BUDGET_BYTES} B budget",
+            f"Client gzipped payload {gz_total} B exceeds {CLIENT_GZIP_BUDGET_BYTES} B budget (largest: {top})",
         )
 
 

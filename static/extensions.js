@@ -44,20 +44,9 @@
     }
   }
 
-  function clear(node) {
-    var sh = shell();
-    if (sh && sh.clear) { sh.clear(node); return; }
-    if (!node) { return; }
-    while (node.firstChild) { node.removeChild(node.firstChild); }
-  }
+  function clear(node) { window.LiteJelly.shell.clear(node); }
 
-  function setText(node, value) {
-    var sh = shell();
-    if (sh && sh.setText) { sh.setText(node, value); return; }
-    if (!node) { return; }
-    clear(node);
-    node.appendChild(document.createTextNode(value == null ? '' : String(value)));
-  }
+  function setText(node, value) { window.LiteJelly.shell.setText(node, value); }
 
   function showAlert(msg, action) {
     var box = $('ext-alert');
@@ -103,30 +92,9 @@
     if (sh) sh.applyTheme(prefs);
   }
 
-  function apiGet(url) {
-    var sh = shell();
-    if (sh && sh.apiGet) { return sh.apiGet(url); }
-    return fetch(url, { credentials: 'same-origin' }).then(function (resp) {
-      return resp.json().catch(function () { return {}; }).then(function (data) {
-        return { ok: resp.ok, status: resp.status, data: data };
-      });
-    });
-  }
+  function apiGet(url) { return window.LiteJelly.shell.apiGet(url); }
 
-  function apiPost(url, body) {
-    var sh = shell();
-    if (sh && sh.apiPost) { return sh.apiPost(url, body); }
-    return fetch(url, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-LiteJelly-Request': '1' },
-      body: JSON.stringify(body || {})
-    }).then(function (resp) {
-      return resp.json().catch(function () { return {}; }).then(function (data) {
-        return { ok: resp.ok, status: resp.status, data: data };
-      });
-    });
-  }
+  function apiPost(url, body) { return window.LiteJelly.shell.apiPost(url, body); }
 
   function showView(viewName) {
     state.view = viewName;

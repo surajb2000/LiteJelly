@@ -187,9 +187,12 @@ class ScriptSanityTests(unittest.TestCase):
         scripts = re.findall(r'src="/static/([^"]+\.js)"', html)
         self.assertIn("app.js", scripts)
         earlier = scripts[:scripts.index("app.js")]
-        # Lazy-loaded on demand by app.js (extension streams, Home rails, stats overlay).
+        # Lazy-loaded on demand by app.js (player modules, extension streams, Home rails, stats overlay).
         exported = set()
-        for name in earlier + ["ext-controls.js", "ext-home.js", "player-stats.js", "identify.js"]:
+        for name in earlier + [
+            "transport.js", "player-menus.js", "subtitles.js",
+            "ext-controls.js", "ext-home.js", "player-stats.js", "identify.js",
+        ]:
             code = strip_js_keep_strings(read(name))
             exported.update(re.findall(r"window\.LiteJelly\.([A-Za-z_$][\w$]*)\s*=", code))
         app_code = strip_js_keep_strings(read("app.js"))

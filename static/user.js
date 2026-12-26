@@ -98,21 +98,8 @@
     return data;
   }
 
-  async function apiPost(url, payload) {
-    if (window.LiteJelly && window.LiteJelly.shell && window.LiteJelly.shell.apiPost) {
-      return window.LiteJelly.shell.apiPost(url, payload);
-    }
-    const resp = await fetch(url, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-LiteJelly-Request': '1',
-      },
-      body: JSON.stringify(payload || {}),
-    });
-    const data = await resp.json().catch(() => ({}));
-    return { ok: resp.ok, status: resp.status, data };
+  function apiPost(url, payload) {
+    return window.LiteJelly.shell.apiPost(url, payload);
   }
 
   function withProfileQuery(url) {

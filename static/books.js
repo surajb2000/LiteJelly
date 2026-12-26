@@ -49,11 +49,8 @@
 
   function $(id) { return document.getElementById(id); }
 
-  function clear(node) {
-    var sh = shell();
-    if (sh && sh.clear) { sh.clear(node); return; }
-    while (node && node.firstChild) { node.removeChild(node.firstChild); }
-  }
+  function clear(node) { window.LiteJelly.shell.clear(node); }
+  function apiPost(url, body) { return window.LiteJelly.shell.apiPost(url, body); }
 
   function coverUrl(bookId) {
     return '/api/books/cover?id=' + encodeURIComponent(bookId) + '&w=360';
@@ -348,12 +345,9 @@
           del.setAttribute('aria-label', 'Delete bookmark');
           del.textContent = '\u00d7';
           del.addEventListener('click', function () {
-            fetch('/api/books/bookmarks', {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
-              body: JSON.stringify({ action: 'delete', id: bm.id })
-            }).then(function () { loadAllBookmarks(); }).catch(function () {});
+            apiPost('/api/books/bookmarks', { action: 'delete', id: bm.id })
+              .then(function () { loadAllBookmarks(); })
+              .catch(function () {});
           });
           row.appendChild(main);
           row.appendChild(del);
@@ -393,17 +387,13 @@
 
   function persistProgress(book, page, mode, direction) {
     if (!book) { return Promise.resolve(); }
-    return fetch('/api/books/progress', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
-      body: JSON.stringify({
-        book_id: book.id,
-        page_number: page,
-        reading_mode: mode,
-        direction: direction
-      })
-    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+    return apiPost('/api/books/progress', {
+      book_id: book.id,
+      page_number: page,
+      reading_mode: mode,
+      direction: direction
+    }).then(function (res) {
+      var data = res && res.ok ? res.data : null;
       if (data && data.progress) {
         book.progress = data.progress;
       }
@@ -1351,33 +1341,27 @@
     var unit = state.book.format === 'epub' ? 'Chapter ' : 'Page ';
     var tocEntry = state.toc.find(function (t) { return t.chapter === state.page; });
     var label = (tocEntry && tocEntry.title) || (unit + state.page);
-    fetch('/api/books/bookmarks', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
-      body: JSON.stringify({ action: 'add', book_id: state.book.id, page_number: state.page, label: label })
-    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
-      if (data && data.bookmarks) {
-        state.bookmarks = data.bookmarks;
-        syncBookmarkButton();
-        renderDrawer();
-      }
-    }).catch(function () {});
+    apiPost('/api/books/bookmarks', { action: 'add', book_id: state.book.id, page_number: state.page, label: label })
+      .then(function (res) {
+        var data = res && res.ok ? res.data : null;
+        if (data && data.bookmarks) {
+          state.bookmarks = data.bookmarks;
+          syncBookmarkButton();
+          renderDrawer();
+        }
+      }).catch(function () {});
   }
 
   function deleteBookmark(bmId) {
-    fetch('/api/books/bookmarks', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
-      body: JSON.stringify({ action: 'delete', id: bmId })
-    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
-      if (data && data.ok) {
-        state.bookmarks = state.bookmarks.filter(function (b) { return b.id !== bmId; });
-        syncBookmarkButton();
-        renderDrawer();
-      }
-    }).catch(function () {});
+    apiPost('/api/books/bookmarks', { action: 'delete', id: bmId })
+      .then(function (res) {
+        var data = res && res.ok ? res.data : null;
+        if (data && data.ok) {
+          state.bookmarks = state.bookmarks.filter(function (b) { return b.id !== bmId; });
+          syncBookmarkButton();
+          renderDrawer();
+        }
+      }).catch(function () {});
   }
 
   function renderReader() {
@@ -1741,14 +1725,7 @@
       btn.classList.add('is-spinning');
     }
     $('books-counts').textContent = 'Rescanning library\u2026';
-    fetch('/api/rescan', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
-      body: '{}'
-    }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, data: d }; });
-    }).then(function (res) {
+    apiPost('/api/rescan', {}).then(function (res) {
       if (!res.ok) {
         $('books-counts').textContent = (res.data && res.data.error) || 'Could not rescan library.';
         if (btn) { btn.disabled = false; btn.classList.remove('is-spinning'); }

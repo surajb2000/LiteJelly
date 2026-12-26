@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.14.1 — 2026-12-26
+- **Faster Home startup & payload headroom:** lazy-loaded `transport.js`, `player-menus.js`, and `subtitles.js` on first video play instead of loading them on every Home page visit (freeing ~`90 KB` raw / ~`21 KB` gzipped of initial `/` payload budget).
+- Cleaned up shared frontend helpers: removed 5 redundant manual `Origin` headers in Books in favor of `window.LiteJelly.shell.apiPost()` (`X-LiteJelly-Request: 1`), stripped dead local helper fallbacks across Music, Books, Extensions, User, and Admin (keeping Admin's dedicated `X-LiteJelly-Admin: 1` CSRF header separate), and documented the `ui-shell.js` contract.
+- Added a top-5 per-asset raw/gzip breakdown to `FrontendBudgetTests` failure messages.
+
 ## 0.14.0 — 2026-12-26
 - Upgraded the integrated **PDF reader** to client-side **pdf.js** (Apache-2.0 `pdfjs-dist@3.11.174`, vendored under `static/vendor/pdfjs/` and lazy-loaded only when opening a PDF). PDFs now render natively as crisp HiDPI vector pages inside the Cinema Obsidian reader across all platforms with zero server-side tool installs required, supporting **Single page**, **Double spread** (with cover offset and `LTR`/`RTL`), **Webtoon** vertical scroll, fit modes, real page counts, PDF outline **Table of Contents**, bookmarks, bottom scrubber, and progress sync.
 - Removed the unused server-side PDF page-rendering cache/503 fallback route (`render_pdf_cover()` remains for grid cover thumbnails).

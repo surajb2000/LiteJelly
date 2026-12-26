@@ -1691,11 +1691,14 @@
 
    const planStart = Date.now();
    if (!capsParam() && capsP) await Promise.race([capsP, new Promise(r => setTimeout(r, 150))]);
+   const modulesP = ensurePlayerModules();
    const planUrl = playbackQuery(videoId, { audio: -1 });
    try {
    let plan = takePreloadedPlan(videoId, planUrl);
    if (!plan) {
-    plan = await getJSON(planUrl, operation.signal);
+    [plan] = await Promise.all([getJSON(planUrl, operation.signal), modulesP]);
+   } else {
+    await modulesP;
    }
    if (!playerSession.current(operation)) return;
    if (playerStats) playerStats.markPlan(Date.now() - planStart);
@@ -2190,7 +2193,7 @@
 
  // --- MediaSource transport (delegates to static/transport.js)
  function transportPreference() {
-   return window.LiteJelly.transportPreference();
+   return (window.LiteJelly && window.LiteJelly.transportPreference) ? window.LiteJelly.transportPreference() : 'auto';
   }
 
  function mseTeardown() {
@@ -2458,7 +2461,7 @@
   }
 
  function trimLabel(text, limit) {
-   return window.LiteJelly.trimLabel(text, limit);
+   return (window.LiteJelly && window.LiteJelly.trimLabel) ? window.LiteJelly.trimLabel(text, limit) : String(text || '');
   }
 
  function pickSubtitleFile() {
@@ -3421,11 +3424,11 @@
    if (isTypingTarget(event.target) && event.target !== el.seekRange) return;
 
    if (menusOpen()) {
-   const activeMenu = menus.activeMenu ? menus.activeMenu() : null;
+   const activeMenu = menus && menus.activeMenu ? menus.activeMenu() : null;
    if (trapFocus(activeMenu, event)) return;
    if (event.key === 'Escape' || event.key === 'Backspace' || isBackKey) {
     event.preventDefault();
-    menus.closeAll(true);
+    if (menus) menus.closeAll(true);
     return;
    }
    if (activeMenu && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
@@ -4326,6 +4329,22 @@
    glidePill: glidePill,
    onHome: extHome
    });
+  }
+
+ let playerModulesP = null;
+ function loadScriptOnce(src) {
+   return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = false;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('Failed to load ' + src));
+    document.head.appendChild(s);
+   });
+  }
+
+ function initPlayerModules() {
+   if (transport && subtitles && menus) return;
    subtitles = window.LiteJelly.createSubtitles({
    state: state,
    el: el,
@@ -4355,7 +4374,6 @@
    showBuffering: on => el.buffering.classList.toggle('hidden', !on),
    showToast: showToast
    });
-   try { if (localStorage.getItem('litejelly_stats') === '1') loadStats(); } catch (err) { /* private mode */ }
    menus = window.LiteJelly.createMenuController({
    hostEl: el.player,
    showOSD: showOSD,
@@ -4387,6 +4405,23 @@
    anchorTo: el.btnOptions, returnFocusTo: el.btnOptions,
    firstFocusSelector: '.timing-btn', render: renderTimingMenu, stickyOSD: true
    });
+   try { if (localStorage.getItem('litejelly_stats') === '1') loadStats(); } catch (err) { /* private mode */ }
+  }
+
+ function ensurePlayerModules() {
+   if (transport && subtitles && menus) return Promise.resolve();
+   if (playerModulesP) return playerModulesP;
+   playerModulesP = Promise.all([
+    window.LiteJelly && window.LiteJelly.createTransport ? Promise.resolve() : loadScriptOnce('/static/transport.js'),
+    window.LiteJelly && window.LiteJelly.createMenuController ? Promise.resolve() : loadScriptOnce('/static/player-menus.js'),
+    window.LiteJelly && window.LiteJelly.createSubtitles ? Promise.resolve() : loadScriptOnce('/static/subtitles.js')
+   ]).then(() => {
+    initPlayerModules();
+   }).catch(err => {
+    playerModulesP = null;
+    throw err;
+   });
+   return playerModulesP;
   }
 
  function init() {

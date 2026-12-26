@@ -266,6 +266,7 @@
     });
   }
   function apiGet(url) { return apiReq(url, { credentials: 'same-origin' }); }
+  /* Viewer-scoped JSON POST (X-LiteJelly-Request). Admin writes in admin.js must keep X-LiteJelly-Admin. */
   function apiPost(url, body) {
     return apiReq(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-LiteJelly-Request': '1' }, body: JSON.stringify(body || {}) });
   }

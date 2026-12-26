@@ -86,11 +86,7 @@
 
   function $(id) { return document.getElementById(id); }
 
-  function clear(node) {
-    var sh = shell();
-    if (sh && sh.clear) { sh.clear(node); return; }
-    while (node && node.firstChild) { node.removeChild(node.firstChild); }
-  }
+  function clear(node) { window.LiteJelly.shell.clear(node); }
 
   function shell() { return (window.LiteJelly && window.LiteJelly.shell) || null; }
 
@@ -776,16 +772,7 @@
     return null;
   }
 
-  function apiPost(url, body) {
-    var sh = shell();
-    if (sh && sh.apiPost) { return sh.apiPost(url, body); }
-    return fetch(url, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-LiteJelly-Request': '1' },
-      body: JSON.stringify(body || {})
-    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); });
-  }
+  function apiPost(url, body) { return window.LiteJelly.shell.apiPost(url, body); }
 
   function scheduleSaveState() {
     if (stateSaveTimer) { clearTimeout(stateSaveTimer); }
