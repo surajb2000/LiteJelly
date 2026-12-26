@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.13.1 — 2026-12-26
+- Added **Picture-in-Picture (PiP)** support in the video player (`#player-pip-btn` beside Fullscreen, shortcut `Shift+P`). Supports both the standard Picture-in-Picture API and Safari WebKit presentation mode, auto-hides on unsupported devices, updates `aria-pressed` / labels on enter and leave events, and exits cleanly when closing the player.
+
 ## 0.13.0 — 2026-12-26
 - Added **optional stdlib HTTPS/TLS (`SEC1`)**: configure `tls_cert` and `tls_key` in `config.json` (or `--tls-cert` / `--tls-key` CLI flags) to serve LiteJelly directly over TLS 1.2+ with zero extra dependencies. Session cookies automatically include the `Secure` flag when served over TLS or behind a trusted HTTPS reverse proxy, Quick Connect QR codes use `https://`, and certificate file paths are never exposed in `/api/config`.
 - Fixed stray blue text selection on video player overlays (**Up Next**, **Skip Intro/Credits**, **Paused screensaver**, and **OSD**) while keeping playback diagnostics copyable.

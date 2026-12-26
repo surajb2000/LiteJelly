@@ -226,7 +226,7 @@
  let subtitles = null;
  let playerStats = null;
 
- // --- Utilities -------------------------------------------------------
+ // --- Utilities
  const ljShell = () => (window.LiteJelly && window.LiteJelly.shell) || null;
  function formatTime(seconds) {
    const sh = ljShell();
@@ -376,7 +376,7 @@
    if (chosen) chosen.focus();
   }
 
- // --- URL routing -----------------------------------------------------
+ // --- URL routing
  let pendingRoute = null;
 
  function parseQueryParams(search) {
@@ -480,7 +480,7 @@
    syncChipGroup(el.watchChips, 'watch');
   }
 
- // --- Fullscreen ------------------------------------------------------
+ // --- Fullscreen
  function fullscreenElement() {
    return document.fullscreenElement || document.webkitFullscreenElement ||
    document.mozFullScreenElement || document.msFullscreenElement || null;
@@ -543,7 +543,66 @@
    }
   }
 
- // --- Screen wake lock ------------------------------------------------
+ // --- Picture-in-Picture (F4) -----------------------------------------
+ function pipSupported() {
+   const v = el.video;
+   if (!v || v.disablePictureInPicture) return false;
+   return (!!document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function') ||
+    typeof v.webkitSetPresentationMode === 'function';
+  }
+
+ function isPipActive() {
+   const v = el.video;
+   if (!v) return false;
+   if (document.pictureInPictureElement === v) return true;
+   return typeof v.webkitPresentationMode === 'string' && v.webkitPresentationMode === 'picture-in-picture';
+  }
+
+ function syncPipButton() {
+   const btn = $('#player-pip-btn');
+   if (!btn) return;
+   const ok = pipSupported();
+   btn.classList.toggle('hidden', !ok);
+   if (!ok) return;
+   const active = isPipActive();
+   btn.title = active ? 'Exit Picture-in-Picture (Shift+P)' : 'Picture-in-Picture (Shift+P)';
+   btn.setAttribute('aria-label', active ? 'Exit Picture-in-Picture' : 'Picture-in-Picture');
+   btn.setAttribute('aria-pressed', String(active));
+  }
+
+ function exitPip() {
+   const v = el.video;
+   if (!isPipActive()) return;
+   if (document.pictureInPictureElement === v && typeof document.exitPictureInPicture === 'function') {
+    document.exitPictureInPicture().catch(() => {});
+   } else if (v && typeof v.webkitSetPresentationMode === 'function') {
+    try { v.webkitSetPresentationMode('inline'); } catch (_) {}
+   }
+  }
+
+ function togglePip() {
+   const v = el.video;
+   if (!pipSupported()) {
+    showToast('Picture-in-Picture is not supported on this device', 2600);
+    return;
+   }
+   if (isPipActive()) {
+    exitPip();
+    return;
+   }
+   if (!v || v.readyState === 0) {
+    showToast('Start playback before opening Picture-in-Picture', 2200);
+    return;
+   }
+   if (typeof v.requestPictureInPicture === 'function' && document.pictureInPictureEnabled) {
+    v.requestPictureInPicture().catch(() => showToast('Picture-in-Picture unavailable'));
+   } else if (typeof v.webkitSetPresentationMode === 'function') {
+    try { v.webkitSetPresentationMode('picture-in-picture'); }
+    catch (_) { showToast('Picture-in-Picture unavailable'); }
+   }
+  }
+
+ // --- Screen wake lock
  async function acquireWakeLock() {
    if (!('wakeLock' in navigator) || state.wakeLock) return;
    if (!playerSession.active) return;
@@ -564,7 +623,7 @@
   }
   }
 
- // --- Viewer profiles -------------------------------------------------
+ // --- Viewer profiles
  // "Viewer" because state.profile already names the device layout.
  const VIEWER_KEY = 'litejelly_viewer';
 
@@ -1306,7 +1365,7 @@
    if (next) next.focus();
   }
 
- // --- Library ---------------------------------------------------------
+ // --- Library
  async function loadConfig() {
    try {
    const data = await getJSON(API.config);
@@ -1477,7 +1536,7 @@
    if (libraryView) libraryView.measureColumns();
   }
 
- // --- Playback --------------------------------------------------------
+ // --- Playback
  function displayTime() {
    if (!state.playback) return 0;
    if (transport && typeof transport.effectiveTime === 'function') {
@@ -1633,7 +1692,7 @@
   }
   }
 
- // --- Up next ---------------------------------------------------------
+ // --- Up next
 
  // How long before the end the next episode is offered, when the credits
  // position is not known.
@@ -1700,7 +1759,7 @@
    el.btnNextEpisode.classList.toggle('hidden', !(plan && plan.next_id));
   }
 
- // --- Skip intro / credits --------------------------------------------
+ // --- Skip intro / credits
 
  function currentSkipSegment() {
    const plan = state.playback;
@@ -2111,7 +2170,7 @@
   }
   }
 
- // --- MediaSource transport (delegates to static/transport.js) ----------
+ // --- MediaSource transport (delegates to static/transport.js)
  function transportPreference() {
    return window.LiteJelly.transportPreference();
   }
@@ -2269,6 +2328,7 @@
    state.pendingSeek = null;
 
    const video = el.video;
+   exitPip();
    video.pause();
    mseTeardown();
    video.removeAttribute('src');
@@ -2324,7 +2384,7 @@
   }
   }
 
- // --- Subtitles (delegates to static/subtitles.js) ---------------------
+ // --- Subtitles (delegates to static/subtitles.js)
  function clearSubtitleTracks() {
    if (subtitles) subtitles.clearTracks();
   }
@@ -2425,7 +2485,7 @@
    if (menus) menus.close('subtitle', false);
   }
 
- // --- Audio tracks ----------------------------------------------------
+ // --- Audio tracks
 
  // A dual-audio show should keep the language across episodes, so the choice
  // is remembered by language rather than by track number: the dub is not
@@ -2516,7 +2576,7 @@
  function closeServerMenu() { if (menus) menus.close('server', false); }
  function onHlsLevels(l, i) { if (isExt(state.playback)) loadExtCtrl().then(c => c && isExt(state.playback) && c.onHlsLevels(l, i)); }
 
- // --- Quality ---------------------------------------------------------
+ // --- Quality
  function updateQualityLabel() {
    if (isExt(state.playback)) {
     const a = state.hlsLevelIndex >= 0 ? state.hlsLevels.find(lv => lv.index === state.hlsLevelIndex) : null;
@@ -2614,7 +2674,7 @@
    if (menus) menus.close('options', false);
   }
 
- // --- Timing ----------------------------------------------------------
+ // --- Timing
  const STEP_SIZES = [1, 10, 50, 250, 1000];
  const TIMING_LIMIT = 60000;
  const AUDIO_TIMING_LIMIT = 5000;
@@ -2731,7 +2791,7 @@
    } catch (err) { /* storage unavailable */ }
   }
 
- // --- Dialogue levelling ----------------------------------------------
+ // --- Dialogue levelling
  //
  // Evens out a film whose whispers are inaudible and whose explosions are
  // not. Measured on a clip alternating loud and quiet passages, the 22 dB
@@ -2801,7 +2861,7 @@
    if (menus) menus.close('timing', false);
   }
 
- // --- Progress persistence --------------------------------------------
+ // --- Progress persistence
  function saveProgress(force, forceFinish) {
    const plan = state.playback;
    if (!plan) return;
@@ -2835,7 +2895,7 @@
   }
   }
 
- // --- OSD -------------------------------------------------------------
+ // --- OSD
  function pausedIdleOpen() {
    return !!el.pausedIdleOverlay && !el.pausedIdleOverlay.classList.contains('hidden');
   }
@@ -2963,7 +3023,7 @@
    el.seekRange.setAttribute('aria-valuetext', formatTime(current) + ' of ' + formatTime(duration));
   }
 
- // --- Scrub previews ---------------------------------------------------
+ // --- Scrub previews
  //
  // The server builds one sheet holding every preview frame, so the right
  // cell is shown by moving the background rather than fetching an image per
@@ -3094,7 +3154,7 @@
    });
   }
 
- // --- Volume, speed, aspect -------------------------------------------
+ // --- Volume, speed, aspect
  function applyVolume(value) {
    el.video.volume = Math.min(1, Math.max(0, value));
    el.video.muted = el.video.volume === 0;
@@ -3377,6 +3437,7 @@
    case 'Enter':
    case 'k': togglePlayPause(); break;
    case 'f': toggleFullscreen(); break;
+   case 'P': togglePip(); break;
    case 'm': applyVolume(el.video.muted || el.video.volume === 0 ? 1 : 0); break;
    case 'c': toggleSubtitleMenu(); break;
    case 'b': toggleAudioMenu(); break;
@@ -3413,7 +3474,7 @@
   }
   }
 
- // --- Wiring ----------------------------------------------------------
+ // --- Wiring
  function cacheElements() {
    el.serverName = $('#server-name');
    el.searchBox = $('#search-box');
@@ -3642,7 +3703,7 @@
    });
   }
 
- // --- Viewer Identify Modal (identify.js loads on first use) ---------------
+ // --- Viewer Identify Modal (identify.js loads on first use)
  let identify = null;
  const identifyModalOpen = () => !!identify && identify.isOpen();
  function openIdentifyModal(videoId, triggerEl) {
@@ -3886,6 +3947,13 @@
    el.upNextCancel.addEventListener('click', dismissUpNext);
    el.upNextPlay.addEventListener('click', () => playUpNext());
    $('#player-fs-btn').addEventListener('click', toggleFullscreen);
+   if ($('#player-pip-btn')) {
+    $('#player-pip-btn').addEventListener('click', togglePip);
+    syncPipButton();
+    video.addEventListener('enterpictureinpicture', syncPipButton);
+    video.addEventListener('leavepictureinpicture', syncPipButton);
+    video.addEventListener('webkitpresentationmodechanged', syncPipButton);
+   }
    $('#btn-play-pause').addEventListener('click', togglePlayPause);
    $('#btn-rewind').addEventListener('click', () => seekBy(-SEEK_SMALL));
    $('#btn-forward').addEventListener('click', () => seekBy(SEEK_SMALL));

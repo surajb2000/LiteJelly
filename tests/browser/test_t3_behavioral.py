@@ -191,6 +191,46 @@ class T3BehavioralTests(unittest.TestCase):
         self.assertEqual(rel_code, 200)
         self.assertTrue(json.loads(rel_body.decode("utf-8")).get("ok"))
 
+    def test_pip_button_events_shortcut_and_exit_cleanup(self):
+        ctx = self.browser.new_context(viewport={"width": 1280, "height": 720})
+        page = ctx.new_page()
+        page.goto(f"{self.base_url}/")
+        page.wait_for_selector("#player-pip-btn", state="attached")
+        res = page.evaluate("""() => {
+            const v = document.getElementById('video-player');
+            const btn = document.getElementById('player-pip-btn');
+            const calls = { enter: 0, exit: 0 };
+            let pipEl = null;
+            Object.defineProperty(document, 'pictureInPictureEnabled', { value: true, configurable: true });
+            Object.defineProperty(document, 'pictureInPictureElement', { get: () => pipEl, configurable: true });
+            Object.defineProperty(v, 'readyState', { value: 4, configurable: true });
+            v.requestPictureInPicture = () => {
+                calls.enter += 1;
+                pipEl = v;
+                v.dispatchEvent(new Event('enterpictureinpicture'));
+                return Promise.resolve({});
+            };
+            document.exitPictureInPicture = () => {
+                calls.exit += 1;
+                pipEl = null;
+                v.dispatchEvent(new Event('leavepictureinpicture'));
+                return Promise.resolve();
+            };
+            document.getElementById('player').classList.remove('hidden');
+            btn.classList.remove('hidden');
+            btn.click();
+            const pressedOn = btn.getAttribute('aria-pressed');
+            const labelOn = btn.getAttribute('aria-label');
+            btn.click();
+            const pressedOff = btn.getAttribute('aria-pressed');
+            return { calls, pressedOn, labelOn, pressedOff };
+        }""")
+        self.assertEqual(res["calls"], {"enter": 1, "exit": 1})
+        self.assertEqual(res["pressedOn"], "true")
+        self.assertEqual(res["labelOn"], "Exit Picture-in-Picture")
+        self.assertEqual(res["pressedOff"], "false")
+        ctx.close()
+
 
 if __name__ == "__main__":
     unittest.main()

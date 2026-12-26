@@ -1,12 +1,12 @@
-/* ==========================================================================
+/*
    LiteJelly Design System Tokens ("Cinema Obsidian")
    Single source of truth for colors, surfaces, seeds, typography,
    4px/8px spacing grid, radii, shadows, z-layers, and motion curves.
    Shared across Library/TV (/), User Settings (/user), and Admin (/admin).
    Zero external URLs; modern evergreen browser baseline (Chrome/Edge 90+, Firefox 90+, Safari 15+).
-   ========================================================================== */
+ */
 
-/* --- 1. Bundled Typography (Self-Hosted SIL OFL 1.1 Variable WOFF2) ------ */
+/* 1. Bundled Typography (Self-Hosted SIL OFL 1.1 Variable WOFF2) */
 @font-face {
   font-family: "Instrument Sans";
   font-style: normal;
@@ -29,7 +29,7 @@
   src: url("/static/fonts/SplineSansMono.woff2") format("woff2");
 }
 
-/* --- 2. Core Primitives & Default Theme (Obsidian + Sky) ------------------ */
+/* 2. Core Primitives & Default Theme (Obsidian + Sky) */
 :root {
   color-scheme: dark;
 
@@ -216,12 +216,12 @@
 *::-webkit-scrollbar-thumb { background: var(--surface-highest); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
 *::-webkit-scrollbar-thumb:hover { background: var(--text-muted); border: 2px solid transparent; background-clip: content-box; }
 
-/* --- 3. Surface Variants -------------------------------------------------- */
+/* 3. Surface Variants */
 [data-theme="oled"]{color-scheme:dark;--bg:#000;--surface-lowest:#000;--surface-low:#0a0c10;--card-bg:#11141a;--card-hover:#191e26;--surface-highest:#232934;--glass-bg:rgba(0,0,0,.88);--scrim-edge:rgba(0,0,0,.98);--scrim-mid:rgba(0,0,0,.68);}
 [data-theme="slate"]{color-scheme:dark;--bg:#121923;--surface-lowest:#0c121a;--surface-low:#182230;--card-bg:#1e2a3b;--card-hover:#27364b;--surface-highest:#31435c;--card-border:rgba(148,163,184,.22);--glass-bg:rgba(18,25,35,.88);--scrim-edge:rgba(18,25,35,.97);--scrim-mid:rgba(18,25,35,.6);}
 [data-theme="daylight"]{color-scheme:light;--bg:#f5faff;--surface-lowest:#fff;--surface-low:#eff4f9;--card-bg:#eaeef3;--card-hover:#e4e9ee;--surface-highest:#dee3e8;--card-border:rgba(189,200,209,.85);--border-subtle:rgba(15,23,42,.08);--border-strong:rgba(15,23,42,.22);--hover-bg:rgba(15,23,42,.05);--hover-bg-strong:rgba(15,23,42,.1);--image-outline:rgba(0,0,0,.1);--scrollbar-thumb:rgba(15,23,42,.18);--scrollbar-thumb-hover:rgba(15,23,42,.34);--text-primary:#171c20;--text-secondary:#3e484f;--text-muted:#535d64;--accent:#0369a1;--accent-secondary:#4f46e5;--accent-ink:#fff;--accent-glow:rgba(3,105,161,.24);--accent-tint:rgba(3,105,161,.12);--accent-tint-strong:rgba(3,105,161,.2);--accent-badge-bg:#dbeafe;--accent-badge-fg:#0369a1;--ok:#116932;--ok-surface:rgba(17,105,50,.12);--ok-border:rgba(17,105,50,.42);--warn:#92400e;--warn-surface:rgba(146,64,14,.12);--warn-border:rgba(146,64,14,.4);--warn-text:#78350f;--danger:#ba1a1a;--danger-surface:rgba(186,26,26,.1);--danger-border:rgba(186,26,26,.35);--danger-text:#991b1b;--watched-color:#92400e;--log-bg:#fff;--log-warn:#92400e;--log-err:#ba1a1a;--log-debug:#535d64;--glass-bg:rgba(245,250,255,.92);--glass-bar-sticky:rgba(248,250,252,.94);--glass-border:rgba(189,200,209,.7);--scrim-edge:rgba(245,250,255,.98);--scrim-mid:rgba(245,250,255,.88);--accent-specular:rgba(3,105,161,.36);--ambient-secondary:rgba(189,229,255,.32);--scrim-hero-x:linear-gradient(90deg,rgba(245,250,255,.97) 0%,rgba(245,250,255,.9) 26%,rgba(245,250,255,.72) 48%,rgba(245,250,255,.34) 68%,rgba(245,250,255,0) 100%);--scrim-hero-y:linear-gradient(0deg,rgba(245,250,255,.88) 0%,rgba(245,250,255,.4) 28%,rgba(245,250,255,0) 100%);--shadow-sm:0 2px 8px rgba(15,23,42,.08);--shadow-md:0 10px 24px rgba(15,23,42,.12);--shadow-lg:0 18px 42px rgba(15,23,42,.16);--shadow-overlay:0 22px 54px rgba(15,23,42,.2);}
 
-/* --- 4. Material You Seed Presets ----------------------------------------- */
+/* 4. Material You Seed Presets */
 [data-seed="sky"]{--accent:#38bdf8;--accent-secondary:#818cf8;--accent-ink:#00354a;--accent-glow:rgba(56,189,248,.32);--accent-tint:rgba(56,189,248,.14);--accent-specular:rgba(56,189,248,.58);}
 [data-seed="amber"]{--accent:#f59e0b;--accent-secondary:#f97316;--accent-ink:#04121f;--accent-glow:rgba(245,158,11,.35);--accent-tint:rgba(245,158,11,.16);--accent-specular:rgba(245,158,11,.55);}
 [data-seed="rose"]{--accent:#fb7185;--accent-secondary:#ec4899;--accent-ink:#04121f;--accent-glow:rgba(251,113,133,.35);--accent-tint:rgba(251,113,133,.16);--accent-specular:rgba(251,113,133,.55);}
@@ -237,7 +237,7 @@
 [data-theme="daylight"][data-seed="violet"]{--accent:#6d28d9;--accent-secondary:#7c3aed;--accent-ink:#ffffff;--accent-glow:rgba(109,40,217,.24);--accent-tint:rgba(109,40,217,.12);--accent-specular:rgba(109,40,217,.36);}
 [data-theme="daylight"][data-seed="cobalt"]{--accent:#1d4ed8;--accent-secondary:#2563eb;--accent-ink:#ffffff;--accent-glow:rgba(29,78,216,.24);--accent-tint:rgba(29,78,216,.12);--accent-specular:rgba(29,78,216,.36);}
 
-/* --- 5. Adaptive Device Profiles (Phone / Desktop / 10-Foot TV) ----------- */
+/* 5. Adaptive Device Profiles (Phone / Desktop / 10-Foot TV) */
 [data-profile="phone"] {
   --fs-title: 1.75rem;
   --fs-card: 0.875rem;
@@ -270,7 +270,7 @@
   }
 }
 
-/* --- 6. Shared View Transitions, Reveals & Reduced Motion Floor ----------- */
+/* 6. Shared View Transitions, Reveals & Reduced Motion Floor */
 @keyframes lj-vt-in-fwd { from { opacity: 0; transform: translateX(var(--distance-base)); } to { opacity: 1; transform: none; } }
 @keyframes lj-vt-out-fwd { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(calc(var(--distance-base) * -1)); } }
 @keyframes lj-vt-in-back { from { opacity: 0; transform: translateX(calc(var(--distance-base) * -1)); } to { opacity: 1; transform: none; } }
@@ -347,7 +347,7 @@ html.lj-theme-switching *, html.lj-theme-switching *::before, html.lj-theme-swit
 [data-theme="daylight"] .series-back{border-color:var(--border-strong);background:var(--surface-lowest);color:var(--text-primary);}
 [data-profile="phone"] .series-back{min-width:48px;min-height:48px;}
 
-/* --- 7. Shared Stitch Obsidian Polish & UI Craft Primitives --------------- */
+/* 7. Shared Stitch Obsidian Polish & UI Craft Primitives */
 .ambient-glow{position:fixed;inset:0;pointer-events:none;z-index:0;background:radial-gradient(ellipse 68% 42% at 50% -6%,var(--accent-tint),transparent 68%),radial-gradient(circle 420px at 92% 96%,var(--ambient-secondary),transparent 70%);}
 .lj-specular-top{position:relative;overflow:hidden;}
 .lj-specular-top::before{content:"";position:absolute;inset:0 0 auto 0;height:1px;pointer-events:none;z-index:15;background:linear-gradient(90deg,transparent 0%,var(--accent-specular) 50%,transparent 100%);}
