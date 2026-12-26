@@ -355,7 +355,7 @@ html.lj-theme-switching *, html.lj-theme-switching *::before, html.lj-theme-swit
 .lj-img-outline{outline:1px solid var(--image-outline);outline-offset:-1px;}
 .lj-online-pill{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:var(--radius-pill);background:var(--surface-low);border:1px solid var(--card-border);font-family:var(--font-mono);font-size:.78rem;color:var(--text-secondary);white-space:nowrap;}
 .lj-online-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok-border);flex:0 0 auto;}
-.lj-site-footer{position:relative;z-index:1;width:100%;border-top:1px solid var(--card-border);margin-top:var(--space-8);padding:var(--space-5) var(--safe-x);}
+.lj-site-footer{position:relative;z-index:1;width:100%;border-top:1px solid var(--card-border);margin-top:var(--space-4);padding:var(--space-5) var(--safe-x);}
 .lj-site-footer-inner{max-width:var(--container-max);margin:0 auto;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-3);}
 .lj-version-label{font-family:var(--font-mono);font-variant-numeric:slashed-zero tabular-nums;font-size:.8rem;color:var(--text-muted);}
 body.playing .lj-site-footer,body.auth-screen .lj-site-footer{display:none;}
@@ -368,8 +368,6 @@ body.playing .lj-site-footer,body.auth-screen .lj-site-footer{display:none;}
 .lj-eq.is-paused span{animation:none;transform:scaleY(.4);}
 
 /* Shared account menu dropdown across /, /music, /books, and /extensions. */
-.account-caret{margin-left:6px;opacity:0.72;transition:transform var(--duration-fast) var(--ease-standard);}
-.account-chip[aria-expanded="true"] .account-caret{transform:rotate(180deg);}
 .user-menu-wrap{position:relative;}
 .user-menu{position:absolute;top:calc(100% + 10px);right:0;min-width:244px;padding:6px;border-radius:var(--radius-md);background:var(--surface-low);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--card-border);box-shadow:var(--shadow-lg);z-index:var(--z-dropdown);display:flex;flex-direction:column;overscroll-behavior:contain;transform-origin:top right;opacity:1;transform:translateY(0) scale(1);transition:opacity var(--duration-normal) var(--ease-smooth-out),transform var(--duration-normal) var(--ease-smooth-out);}
 .user-menu.hidden{display:none;}
@@ -392,8 +390,8 @@ body.playing .lj-site-footer,body.auth-screen .lj-site-footer{display:none;}
 [data-profile="tv"] .user-menu-admin{display:none !important;}
 
 /* Shared hero action buttons across Home (/), Series Detail, and Music (/music). */
-.hero-play,.hero-browse{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-family:inherit;font-size:var(--fs-control);font-weight:700;line-height:1.2;white-space:nowrap;padding:11px 22px;border-radius:var(--radius-sm);cursor:pointer;transition:transform var(--duration-fast) var(--ease-standard),box-shadow var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard);}
-.hero-play{background:var(--accent);border:2px solid var(--accent);color:var(--accent-ink);box-shadow:var(--shadow-accent);}
+.hero-play,.hero-browse{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:112px;min-height:42px;font-family:inherit;font-size:var(--fs-control);font-weight:700;line-height:1.2;white-space:nowrap;padding:10px 22px;border-radius:var(--radius-sm);cursor:pointer;transition:transform var(--duration-fast) var(--ease-standard),box-shadow var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard);}
+.hero-play{background:var(--accent);border:1px solid var(--accent);color:var(--accent-ink);box-shadow:var(--shadow-accent);}
 .hero-browse{background:var(--card-bg);border:1px solid var(--border-strong);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:var(--text-primary);}
 [data-theme="daylight"] .hero-browse{border-color:var(--border-strong);background:var(--surface-lowest);color:var(--text-primary);}
 .hero-play:focus,.hero-browse:focus,.hero-play:focus-visible,.hero-browse:focus-visible{outline:none;box-shadow:var(--shadow-focus);}

@@ -700,7 +700,8 @@
    loadHeroPlot(video);
 
    const target = video.series_id ? firstEpisodeOf(video.series_id) : video;
-   el.heroPlay.textContent = video.series_id ? '\u25b6  Play first episode' : '\u25b6  Play';
+   el.heroPlay.textContent = '\u25b6  Play';
+   el.heroPlay.setAttribute('aria-label', video.series_id ? 'Play first episode' : 'Play');
    el.heroPlay.onclick = () => openVideo(target.id);
 
    el.heroBrowse.classList.toggle('hidden', !video.series_id && video.category !== 'movies');

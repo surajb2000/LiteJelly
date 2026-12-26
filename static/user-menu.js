@@ -47,6 +47,7 @@
     anchor.setAttribute('aria-haspopup', 'menu');
     anchor.setAttribute('aria-expanded', 'false');
     anchor.setAttribute('aria-controls', 'user-menu');
+    anchor.setAttribute('aria-label', 'User menu: ' + name);
     anchor.setAttribute('role', 'button');
 
     var menu = document.createElement('div');

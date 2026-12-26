@@ -1065,13 +1065,9 @@
    av.className = 'account-avatar';
    av.setAttribute('aria-hidden', 'true');
    av.textContent = text.slice(0, 1).toUpperCase();
-   const nameSpan = document.createElement('span');
-   nameSpan.textContent = text;
-   const caret = document.createElement('span');
-   caret.className = 'account-caret';
-   caret.setAttribute('aria-hidden', 'true');
-   caret.textContent = '\u25be';
-   el.accountBtn.replaceChildren(av, nameSpan, caret);
+   el.accountBtn.replaceChildren(av);
+   el.accountBtn.setAttribute('aria-label', 'User menu: ' + text);
+   el.accountBtn.title = text + ' — Account menu';
    el.accountBtn.classList.remove('hidden');
    if (el.userMenuName) el.userMenuName.textContent = text;
    if (el.userMenuSub) el.userMenuSub.textContent = sub || '';
