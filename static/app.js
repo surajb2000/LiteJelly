@@ -3581,7 +3581,6 @@
    el.heroImage = $('#hero-image');
    el.heroPoster = $('.hero-poster');
    el.heroPosterImg = $('#hero-poster-img');
-   el.heroEyebrow = $('#hero-eyebrow');
    el.heroTitle = $('#hero-title');
    el.heroMeta = $('#hero-meta');
    el.heroPlot = $('#hero-plot');

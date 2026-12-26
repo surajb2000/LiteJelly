@@ -685,13 +685,6 @@
    state.heroVideoId = video.id;
    try { sessionStorage.setItem('lj_hero_last', video.id); } catch (e) {}
    el.hero.classList.remove('hidden');
-   // Honest eyebrow label (never claims taste-based recommendation).
-   const baseEyebrow = slide.rewatch ? 'Watch it again'
-    : (video.series_id ? 'Show you have not started'
-     : (video.category === 'unrecognized' ? 'Unrecognized file' : 'Film you have not started'));
-   el.heroEyebrow.textContent = total > 1
-    ? baseEyebrow + ' \u00b7 Slide ' + (idx + 1) + ' of ' + total
-    : baseEyebrow;
    el.heroTitle.textContent = video.title || video.name;
 
    const rating = video.imdb_rating != null ? video.imdb_rating : video.rating;
@@ -752,19 +745,8 @@
    heroControlsBound = true;
    const prev = document.getElementById('hero-prev');
    const next = document.getElementById('hero-next');
-   const shuf = document.getElementById('hero-shuffle');
    if (prev) prev.addEventListener('click', () => { showHeroSlide(heroIndex - 1); startHeroTimer(); });
    if (next) next.addEventListener('click', () => { showHeroSlide(heroIndex + 1); startHeroTimer(); });
-   if (shuf) shuf.addEventListener('click', () => {
-    if (heroSlides.length <= 1) return;
-    let pick = heroIndex;
-    for (let tries = 0; tries < 4 && pick === heroIndex; tries++) {
-     pick = Math.floor(Math.random() * heroSlides.length);
-    }
-    if (pick === heroIndex) pick = (heroIndex + 1) % heroSlides.length;
-    showHeroSlide(pick);
-    startHeroTimer();
-   });
   }
 
   function renderHero(pool) {

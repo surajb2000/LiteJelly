@@ -104,40 +104,38 @@ class T3BehavioralTests(unittest.TestCase):
         ctx.close()
 
     def test_hero_carousel_navigation_and_dot_jump(self):
-        import re
-
         ctx = self.browser.new_context(viewport={"width": 1280, "height": 720})
         page = ctx.new_page()
         page.goto(f"{self.base_url}/")
         expect(page.locator("#hero-carousel-bar")).to_be_visible()
         expect(page.locator("#rails .card").first).to_be_visible()
         page.wait_for_timeout(450)
-        self.assertEqual(page.locator("#hero-dots .hero-dot").count(), 3)
+        dots = page.locator("#hero-dots .hero-dot")
+        self.assertEqual(dots.count(), 3)
 
-        def current_slide() -> int:
-            txt = page.locator("#hero-eyebrow").inner_text()
-            m = re.search(r"Slide\s+(\d+)\s+of\s+3", txt)
-            self.assertIsNotNone(m, f"Unexpected hero eyebrow: {txt!r}")
-            return int(m.group(1))
+        def active_idx() -> int:
+            for i in range(3):
+                if dots.nth(i).get_attribute("aria-selected") == "true":
+                    return i
+            self.fail("No active hero dot found")
 
-        s1 = current_slide()
+        s1 = active_idx()
         title_1 = page.locator("#hero-title").inner_text()
 
         page.click("#hero-next")
-        expected_next = (s1 % 3) + 1
-        expect(page.locator("#hero-eyebrow")).to_contain_text(f"Slide {expected_next} of 3")
+        expected_next = (s1 + 1) % 3
+        expect(dots.nth(expected_next)).to_have_attribute("aria-selected", "true")
         title_2 = page.locator("#hero-title").inner_text()
         self.assertNotEqual(title_1, title_2)
-        self.assertIn("is-active", page.locator("#hero-dots .hero-dot").nth(expected_next - 1).get_attribute("class") or "")
+        self.assertIn("is-active", dots.nth(expected_next).get_attribute("class") or "")
 
-        target_idx = (expected_next % 3)  # 0-based index of the remaining slide
-        page.locator("#hero-dots .hero-dot").nth(target_idx).click()
-        expect(page.locator("#hero-eyebrow")).to_contain_text(f"Slide {target_idx + 1} of 3")
-        self.assertIn("is-active", page.locator("#hero-dots .hero-dot").nth(target_idx).get_attribute("class") or "")
+        target_idx = (expected_next + 1) % 3
+        dots.nth(target_idx).click()
+        expect(dots.nth(target_idx)).to_have_attribute("aria-selected", "true")
+        self.assertIn("is-active", dots.nth(target_idx).get_attribute("class") or "")
 
         page.click("#hero-prev")
-        expected_prev = expected_next
-        expect(page.locator("#hero-eyebrow")).to_contain_text(f"Slide {expected_prev} of 3")
+        expect(dots.nth(expected_next)).to_have_attribute("aria-selected", "true")
         ctx.close()
 
     def test_real_ffmpeg_hls_seek_and_release(self):
