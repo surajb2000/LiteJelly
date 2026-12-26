@@ -99,6 +99,9 @@
   }
 
   async function apiPost(url, payload) {
+    if (window.LiteJelly && window.LiteJelly.shell && window.LiteJelly.shell.apiPost) {
+      return window.LiteJelly.shell.apiPost(url, payload);
+    }
     const resp = await fetch(url, {
       method: 'POST',
       credentials: 'same-origin',

@@ -6,7 +6,7 @@ import hashlib
 from http import HTTPStatus
 from pathlib import Path
 
-from .books import read_cbz_page_bytes, render_pdf_cover
+from .books import pdf_renderer_available, read_cbz_page_bytes, render_pdf_cover
 from .paths import prune_cache_bytes, resolve_within
 from .streaming import content_disposition_attachment, serve_file_range
 
@@ -62,10 +62,13 @@ class BookRoutes:
         items = []
         series_map: dict[str, dict] = {}
         continue_reading = []
+        pdf_ok = pdf_renderer_available() if any(b.format == "pdf" for b in allowed) else False
         for book in allowed:
             data = book.to_dict()
             prog = progress_map.get(book.id)
             data["progress"] = prog
+            if book.format == "pdf":
+                data["pdf_render_available"] = pdf_ok
             items.append(data)
             if prog and not prog.get("finished") and prog.get("page_number", 0) > 0:
                 continue_reading.append(data)
@@ -107,6 +110,8 @@ class BookRoutes:
         data = book.to_dict()
         data["progress"] = h.app.progress.get_book_progress(profile, book.id)
         data["bookmarks"] = h.app.progress.list_book_bookmarks(profile, book.id)
+        if book.format == "pdf":
+            data["pdf_render_available"] = pdf_renderer_available()
         if book.format == "epub":
             titles = list(getattr(book, "chapter_titles", ()) or ())
             data["toc"] = [
@@ -208,6 +213,34 @@ class BookRoutes:
             page_num = int(query.get("page", ["1"])[0] or 1)
         except ValueError:
             h.send_api_error(HTTPStatus.BAD_REQUEST, "Invalid page number")
+            return
+        if book.format == "pdf":
+            cache_dir = h.app.config.cache_dir / "book_pages"
+            cached_png = cache_dir / f"{book.id}_{page_num}.png"
+            if cached_png.is_file():
+                try:
+                    h.send_bytes(cached_png.read_bytes(), content_type="image/png", cache_control="private, max-age=86400")
+                    return
+                except OSError:
+                    pass
+            if not pdf_renderer_available():
+                h.send_api_error(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    "No PDF renderer installed on the server. Install poppler-utils (pdftoppm), pypdfium2, or PyMuPDF.",
+                )
+                return
+            res = h.app.books.read_page(book, page_num)
+            if res is None:
+                h.send_api_error(HTTPStatus.NOT_FOUND, "Page not found")
+                return
+            payload, mime = res
+            try:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                cached_png.write_bytes(payload)
+                prune_cache_bytes(cache_dir, BOOK_COVER_CACHE_BYTES)
+            except OSError:
+                pass
+            h.send_bytes(payload, content_type=mime, cache_control="private, max-age=86400")
             return
         res = h.app.books.read_page(book, page_num)
         if res is None:

@@ -235,19 +235,57 @@ def estimate_pdf_pages(path: Path) -> int:
     return max(1, len(matches)) if matches else 1
 
 
-def render_pdf_cover(pdf_path: Path) -> tuple[bytes, str] | None:
-    """Render page 1 of a PDF to PNG/JPEG using the best available tool, or embedded JPEG fallback."""
-    if not pdf_path.is_file():
+def pdf_renderer_available() -> bool:
+    """Return True if an optional PDF page renderer (Python lib or CLI tool) is available."""
+    for mod in ("pypdfium2", "fitz"):
+        try:
+            __import__(mod)
+            return True
+        except ImportError:
+            continue
+    return any(shutil.which(cmd) for cmd in ("pdftoppm", "gs", "mutool"))
+
+
+def get_pdf_page_count(path: Path) -> int:
+    """Return exact PDF page count via pypdfium2/fitz when available, else stdlib estimate."""
+    if path.is_file():
+        try:
+            import pypdfium2 as pdfium  # type: ignore[import-not-found]
+            doc = pdfium.PdfDocument(str(path))
+            try:
+                return max(1, len(doc))
+            finally:
+                doc.close()
+        except Exception:
+            pass
+        try:
+            import fitz  # type: ignore[import-not-found]
+            doc = fitz.open(str(path))
+            try:
+                return max(1, len(doc))
+            finally:
+                doc.close()
+        except Exception:
+            pass
+    return estimate_pdf_pages(path)
+
+
+def render_pdf_page(pdf_path: Path, page_number: int = 1, max_dim: int = 1400) -> tuple[bytes, str] | None:
+    """Render a 1-based PDF page to PNG bytes using the best available optional renderer."""
+    if not pdf_path.is_file() or page_number < 1:
         return None
+    idx = page_number - 1
     # 1. Optional pypdfium2
     try:
         import io
         import pypdfium2 as pdfium  # type: ignore[import-not-found]
         doc = pdfium.PdfDocument(str(pdf_path))
         try:
-            if len(doc) > 0:
-                page = doc[0]
-                bmp = page.render(scale=1.2)
+            if idx < len(doc):
+                page = doc[idx]
+                pw, ph = page.get_size()
+                scale = max(0.5, min(2.4, float(max_dim) / max(1.0, float(max(pw, ph)))))
+                bmp = page.render(scale=scale)
                 pil_img = bmp.to_pil()
                 buf = io.BytesIO()
                 pil_img.save(buf, format="PNG")
@@ -261,8 +299,9 @@ def render_pdf_cover(pdf_path: Path) -> tuple[bytes, str] | None:
         import fitz  # type: ignore[import-not-found]
         doc = fitz.open(str(pdf_path))
         try:
-            if len(doc) > 0:
-                pix = doc[0].get_pixmap(dpi=110)
+            if idx < len(doc):
+                dpi = 144 if max_dim >= 1000 else 110
+                pix = doc[idx].get_pixmap(dpi=dpi)
                 return pix.tobytes("png"), "image/png"
         finally:
             doc.close()
@@ -275,36 +314,38 @@ def render_pdf_cover(pdf_path: Path) -> tuple[bytes, str] | None:
     if pdftoppm or gs or mutool:
         try:
             with tempfile.TemporaryDirectory() as tmp:
-                out_png = Path(tmp) / "cover.png"
+                out_png = Path(tmp) / "page.png"
+                p_str = str(page_number)
+                dpi = "144" if max_dim >= 1000 else "110"
                 if pdftoppm:
-                    prefix = str(Path(tmp) / "cover")
+                    prefix = str(Path(tmp) / "page")
                     subprocess.run(
-                        [pdftoppm, "-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "560", str(pdf_path), prefix],
+                        [pdftoppm, "-png", "-f", p_str, "-l", p_str, "-singlefile", "-scale-to", str(max_dim), str(pdf_path), prefix],
                         stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
-                        timeout=15,
+                        timeout=20,
                         creationflags=_NO_WINDOW,
                         check=False,
                     )
                 elif gs:
                     subprocess.run(
                         [gs, "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=png16m",
-                         "-dFirstPage=1", "-dLastPage=1", "-r110", f"-sOutputFile={out_png}", str(pdf_path)],
+                         f"-dFirstPage={p_str}", f"-dLastPage={p_str}", f"-r{dpi}", f"-sOutputFile={out_png}", str(pdf_path)],
                         stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
-                        timeout=15,
+                        timeout=20,
                         creationflags=_NO_WINDOW,
                         check=False,
                     )
                 elif mutool:
                     subprocess.run(
-                        [mutool, "draw", "-o", str(out_png), "-r", "110", str(pdf_path), "1"],
+                        [mutool, "draw", "-o", str(out_png), "-r", dpi, str(pdf_path), p_str],
                         stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
-                        timeout=15,
+                        timeout=20,
                         creationflags=_NO_WINDOW,
                         check=False,
                     )
@@ -312,7 +353,17 @@ def render_pdf_cover(pdf_path: Path) -> tuple[bytes, str] | None:
                     return out_png.read_bytes(), "image/png"
         except (OSError, subprocess.SubprocessError):
             pass
-    # 4. Pure-stdlib embedded JPEG cover stream fallback
+    return None
+
+
+def render_pdf_cover(pdf_path: Path) -> tuple[bytes, str] | None:
+    """Render page 1 of a PDF to PNG/JPEG using the best available tool, or embedded JPEG fallback."""
+    rendered = render_pdf_page(pdf_path, 1, max_dim=560)
+    if rendered is not None:
+        return rendered
+    if not pdf_path.is_file():
+        return None
+    # Pure-stdlib embedded JPEG cover stream fallback
     try:
         with pdf_path.open("rb") as fh:
             head = fh.read(MAX_PDF_SCAN_BYTES)
@@ -1082,7 +1133,7 @@ class BookLibrary:
                                 description="",
                                 format="pdf",
                                 kind="book",
-                                page_count=estimate_pdf_pages(full),
+                                page_count=get_pdf_page_count(full),
                                 size=stat_info.st_size,
                                 mtime=stat_info.st_mtime,
                                 folder=str(Path(rel).parent.as_posix()) if "/" in rel else "",
@@ -1174,7 +1225,11 @@ class BookLibrary:
         return found
 
     def read_page(self, book: BookItem, page_number: int) -> tuple[bytes, str] | None:
-        """Read a 1-based page number from a CBZ item."""
+        """Read a 1-based page number from a CBZ or PDF item."""
+        if book.format == "pdf":
+            if int(page_number) < 1 or int(page_number) > max(1, book.page_count):
+                return None
+            return render_pdf_page(Path(book.path), int(page_number))
         if book.format != "cbz":
             return None
         idx = int(page_number) - 1

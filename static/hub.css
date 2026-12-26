@@ -1,0 +1,25 @@
+/* Shared hub primitives for /music, /books, and /extensions (keeps / payload lean). */
+@keyframes lj-spin{to{transform:rotate(360deg);}}
+.icon-btn.is-spinning svg{animation:lj-spin var(--duration-spin) var(--ease-linear) infinite;}
+.account-name{display:none;}
+.music-gate,.books-gate{max-width:480px;margin-top:8vh;}
+.music-panel,.books-panel{padding:var(--space-6);border-radius:var(--radius-md);background:var(--card-bg);border:1px solid var(--card-border);}
+.music-empty,.books-empty{text-align:center;padding:48px 24px;}
+.music-filter-chip,.books-filter-chip{display:inline-flex;align-items:center;padding:6px 14px;min-height:34px;border-radius:var(--radius-pill);border:1px solid var(--card-border);background:var(--surface-low);color:var(--text-secondary);font:600 var(--fs-meta)/1 var(--font-stack);cursor:pointer;white-space:nowrap;transition:background-color var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard);}
+.music-filter-chip.is-active,.books-filter-chip.is-active{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);}
+.music-filter-chip:focus-visible,.books-filter-chip:focus-visible{outline:none;box-shadow:var(--shadow-focus);}
+.music-seg,.books-seg{display:inline-flex;align-items:center;padding:var(--space-1);gap:var(--space-1);border-radius:var(--radius-pill);background:var(--surface-low);border:1px solid var(--card-border);}
+.music-seg .pill-glider,.books-seg .pill-glider{background:var(--accent);box-shadow:0 0 14px var(--accent-glow);}
+.music-tab,.books-tab{display:inline-flex;align-items:center;min-height:36px;border:0;background:none;color:var(--text-secondary);font:600 var(--fs-control)/1 var(--font-stack);padding:6px 16px;border-radius:var(--radius-pill);cursor:pointer;white-space:nowrap;transition:color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard);}
+.music-tab.active,.books-tab.active{background:var(--accent);color:var(--accent-ink);}
+.music-seg.pill-glider-host > .music-tab.active,.books-seg.pill-glider-host > .books-tab.active{background:transparent;}
+.music-btn,.books-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 16px;min-height:40px;border-radius:var(--radius-pill);border:1px solid var(--card-border);background:var(--card-bg);color:var(--text-primary);font:600 var(--fs-control)/1 var(--font-stack);cursor:pointer;white-space:nowrap;transition:background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard);}
+.music-btn:not(:disabled):active,.books-btn:not(:disabled):active{transform:scale(0.96);}
+.music-btn.primary,.books-btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent;box-shadow:0 0 14px var(--accent-glow);}
+.music-btn.danger,.books-btn.danger{color:var(--danger);border-color:var(--danger-border);background:var(--danger-surface);}
+.music-btn:focus-visible,.books-btn:focus-visible,.music-tab:focus-visible,.books-tab:focus-visible{outline:none;box-shadow:var(--shadow-focus);}
+@media (hover: hover){
+  .music-tab:hover,.books-tab:hover{color:var(--text-primary);}
+  .music-btn:hover,.books-btn:hover{border-color:var(--text-muted);}
+}
+@media (prefers-reduced-motion: reduce){.icon-btn.is-spinning svg{animation:none;}}

@@ -638,6 +638,7 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
 
     def test_batch1_ui_polish_rules(self):
         css = read("style.css")
+        all_css = read("tokens.css") + "\n" + css
         admin_css = read("admin.css")
         subs = read("subtitles.js")
         lib_view = read("library-view.js")
@@ -646,7 +647,7 @@ class UiAccessibilityAndPolishTests(unittest.TestCase):
         self.assertIn('[data-profile="phone"] .osd-controls-row{flex-wrap:nowrap;overflow-x:auto', css)
         self.assertIn('[data-profile="phone"] .progress-wrap{height:36px;}', css)
         self.assertIn('[data-profile="tv"] .viewer-btn,[data-profile="tv"] .account-chip', css)
-        self.assertIn('[data-profile="tv"] .user-menu-admin', css)
+        self.assertIn('[data-profile="tv"] .user-menu-admin', all_css)
         self.assertIn("white-space:nowrap", css)
         self.assertIn(".account-panel{max-width:540px;}", css)
         self.assertIn("Set up in Admin", subs)

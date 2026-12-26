@@ -258,6 +258,18 @@
     return label;
   }
 
+  function clear(n) { while (n && n.firstChild) n.removeChild(n.firstChild); }
+  function setText(n, v) { if (n) n.textContent = v == null ? '' : String(v); }
+  function apiReq(url, opts) {
+    return fetch(url, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, status: r.status, data: d }; });
+    });
+  }
+  function apiGet(url) { return apiReq(url, { credentials: 'same-origin' }); }
+  function apiPost(url, body) {
+    return apiReq(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-LiteJelly-Request': '1' }, body: JSON.stringify(body || {}) });
+  }
+
   window.LiteJelly = window.LiteJelly || {};
   window.LiteJelly.shell = {
     SEED_HEX: SEED_HEX,
@@ -270,6 +282,10 @@
     initHeaderNav: initHeaderNav,
     formatTime: formatTime,
     installSpatialNav: installSpatialNav,
-    setServerFooter: setServerFooter
+    setServerFooter: setServerFooter,
+    clear: clear,
+    setText: setText,
+    apiGet: apiGet,
+    apiPost: apiPost
   };
 })();

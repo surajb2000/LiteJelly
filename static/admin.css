@@ -198,25 +198,6 @@ h2 {
   .gate-pair { grid-template-columns: 1fr; }
 }
 .mono-input { font-family: var(--font-mono) !important; }
-.input-icon-wrap { position: relative; display: flex; align-items: center; }
-.input-leading-icon { position: absolute; left: var(--space-3); color: var(--text-muted); pointer-events: none; z-index: 1; }
-.pw-toggle-btn {
-  position: absolute;
-  right: 6px;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: color var(--duration-instant) var(--ease-standard),
-              transform var(--duration-instant) var(--ease-standard);
-}
-.pw-toggle-btn:focus { color: var(--text); outline: none; }
 
 .setup-footer {
   display: flex;
@@ -1004,7 +985,6 @@ input[readonly] { color: var(--muted); }
 
 @media (hover: hover) {
   .link:hover { text-decoration: underline; }
-  .pw-toggle-btn:hover { color: var(--text); }
   .tab:hover { color: var(--text); }
   .btn:hover { border-color: var(--accent); background: var(--hover-bg); }
   .btn.primary:hover { background: var(--accent); border-color: var(--accent); filter: brightness(1.08); }

@@ -50,6 +50,8 @@
   function $(id) { return document.getElementById(id); }
 
   function clear(node) {
+    var sh = shell();
+    if (sh && sh.clear) { sh.clear(node); return; }
     while (node && node.firstChild) { node.removeChild(node.firstChild); }
   }
 
@@ -1208,8 +1210,7 @@
   function syncBookmarkButton() {
     var btn = $('reader-bookmark-btn');
     if (!btn) { return; }
-    var isPdf = state.book && state.book.format === 'pdf';
-    btn.hidden = !state.book || isPdf;
+    btn.hidden = !state.book;
     var active = !!findBookmarkForPage(state.page);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     btn.setAttribute('title', active ? 'Remove bookmark' : 'Bookmark');
@@ -1329,7 +1330,7 @@
     state.bookmarks = [];
     state.toc = [];
     syncBookmarkButton();
-    if (!book || book.format === 'pdf') { return; }
+    if (!book) { return; }
     fetch('/api/books/info?id=' + encodeURIComponent(book.id), { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
@@ -1344,7 +1345,7 @@
   }
 
   function toggleBookmark() {
-    if (!state.book || state.book.format === 'pdf') { return; }
+    if (!state.book) { return; }
     var existing = findBookmarkForPage(state.page);
     if (existing) { deleteBookmark(existing.id); return; }
     var unit = state.book.format === 'epub' ? 'Chapter ' : 'Page ';
@@ -1383,23 +1384,20 @@
     var book = state.book;
     if (!book) { return; }
     var isEpub = book.format === 'epub';
-    var isPdf = book.format === 'pdf';
     var reader = $('reader');
     reader.classList.toggle('is-epub', isEpub);
-    reader.classList.toggle('is-pdf', isPdf);
-    reader.classList.toggle('mode-double', !isEpub && !isPdf && state.mode === 'double');
-    reader.classList.toggle('mode-webtoon', !isEpub && !isPdf && state.mode === 'webtoon');
-    reader.classList.toggle('fit-width', !isEpub && !isPdf && state.fit === 'width');
-    reader.classList.toggle('fit-orig', !isEpub && !isPdf && state.fit === 'orig');
+    reader.classList.toggle('is-pdf', false);
+    reader.classList.toggle('mode-double', !isEpub && state.mode === 'double');
+    reader.classList.toggle('mode-webtoon', !isEpub && state.mode === 'webtoon');
+    reader.classList.toggle('fit-width', !isEpub && state.fit === 'width');
+    reader.classList.toggle('fit-orig', !isEpub && state.fit === 'orig');
     $('reader-title').textContent = book.title;
     syncReaderUrl(book.id, state.page, 'replace');
     if ($('reader-fmt-badge')) {
       $('reader-fmt-badge').textContent = (book.format || '').toUpperCase();
     }
     var tocNow = isEpub ? state.toc.find(function (t) { return t.chapter === state.page; }) : null;
-    if (isPdf) {
-      $('reader-page-label').textContent = book.page_count > 1 ? ('PDF Document \u00b7 ' + book.page_count + ' pages') : 'PDF Document';
-    } else if (isEpub) {
+    if (isEpub) {
       var epSub = [];
       if (book.author) { epSub.push(book.author); }
       epSub.push((tocNow && tocNow.title) || ('Chapter ' + state.page));
@@ -1414,19 +1412,19 @@
       var pct = Math.min(100, Math.max(0, Math.round((state.page / Math.max(1, book.page_count)) * 100)));
       $('reader-pct').textContent = pct + '%';
     }
-    $('reader-mode').hidden = isEpub || isPdf;
-    $('reader-dir').hidden = isEpub || isPdf;
+    $('reader-mode').hidden = isEpub;
+    $('reader-dir').hidden = isEpub;
     if ($('reader-fit')) {
-      $('reader-fit').hidden = isEpub || isPdf || state.mode === 'webtoon';
+      $('reader-fit').hidden = isEpub || state.mode === 'webtoon';
       $('reader-fit').value = state.fit;
     }
     if ($('reader-cover-offset')) {
-      $('reader-cover-offset').hidden = isEpub || isPdf || state.mode !== 'double';
+      $('reader-cover-offset').hidden = isEpub || state.mode !== 'double';
       $('reader-cover-offset').setAttribute('aria-pressed', state.coverOffset ? 'true' : 'false');
     }
     if ($('reader-appearance-btn')) { $('reader-appearance-btn').hidden = !isEpub; }
     if ($('reader-search-btn')) { $('reader-search-btn').hidden = !isEpub; }
-    if ($('reader-drawer-btn')) { $('reader-drawer-btn').hidden = isPdf; }
+    if ($('reader-drawer-btn')) { $('reader-drawer-btn').hidden = false; }
     applyReaderAppearance();
     syncBookmarkButton();
     $('reader-mode').value = state.mode;
@@ -1452,36 +1450,21 @@
       return;
     }
     clear(container);
-    if (isPdf) {
-      var pdfSrc = '/media/book/file?id=' + encodeURIComponent(book.id);
-      var frame = document.createElement('iframe');
-      frame.className = 'reader-pdf-frame';
-      frame.src = pdfSrc;
-      frame.title = book.title;
-      var fb = document.createElement('div');
-      fb.className = 'reader-pdf-fallback';
-      var fbText = document.createElement('span');
-      fbText.textContent = 'Inline PDF preview depends on your browser. Use Open or Download for offline reading.';
-      var fbActions = document.createElement('div');
-      fbActions.className = 'reader-pdf-fallback-actions';
-      var openLink = document.createElement('a');
-      openLink.className = 'books-btn reader-compact-btn';
-      openLink.href = pdfSrc;
-      openLink.target = '_blank';
-      openLink.rel = 'noopener';
-      openLink.textContent = 'Open PDF';
-      var dlLink = document.createElement('a');
-      dlLink.className = 'books-btn primary reader-compact-btn';
-      dlLink.href = pdfSrc + '&download=1';
-      dlLink.setAttribute('download', '');
-      dlLink.textContent = 'Download';
-      fbActions.appendChild(openLink);
-      fbActions.appendChild(dlLink);
-      fb.appendChild(fbText);
-      fb.appendChild(fbActions);
-      container.appendChild(frame);
-      container.appendChild(fb);
-      persistProgress(book, 1, 'single', 'ltr');
+    var pdfUnavailable = book.format === 'pdf' && book.pdf_render_available === false;
+    function showPdfNotice() {
+      clear(container);
+      var box = document.createElement('div');
+      box.className = 'reader-pdf-notice';
+      var heading = document.createElement('h3');
+      heading.textContent = 'Inline PDF rendering requires a server renderer';
+      var body = document.createElement('p');
+      body.textContent = 'Install poppler-utils (pdftoppm), pypdfium2, or PyMuPDF on the server to read PDF pages inside the LiteJelly reader with bookmarks, progress sync, and page spreads.';
+      box.appendChild(heading);
+      box.appendChild(body);
+      container.appendChild(box);
+    }
+    if (pdfUnavailable) {
+      showPdfNotice();
       return;
     }
     if (state.mode === 'webtoon') {
@@ -1490,12 +1473,14 @@
         wi.src = pageUrl(book.id, p);
         wi.alt = 'Page ' + p;
         wi.loading = p <= 3 ? 'eager' : 'lazy';
+        if (book.format === 'pdf' && p === 1) { wi.addEventListener('error', showPdfNotice, { once: true }); }
         container.appendChild(wi);
       }
     } else if (state.mode === 'double' && state.page < book.page_count && !(state.coverOffset && state.page === 1)) {
       var p1 = document.createElement('img');
       p1.src = pageUrl(book.id, state.page);
       p1.alt = 'Page ' + state.page;
+      if (book.format === 'pdf') { p1.addEventListener('error', showPdfNotice, { once: true }); }
       var p2 = document.createElement('img');
       p2.src = pageUrl(book.id, state.page + 1);
       p2.alt = 'Page ' + (state.page + 1);
@@ -1511,6 +1496,7 @@
       var img = document.createElement('img');
       img.src = pageUrl(book.id, state.page);
       img.alt = 'Page ' + state.page;
+      if (book.format === 'pdf') { img.addEventListener('error', showPdfNotice, { once: true }); }
       container.appendChild(img);
       preloadAround(book, state.page);
     }
@@ -1518,7 +1504,7 @@
   }
 
   function stepPage(delta) {
-    if (!state.book || state.book.format === 'pdf') { return; }
+    if (!state.book) { return; }
     if (state.book.format === 'epub' && resolveEpubLayout() === 'spread') {
       if (delta > 0 && state.spreadIndex + 1 < state.totalSpreads) {
         applySpreadIndex(state.spreadIndex + 1, 'fwd');
@@ -1945,7 +1931,7 @@
     var stageEl = $('reader-stage');
     if (stageEl) {
       stageEl.addEventListener('touchstart', function (e) {
-        if (!state.book || state.book.format === 'pdf' || (state.book.format !== 'epub' && state.mode === 'webtoon')) { swipeX = null; return; }
+        if (!state.book || (state.book.format !== 'epub' && state.mode === 'webtoon')) { swipeX = null; return; }
         if (e.touches && e.touches.length === 1) {
           swipeX = e.touches[0].clientX;
           swipeY = e.touches[0].clientY;

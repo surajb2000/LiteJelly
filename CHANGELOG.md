@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.13.2 — 2026-12-26
+- Unified the shared app shell (`#topbar`, nav capsule, search, avatar button, pill glider, view transitions) in `static/tokens.css`, moved shared hub primitives into `static/hub.css`, and consolidated `clear`, `setText`, `apiGet`, and `apiPost` helpers into `static/ui-shell.js`, eliminating duplicated CSS/JS across `/`, `/music`, `/books`, `/extensions`, `/user`, and `/admin`.
+- Standardized topbar heights (`40px`), collapsed tablet search icon styling, automatic nav separators (`Music` / `Books` / `Extensions`), centered avatar-only account button, wider `148×44` hero action buttons, unified `.lj-detail-hero` banner with the back button inside Music Album & Playlist heroes, and tighter footer spacing.
+- Replaced the raw browser `<iframe>` PDF viewer with LiteJelly's integrated Books reader chrome (backed by optional server-side page rendering and caching with a calm inline setup notice when no renderer is installed).
+
 ## 0.13.1 — 2026-12-26
 - Added **Picture-in-Picture (PiP)** support in the video player (`#player-pip-btn` beside Fullscreen, shortcut `Shift+P`). Supports both the standard Picture-in-Picture API and Safari WebKit presentation mode, auto-hides on unsupported devices, updates `aria-pressed` / labels on enter and leave events, and exits cleanly when closing the player.
 

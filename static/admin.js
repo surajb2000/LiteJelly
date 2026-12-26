@@ -24,6 +24,10 @@
   function $(id) { return document.getElementById(id); }
 
   function clear(node) {
+    if (window.LiteJelly && window.LiteJelly.shell && window.LiteJelly.shell.clear) {
+      window.LiteJelly.shell.clear(node);
+      return;
+    }
     while (node.firstChild) { node.removeChild(node.firstChild); }
   }
 

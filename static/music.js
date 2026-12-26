@@ -87,6 +87,8 @@
   function $(id) { return document.getElementById(id); }
 
   function clear(node) {
+    var sh = shell();
+    if (sh && sh.clear) { sh.clear(node); return; }
     while (node && node.firstChild) { node.removeChild(node.firstChild); }
   }
 
@@ -775,12 +777,14 @@
   }
 
   function apiPost(url, body) {
+    var sh = shell();
+    if (sh && sh.apiPost) { return sh.apiPost(url, body); }
     return fetch(url, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
+      headers: { 'Content-Type': 'application/json', 'X-LiteJelly-Request': '1' },
       body: JSON.stringify(body || {})
-    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });
+    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); });
   }
 
   function scheduleSaveState() {
