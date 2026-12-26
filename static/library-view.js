@@ -1002,7 +1002,8 @@
     html.classList.remove('vt-back');
     html.classList.add('vt-forward');
     const t = vt.call(document, commit);
-    if (t && t.finished) { t.finished.finally(() => html.classList.remove('vt-forward')); }
+    if (t && t.ready) { t.ready.catch(() => {}); }
+    if (t && t.finished) { t.finished.catch(() => {}).finally(() => html.classList.remove('vt-forward')); }
    } else {
     commit();
    }
@@ -1029,7 +1030,8 @@
     html.classList.remove('vt-forward');
     html.classList.add('vt-back');
     const t = vt.call(document, commit);
-    if (t && t.finished) { t.finished.finally(() => html.classList.remove('vt-back')); }
+    if (t && t.ready) { t.ready.catch(() => {}); }
+    if (t && t.finished) { t.finished.catch(() => {}).finally(() => html.classList.remove('vt-back')); }
    } else {
     commit();
    }
