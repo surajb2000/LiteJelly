@@ -5,8 +5,15 @@
   var libPromise = null;
   var activeDoc = null;
   var activeBookId = '';
+  var activeLoadingTask = null;
+  var activeLoadBookId = '';
+  var activeDocPromise = null;
   var activeTasks = [];
+  var activeObserver = null;
+  var docSeq = 0;
   var renderSeq = 0;
+  var MAX_WEBTOON_CANVASES = 10;
+  var WEBTOON_ROOT_MARGIN = '600px 0px';
 
   function ensurePdfJs() {
     if (window.pdfjsLib) {
@@ -38,6 +45,13 @@
     return libPromise;
   }
 
+  function teardownObserver() {
+    if (activeObserver) {
+      try { activeObserver.disconnect(); } catch (e) {}
+      activeObserver = null;
+    }
+  }
+
   function cancelActiveTasks() {
     while (activeTasks.length) {
       var t = activeTasks.pop();
@@ -45,11 +59,43 @@
     }
   }
 
+  function removeTask(task) {
+    var idx = activeTasks.indexOf(task);
+    if (idx !== -1) { activeTasks.splice(idx, 1); }
+  }
+
+  function clearContainer(el) {
+    while (el.firstChild) {
+      var child = el.firstChild;
+      if (child.tagName === 'CANVAS') {
+        child.width = 0;
+        child.height = 0;
+      } else if (child.querySelectorAll) {
+        var cvs = child.querySelectorAll('canvas');
+        for (var i = 0; i < cvs.length; i++) {
+          cvs[i].width = 0;
+          cvs[i].height = 0;
+        }
+      }
+      el.removeChild(child);
+    }
+  }
+
   function resetDoc() {
+    docSeq += 1;
+    teardownObserver();
     cancelActiveTasks();
+    if (activeLoadingTask) {
+      var lt = activeLoadingTask;
+      activeLoadingTask = null;
+      try { if (typeof lt.destroy === 'function') { lt.destroy(); } } catch (e) {}
+    }
+    activeLoadBookId = '';
+    activeDocPromise = null;
     if (activeDoc) {
-      try { activeDoc.destroy(); } catch (e) {}
+      var oldDoc = activeDoc;
       activeDoc = null;
+      try { oldDoc.destroy(); } catch (e) {}
     }
     activeBookId = '';
   }
@@ -63,19 +109,44 @@
     if (activeDoc && activeBookId === book.id) {
       return Promise.resolve(activeDoc);
     }
+    if (activeDocPromise && activeLoadBookId === book.id) {
+      return activeDocPromise;
+    }
     resetDoc();
-    return ensurePdfJs().then(function (pdfjs) {
+    var myDocSeq = docSeq;
+    activeLoadBookId = book.id;
+    var promise = ensurePdfJs().then(function (pdfjs) {
+      if (myDocSeq !== docSeq) { return null; }
       var url = '/media/book/file?id=' + encodeURIComponent(book.id);
       var task = pdfjs.getDocument({
         url: url,
-        withCredentials: true
+        withCredentials: true,
+        isEvalSupported: false
       });
+      activeLoadingTask = task;
       return task.promise.then(function (doc) {
+        if (myDocSeq !== docSeq) {
+          try { doc.destroy(); } catch (e) {}
+          return null;
+        }
+        activeLoadingTask = null;
+        activeDocPromise = null;
+        activeLoadBookId = '';
         activeDoc = doc;
         activeBookId = book.id;
         return doc;
       });
+    }).catch(function (err) {
+      if (myDocSeq === docSeq) {
+        activeLoadingTask = null;
+        activeDocPromise = null;
+        activeLoadBookId = '';
+        throw err;
+      }
+      return null;
     });
+    activeDocPromise = promise;
+    return promise;
   }
 
   function extractOutline(doc) {
@@ -108,26 +179,30 @@
     }).catch(function () { return []; });
   }
 
+  function computePageScale(baseVp, stageBox, opts) {
+    var fit = opts.fit || 'screen';
+    var isDouble = !!opts.double;
+    var maxW = Math.max(240, (stageBox.w - (isDouble ? 40 : 28)) / (isDouble ? 2 : 1));
+    var maxH = Math.max(240, stageBox.h - 24);
+    var scale;
+    if (fit === 'width' || opts.mode === 'webtoon') {
+      scale = maxW / baseVp.width;
+    } else if (fit === 'orig') {
+      scale = 1.25;
+    } else {
+      scale = Math.min(maxW / baseVp.width, maxH / baseVp.height);
+    }
+    return Math.max(0.35, Math.min(3.0, scale));
+  }
+
   function renderPageCanvas(doc, pageNum, stageBox, opts, seq) {
     var canvas = document.createElement('canvas');
     canvas.className = 'reader-pdf-canvas';
     canvas.setAttribute('aria-label', 'Page ' + pageNum);
     return doc.getPage(pageNum).then(function (page) {
-      if (seq !== renderSeq) { return null; }
+      if (seq !== renderSeq || doc !== activeDoc) { return null; }
       var baseVp = page.getViewport({ scale: 1 });
-      var fit = opts.fit || 'screen';
-      var isDouble = !!opts.double;
-      var maxW = Math.max(240, (stageBox.w - (isDouble ? 40 : 28)) / (isDouble ? 2 : 1));
-      var maxH = Math.max(240, stageBox.h - 24);
-      var scale;
-      if (fit === 'width' || opts.mode === 'webtoon') {
-        scale = maxW / baseVp.width;
-      } else if (fit === 'orig') {
-        scale = 1.25;
-      } else {
-        scale = Math.min(maxW / baseVp.width, maxH / baseVp.height);
-      }
-      scale = Math.max(0.35, Math.min(3.0, scale));
+      var scale = computePageScale(baseVp, stageBox, opts);
       var dpr = Math.min(2, window.devicePixelRatio || 1);
       var cssVp = page.getViewport({ scale: scale });
       var drawVp = page.getViewport({ scale: scale * dpr });
@@ -141,12 +216,225 @@
       var task = page.render({ canvasContext: ctx, viewport: drawVp });
       activeTasks.push(task);
       return task.promise.then(function () {
-        if (seq !== renderSeq) { return null; }
+        removeTask(task);
+        if (seq !== renderSeq || doc !== activeDoc) {
+          canvas.width = 0;
+          canvas.height = 0;
+          return null;
+        }
         return canvas;
       }).catch(function (err) {
+        removeTask(task);
+        canvas.width = 0;
+        canvas.height = 0;
         if (err && err.name === 'RenderingCancelledException') { return null; }
         throw err;
       });
+    });
+  }
+
+  function renderWebtoonVirtualized(doc, total, curPage, container, stageEl, stageBox, opts, seq) {
+    return doc.getPage(1).then(function (firstPage) {
+      if (seq !== renderSeq || doc !== activeDoc) { return; }
+      var baseVp = firstPage.getViewport({ scale: 1 });
+      var baseScale = computePageScale(baseVp, stageBox, { mode: 'webtoon', fit: opts.fit, double: false });
+      var defaultVp = firstPage.getViewport({ scale: baseScale });
+      var defaultW = Math.floor(defaultVp.width);
+      var defaultH = Math.floor(defaultVp.height);
+
+      clearContainer(container);
+      var slots = [];
+      for (var i = 1; i <= total; i++) {
+        var slot = document.createElement('div');
+        slot.className = 'reader-pdf-slot';
+        slot.setAttribute('data-page', String(i));
+        slot.setAttribute('role', 'img');
+        slot.setAttribute('aria-label', 'Page ' + i);
+        slot.style.width = defaultW + 'px';
+        slot.style.height = defaultH + 'px';
+        container.appendChild(slot);
+        slots.push(slot);
+      }
+
+      if (curPage > 1 && slots[curPage - 1] && typeof slots[curPage - 1].scrollIntoView === 'function') {
+        slots[curPage - 1].scrollIntoView({ block: 'start' });
+      }
+
+      var rendered = Object.create(null);
+      var inMargin = Object.create(null);
+      var queued = Object.create(null);
+      var queue = [];
+      var pumping = false;
+      var touchCounter = 0;
+      var centerPage = curPage;
+
+      function isSlotInViewport(slotEl) {
+        var rootRect = stageEl ? stageEl.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+        var r = slotEl.getBoundingClientRect();
+        return r.bottom > rootRect.top && r.top < rootRect.bottom;
+      }
+
+      function computeCenterPage() {
+        var rootRect = stageEl ? stageEl.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+        var rootMid = (rootRect.top + rootRect.bottom) / 2;
+        var bestPage = centerPage;
+        var bestDist = Infinity;
+        var keys = Object.keys(rendered);
+        for (var k = 0; k < keys.length; k++) {
+          var pn = Number(keys[k]);
+          var entry = rendered[pn];
+          if (!entry) { continue; }
+          var r = entry.slot.getBoundingClientRect();
+          var dist = Math.abs(((r.top + r.bottom) / 2) - rootMid);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestPage = pn;
+          }
+        }
+        return bestPage;
+      }
+
+      function releaseSlotCanvas(pn) {
+        var entry = rendered[pn];
+        if (!entry) { return; }
+        delete rendered[pn];
+        try {
+          entry.canvas.width = 0;
+          entry.canvas.height = 0;
+          if (entry.canvas.parentNode) {
+            entry.canvas.parentNode.removeChild(entry.canvas);
+          }
+        } catch (e) {}
+      }
+
+      function evictFarCanvases() {
+        var keys = Object.keys(rendered);
+        if (keys.length <= MAX_WEBTOON_CANVASES) { return; }
+        var anchor = computeCenterPage();
+        var candidates = [];
+        for (var k = 0; k < keys.length; k++) {
+          var pn = Number(keys[k]);
+          var entry = rendered[pn];
+          if (!entry) { continue; }
+          var offMargin = !inMargin[pn];
+          var offScreen = !isSlotInViewport(entry.slot);
+          if (!offMargin && !offScreen) { continue; }
+          candidates.push({
+            pageNum: pn,
+            offMargin: offMargin ? 1 : 0,
+            dist: Math.abs(pn - anchor),
+            touch: entry.touch
+          });
+        }
+        candidates.sort(function (a, b) {
+          if (a.offMargin !== b.offMargin) { return b.offMargin - a.offMargin; }
+          if (a.dist !== b.dist) { return b.dist - a.dist; }
+          return a.touch - b.touch;
+        });
+        var excess = keys.length - MAX_WEBTOON_CANVASES;
+        for (var c = 0; c < excess && c < candidates.length; c++) {
+          releaseSlotCanvas(candidates[c].pageNum);
+        }
+      }
+
+      function enqueue(pn) {
+        if (rendered[pn] || queued[pn]) { return; }
+        queued[pn] = true;
+        queue.push(pn);
+      }
+
+      function pickNextPage() {
+        var bestIdx = -1;
+        var bestDist = Infinity;
+        for (var idx = queue.length - 1; idx >= 0; idx--) {
+          var pn = queue[idx];
+          if (rendered[pn] || !inMargin[pn]) {
+            delete queued[pn];
+            queue.splice(idx, 1);
+            continue;
+          }
+          var dist = Math.abs(pn - centerPage);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = idx;
+          }
+        }
+        if (bestIdx === -1) { return 0; }
+        var next = queue.splice(bestIdx, 1)[0];
+        delete queued[next];
+        return next;
+      }
+
+      function pumpQueue() {
+        if (pumping || seq !== renderSeq || doc !== activeDoc) { return; }
+        var pn = pickNextPage();
+        if (!pn) { return; }
+        var slot = slots[pn - 1];
+        if (!slot || !slot.isConnected) {
+          pumpQueue();
+          return;
+        }
+        pumping = true;
+        renderPageCanvas(doc, pn, stageBox, { mode: 'webtoon', fit: opts.fit, double: false }, seq).then(function (cv) {
+          pumping = false;
+          if (!cv || seq !== renderSeq || doc !== activeDoc || !slot.isConnected) { return; }
+          slot.style.width = cv.style.width;
+          slot.style.height = cv.style.height;
+          clearContainer(slot);
+          slot.appendChild(cv);
+          rendered[pn] = { slot: slot, canvas: cv, touch: ++touchCounter };
+          evictFarCanvases();
+          pumpQueue();
+        }).catch(function () {
+          pumping = false;
+          if (seq === renderSeq && doc === activeDoc) { pumpQueue(); }
+        });
+      }
+
+      if (typeof IntersectionObserver !== 'function') {
+        var start = Math.max(1, curPage - 2);
+        var end = Math.min(total, curPage + 2);
+        for (var fp = start; fp <= end; fp++) {
+          inMargin[fp] = true;
+          enqueue(fp);
+        }
+        pumpQueue();
+        return;
+      }
+
+      var observer = new IntersectionObserver(function (entries) {
+        if (seq !== renderSeq || doc !== activeDoc) { return; }
+        var sum = 0;
+        var count = 0;
+        for (var e = 0; e < entries.length; e++) {
+          var ent = entries[e];
+          var pn = Number(ent.target.getAttribute('data-page')) || 0;
+          if (!pn) { continue; }
+          if (ent.isIntersecting) {
+            inMargin[pn] = true;
+            sum += pn;
+            count += 1;
+            enqueue(pn);
+          } else {
+            delete inMargin[pn];
+          }
+        }
+        if (count > 0) { centerPage = Math.round(sum / count); }
+        evictFarCanvases();
+        pumpQueue();
+      }, { root: stageEl || null, rootMargin: WEBTOON_ROOT_MARGIN, threshold: 0.01 });
+      activeObserver = observer;
+
+      for (var s = 0; s < slots.length; s++) {
+        observer.observe(slots[s]);
+      }
+      // Seed the initial page window immediately so first paint starts without waiting.
+      var seedEnd = Math.min(total, curPage + 2);
+      for (var sp = curPage; sp <= seedEnd; sp++) {
+        inMargin[sp] = true;
+        enqueue(sp);
+      }
+      pumpQueue();
     });
   }
 
@@ -154,6 +442,7 @@
     var book = opts.book;
     var container = opts.container;
     var seq = ++renderSeq;
+    teardownObserver();
     cancelActiveTasks();
 
     var stageEl = document.getElementById('reader-stage');
@@ -171,12 +460,12 @@
     }
 
     return loadDocument(book).then(function (doc) {
-      if (seq !== renderSeq) { return; }
+      if (!doc || seq !== renderSeq) { return; }
       var total = doc.numPages || 1;
       if (typeof opts.onMeta === 'function') {
         opts.onMeta(total);
         extractOutline(doc).then(function (toc) {
-          if (seq === renderSeq && typeof opts.onOutline === 'function') {
+          if (seq === renderSeq && doc === activeDoc && typeof opts.onOutline === 'function') {
             opts.onOutline(toc);
           }
         });
@@ -184,41 +473,27 @@
       var curPage = Math.max(1, Math.min(total, Number(opts.page) || 1));
       var mode = opts.mode || 'single';
       var isDouble = mode === 'double' && curPage < total && !(opts.coverOffset && curPage === 1);
-      var pagesToDraw = [];
-      if (mode === 'webtoon') {
-        for (var i = 1; i <= total; i++) { pagesToDraw.push(i); }
-      } else if (isDouble) {
-        pagesToDraw = opts.direction === 'rtl' ? [curPage + 1, curPage] : [curPage, curPage + 1];
-      } else {
-        pagesToDraw = [curPage];
-      }
 
       if (mode === 'webtoon') {
-        while (container.firstChild) { container.removeChild(container.firstChild); }
-        var chain = Promise.resolve();
-        pagesToDraw.forEach(function (pn) {
-          chain = chain.then(function () {
-            if (seq !== renderSeq) { return; }
-            return renderPageCanvas(doc, pn, stageBox, { mode: mode, fit: opts.fit, double: false }, seq).then(function (cv) {
-              if (cv && seq === renderSeq) { container.appendChild(cv); }
-            });
-          });
-        });
-        return chain;
+        return renderWebtoonVirtualized(doc, total, curPage, container, stageEl, stageBox, opts, seq);
       }
+
+      var pagesToDraw = isDouble
+        ? (opts.direction === 'rtl' ? [curPage + 1, curPage] : [curPage, curPage + 1])
+        : [curPage];
 
       return Promise.all(pagesToDraw.map(function (pn) {
         return renderPageCanvas(doc, pn, stageBox, { mode: mode, fit: opts.fit, double: isDouble }, seq);
       })).then(function (canvases) {
-        if (seq !== renderSeq) { return; }
-        while (container.firstChild) { container.removeChild(container.firstChild); }
+        if (seq !== renderSeq || doc !== activeDoc) { return; }
+        clearContainer(container);
         canvases.forEach(function (cv) {
           if (cv) { container.appendChild(cv); }
         });
       });
     }).catch(function (err) {
       if (seq !== renderSeq) { return; }
-      while (container.firstChild) { container.removeChild(container.firstChild); }
+      clearContainer(container);
       var box = document.createElement('div');
       box.className = 'reader-pdf-notice';
       var h = document.createElement('h3');

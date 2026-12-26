@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.14.2 — 2026-12-26
+- **PDF reader security (`CVE-2024-4367`):** disabled dynamic JS evaluation in `pdf.js` (`isEvalSupported: false`) when opening PDFs.
+- **PDF Webtoon memory virtualization:** replaced eager rendering of every PDF page with `IntersectionObserver`-driven virtualized placeholder slots (`.reader-pdf-slot`) that render pages sequentially on demand, cap live canvases at `10`, and release off-screen canvas backing stores (`width = height = 0`) without jumping scroll height.
+- **PDF document lifecycle safety:** deduplicated concurrent same-book loads, added a generation counter (`docSeq`) and `loadingTask.destroy()` cancellation on book switches or reader close, and ensured late-resolving superseded documents are immediately destroyed instead of overwriting the active PDF.
+- Added a Playwright regression test in `tests/browser/test_books.py` verifying `isEvalSupported: false`, Webtoon virtualization/eviction bounds on a 20-page PDF, and concurrent load cancellation/dedup.
+
 ## 0.14.1 — 2026-12-26
 - **Faster Home startup & payload headroom:** lazy-loaded `transport.js`, `player-menus.js`, and `subtitles.js` on first video play instead of loading them on every Home page visit (freeing ~`90 KB` raw / ~`21 KB` gzipped of initial `/` payload budget).
 - Cleaned up shared frontend helpers: removed 5 redundant manual `Origin` headers in Books in favor of `window.LiteJelly.shell.apiPost()` (`X-LiteJelly-Request: 1`), stripped dead local helper fallbacks across Music, Books, Extensions, User, and Admin (keeping Admin's dedicated `X-LiteJelly-Admin: 1` CSRF header separate), and documented the `ui-shell.js` contract.

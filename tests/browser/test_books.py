@@ -23,6 +23,44 @@ _TINY_PNG = (
 )
 
 
+def _make_multipage_pdf(num_pages: int = 20, width: int = 612, height: int = 792) -> bytes:
+    """Build a minimal valid multi-page PDF using stdlib bytes only."""
+    objs: list[bytes] = []
+    # 1: Catalog, 2: Pages, 3: Font
+    kids = " ".join(f"{4 + i * 2} 0 R" for i in range(num_pages))
+    objs.append(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+    objs.append(f"2 0 obj\n<< /Type /Pages /Kids [ {kids} ] /Count {num_pages} >>\nendobj\n".encode("ascii"))
+    objs.append(b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n")
+    for i in range(num_pages):
+        page_id = 4 + i * 2
+        content_id = page_id + 1
+        stream = f"BT /F1 36 Tf 72 {height - 120} Td (Page {i + 1}) Tj ET\n".encode("ascii")
+        objs.append(
+            f"{page_id} 0 obj\n<< /Type /Page /Parent 2 0 R "
+            f"/MediaBox [0 0 {width} {height}] "
+            f"/Resources << /Font << /F1 3 0 R >> >> "
+            f"/Contents {content_id} 0 R >>\nendobj\n".encode("ascii")
+        )
+        objs.append(
+            f"{content_id} 0 obj\n<< /Length {len(stream)} >>\nstream\n".encode("ascii")
+            + stream
+            + b"endstream\nendobj\n"
+        )
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in objs:
+        offsets.append(len(out))
+        out.extend(obj)
+    xref_pos = len(out)
+    out.extend(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode("ascii"))
+    for off in offsets[1:]:
+        out.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    out.extend(
+        f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+    )
+    return bytes(out)
+
+
 class BooksBrowserTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -65,6 +103,9 @@ class BooksBrowserTests(unittest.TestCase):
             zf.writestr("META-INF/container.xml", '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
             zf.writestr("content.opf", '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Orbit Story</dc:title></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>')
             zf.writestr("ch1.xhtml", "<html><body><h1>Arrival</h1><p>Hello from Orbit.</p></body></html>")
+        pdf_path = root / "comics" / "Docs" / "BigDoc.pdf"
+        pdf_path.parent.mkdir(parents=True, exist_ok=True)
+        pdf_path.write_bytes(_make_multipage_pdf(20))
         (root / "static").symlink_to(ROOT / "static")
 
         cfg = Config(
@@ -189,6 +230,235 @@ class BooksBrowserTests(unittest.TestCase):
         page.set_viewport_size({"width": 375, "height": 812})
         overflow_phone = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         self.assertLessEqual(overflow_phone, 0)
+        ctx.close()
+
+    def test_pdf_reader_security_virtualization_and_lifecycle(self):
+        ctx = self.browser.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+        page_errors = []
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+        page.add_init_script("""
+          window.__pdfGetDocCalls = [];
+          window.__pdfGetDocOverride = null;
+          var origAppend = Node.prototype.appendChild;
+          Node.prototype.appendChild = function (node) {
+            if (node && node.tagName === 'SCRIPT' && /pdf\\.min\\.js/.test(node.src || '')) {
+              var origOnload = node.onload;
+              node.onload = function (ev) {
+                var lib = window.pdfjsLib;
+                if (lib && !lib.__ljWrapped) {
+                  var realGetDoc = lib.getDocument.bind(lib);
+                  var proxy = new Proxy(lib, {
+                    get: function (target, prop) {
+                      if (prop === '__ljWrapped') { return true; }
+                      if (prop === 'getDocument') {
+                        return function (opts) {
+                          window.__pdfGetDocCalls.push({
+                            url: opts && opts.url,
+                            isEvalSupported: opts && opts.isEvalSupported,
+                            withCredentials: opts && opts.withCredentials
+                          });
+                          if (typeof window.__pdfGetDocOverride === 'function') {
+                            return window.__pdfGetDocOverride(opts);
+                          }
+                          return realGetDoc(opts);
+                        };
+                      }
+                      var v = target[prop];
+                      return typeof v === 'function' ? v.bind(target) : v;
+                    }
+                  });
+                  try { window.pdfjsLib = proxy; } catch (e) {}
+                }
+                if (typeof origOnload === 'function') { return origOnload.call(this, ev); }
+              };
+            }
+            return origAppend.call(this, node);
+          };
+        """)
+
+        page.goto(f"{self.base_url}/")
+        page.fill("#auth-username", "alice")
+        page.fill("#auth-password", "PassAlice1!")
+        page.click("#auth-submit")
+        expect(page.locator("#nav-books")).to_be_visible()
+        page.click("#nav-books")
+        page.wait_for_url("**/books**")
+
+        # 1. Open real 20-page PDF and verify isEvalSupported: false (CVE-2024-4367)
+        page.locator("#books-grid .book-card", has_text="BigDoc").click()
+        expect(page.locator("#reader")).to_be_visible()
+        expect(page.locator("#reader-pages canvas")).to_have_count(1, timeout=15000)
+        expect(page.locator("#reader-page-label")).to_have_text("Page 1 / 20")
+
+        calls = page.evaluate("window.__pdfGetDocCalls")
+        self.assertGreaterEqual(len(calls), 1)
+        for call in calls:
+            self.assertIs(call["isEvalSupported"], False)
+
+        # 2. Switch to Webtoon mode: 20 lightweight slots, strictly bounded live canvases
+        page.select_option("#reader-mode", "webtoon")
+        expect(page.locator("#reader-pages .reader-pdf-slot")).to_have_count(20, timeout=15000)
+        page.wait_for_function("() => document.querySelectorAll('#reader-pages canvas').length >= 1")
+        page.wait_for_timeout(400)
+        initial_canvases = page.locator("#reader-pages canvas").count()
+        initial_scroll_h = page.locator("#reader-stage").evaluate("el => el.scrollHeight")
+        self.assertLessEqual(initial_canvases, 10)
+        self.assertLess(initial_canvases, 20)
+
+        # Scroll through enough pages (>10) to trigger eviction and verify bounds at every stop
+        for target_page in [3, 5, 7, 9, 11, 13, 15, 17, 19, 20]:
+            page.locator(f'.reader-pdf-slot[data-page="{target_page}"]').evaluate("el => el.scrollIntoView({ block: 'start' })")
+            page.wait_for_function(
+                f"() => !!document.querySelector('.reader-pdf-slot[data-page=\"{target_page}\"] canvas')",
+                timeout=15000,
+            )
+            page.wait_for_timeout(120)
+            self.assertLessEqual(page.locator("#reader-pages canvas").count(), 10)
+        bottom_canvases = page.locator("#reader-pages canvas").count()
+        bottom_scroll_h = page.locator("#reader-stage").evaluate("el => el.scrollHeight")
+        self.assertLessEqual(bottom_canvases, 10)
+        present_pages = page.evaluate(
+            "() => Array.from(document.querySelectorAll('.reader-pdf-slot')).filter(s => s.querySelector('canvas')).map(s => Number(s.getAttribute('data-page')))"
+        )
+        self.assertEqual(
+            page.locator('.reader-pdf-slot[data-page="1"] canvas').count(),
+            0,
+            f"Off-screen page 1 canvas should be evicted once >10 pages visited; present={present_pages}",
+        )
+        # Slot heights match real pages so total scrollHeight stays stable
+        self.assertAlmostEqual(bottom_scroll_h, initial_scroll_h, delta=20)
+
+        # Scroll back to middle (page 10) and verify virtualization stays bounded
+        page.locator("#reader-stage").evaluate("el => { el.scrollTop = Math.floor(el.scrollHeight * 0.45); }")
+        page.wait_for_function(
+            "() => !!document.querySelector('.reader-pdf-slot[data-page=\"10\"] canvas')",
+            timeout=15000,
+        )
+        self.assertLessEqual(page.locator("#reader-pages canvas").count(), 10)
+
+        # 3. Verify concurrent loadDocument() race cancellation and same-book dedup
+        race_result = page.evaluate("""async () => {
+          var mod = window.LiteJelly.pdfReader;
+          mod.destroy();
+          var calls = [];
+          function makeFakeDoc(id, pages) {
+            var destroyed = false;
+            return {
+              id: id,
+              numPages: pages,
+              get destroyed() { return destroyed; },
+              destroy: function () { destroyed = true; },
+              getOutline: function () { return Promise.resolve([]); },
+              getPage: function (n) {
+                return Promise.resolve({
+                  getViewport: function (opts) {
+                    return { width: 400 * opts.scale, height: 500 * opts.scale };
+                  },
+                  render: function () {
+                    return { promise: Promise.resolve(), cancel: function () {} };
+                  }
+                });
+              }
+            };
+          }
+          window.__pdfGetDocOverride = function (opts) {
+            var resolveFn;
+            var taskDestroyed = false;
+            var rec = {
+              url: opts.url,
+              isEvalSupported: opts.isEvalSupported,
+              resolve: function (d) { resolveFn(d); },
+              get taskDestroyed() { return taskDestroyed; },
+              doc: null
+            };
+            calls.push(rec);
+            return {
+              promise: new Promise(function (res) { resolveFn = res; }),
+              destroy: function () { taskDestroyed = true; }
+            };
+          };
+          var box = document.createElement('div');
+          try {
+            // Same-book concurrent calls should dedupe to 1 getDocument()
+            var p1 = mod.render({ book: { id: 'same' }, container: box, page: 1, mode: 'single' });
+            var p2 = mod.render({ book: { id: 'same' }, container: box, page: 1, mode: 'single' });
+            await new Promise(function (r) { setTimeout(r, 0); });
+            var dedupCount = calls.length;
+            var sameDoc = makeFakeDoc('same', 3);
+            calls[0].doc = sameDoc;
+            calls[0].resolve(sameDoc);
+            await Promise.all([p1, p2]);
+
+            // Different-book race: bookA resolves AFTER bookB -> bookA must be destroyed
+            var metaPages = [];
+            var pA = mod.render({
+              book: { id: 'bookA' },
+              container: box,
+              page: 1,
+              mode: 'single',
+              onMeta: function (n) { metaPages.push('A:' + n); }
+            });
+            await new Promise(function (r) { setTimeout(r, 0); });
+            var pB = mod.render({
+              book: { id: 'bookB' },
+              container: box,
+              page: 1,
+              mode: 'single',
+              onMeta: function (n) { metaPages.push('B:' + n); }
+            });
+            await new Promise(function (r) { setTimeout(r, 0); });
+            var callA = calls[1];
+            var callB = calls[2];
+            var docA = makeFakeDoc('A', 99);
+            var docB = makeFakeDoc('B', 7);
+            callB.resolve(docB);
+            await pB;
+            callA.resolve(docA);
+            await pA;
+            var docBAliveAfterRace = !docB.destroyed;
+            var canvasCountAfterRace = box.querySelectorAll('canvas').length;
+
+            // Destroy while in-flight -> late doc destroyed cleanly
+            var pC = mod.render({
+              book: { id: 'bookC' },
+              container: box,
+              page: 1,
+              mode: 'single',
+              onMeta: function (n) { metaPages.push('C:' + n); }
+            });
+            await new Promise(function (r) { setTimeout(r, 0); });
+            var callC = calls[3];
+            mod.destroy();
+            var docC = makeFakeDoc('C', 42);
+            callC.resolve(docC);
+            await pC;
+
+            return {
+              dedupCount: dedupCount,
+              allNoEval: calls.every(function (c) { return c.isEvalSupported === false; }),
+              taskADestroyed: callA.taskDestroyed,
+              docADestroyed: docA.destroyed,
+              docBAliveAfterRace: docBAliveAfterRace,
+              docBDestroyedAfterDestroy: docB.destroyed,
+              docCDestroyed: docC.destroyed,
+              metaPages: metaPages,
+              canvasCountAfterRace: canvasCountAfterRace
+            };
+          } finally {
+            window.__pdfGetDocOverride = null;
+          }
+        }""")
+        self.assertEqual(race_result["dedupCount"], 1)
+        self.assertTrue(race_result["allNoEval"])
+        self.assertTrue(race_result["taskADestroyed"])
+        self.assertTrue(race_result["docADestroyed"])
+        self.assertTrue(race_result["docBAliveAfterRace"])
+        self.assertTrue(race_result["docBDestroyedAfterDestroy"])
+        self.assertTrue(race_result["docCDestroyed"])
+        self.assertEqual(race_result["metaPages"], ["B:7"])
+        self.assertEqual(race_result["canvasCountAfterRace"], 1)
+        self.assertEqual(page_errors, [])
         ctx.close()
 
 
