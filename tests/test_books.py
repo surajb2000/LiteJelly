@@ -394,8 +394,7 @@ class BooksHttpRoutesTests(unittest.TestCase):
         self.assertEqual(info["progress"]["page_number"], 2)
 
     def test_epub_nav_titles_formatting_images_and_pdf_thumbnail_fallback(self):
-        import io
-        from PIL import Image
+        import struct
         from litejelly.books import estimate_pdf_pages, render_pdf_cover
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -458,10 +457,9 @@ class BooksHttpRoutesTests(unittest.TestCase):
             li_blocks = [b for b in parsed["blocks"] if b["type"] == "li"]
             self.assertEqual(len(li_blocks), 2)
 
-            # PDF with embedded JPEG cover stream and 3 /Type /Page objects
-            buf = io.BytesIO()
-            Image.new("RGB", (240, 360), (20, 90, 140)).save(buf, format="JPEG", quality=85)
-            jpg_bytes = buf.getvalue()
+            # PDF with embedded JPEG cover stream (pure stdlib SOF0 240x360) and 3 /Type /Page objects
+            sof0 = b"\xff\xc0" + struct.pack(">HBHHB", 11, 8, 360, 240, 1) + b"\x01\x11\x00"
+            jpg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + sof0 + b"\xff\xda\x00\x08\x01\x01\x00\x00?\x00" + (b"\x00" * 600) + b"\xff\xd9"
             pdf_path = root / "books" / "Manual.pdf"
             pdf_bytes = (
                 b"%PDF-1.4\n"
