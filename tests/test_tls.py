@@ -141,6 +141,35 @@ class TlsTests(unittest.TestCase):
                 httpd.server_close()
                 app.shutdown()
 
+    def test_stalled_raw_connection_does_not_block_https_clients(self):
+        import socket
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pair = _generate_self_signed_cert(root)
+            if pair is None:
+                self.skipTest("openssl is not available to generate a self-signed cert")
+            cert, key = pair
+            cfg = Config(app_dir=root, port=0, host="127.0.0.1", tls_cert=str(cert), tls_key=str(key))
+            cfg.cache_dir.mkdir(parents=True, exist_ok=True)
+            app = Application(cfg)
+            httpd = create_server(app)
+            port = httpd.server_address[1]
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            ctx = ssl._create_unverified_context()
+            stalled = socket.create_connection(("127.0.0.1", port), timeout=5)
+            try:
+                # Even with a silent speculative TCP connection open, HTTPS must answer immediately.
+                with urllib.request.urlopen(
+                    f"https://127.0.0.1:{port}/api/config", context=ctx, timeout=3
+                ) as resp:
+                    self.assertEqual(resp.status, 200)
+            finally:
+                stalled.close()
+                httpd.shutdown()
+                httpd.server_close()
+                app.shutdown()
+
     def test_trusted_proxy_https_sets_secure_cookie_on_http_backend(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

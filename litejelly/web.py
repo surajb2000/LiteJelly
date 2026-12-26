@@ -2585,6 +2585,19 @@ class LiteJellyHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         """Release capacity even when request handling or connection cleanup fails."""
         ip = client_address[0] if client_address else ""
         try:
+            if getattr(self, "is_tls", False) and isinstance(request, ssl.SSLSocket):
+                try:
+                    request.settimeout(HEADER_TIMEOUT_SECONDS)
+                    request.do_handshake()
+                except (ssl.SSLError, OSError, TimeoutError) as exc:
+                    log.debug("TLS handshake failed from %s: %s", client_address, exc)
+                    self.shutdown_request(request)
+                    return
+                finally:
+                    try:
+                        request.settimeout(None)
+                    except OSError:
+                        pass
             super().process_request_thread(request, client_address)
         finally:
             self._request_slots.release()
@@ -2607,6 +2620,7 @@ def _build_ssl_context(cert_path: str, key_path: str) -> ssl.SSLContext:
         raise FileNotFoundError(f"TLS private key not found: {key}")
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.set_alpn_protocols(["http/1.1"])
     ctx.load_cert_chain(certfile=str(cert), keyfile=str(key))
     return ctx
 
@@ -2617,7 +2631,9 @@ def create_server(app: Application) -> LiteJellyHTTPServer:
     if getattr(app.config, "tls_enabled", False):
         try:
             ctx = _build_ssl_context(app.config.tls_cert, app.config.tls_key)
-            httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+            # Defer TLS handshake into worker threads so a stalled/speculative
+            # browser connection can never block the main accept() loop.
+            httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True, do_handshake_on_connect=False)
             httpd.is_tls = True
         except Exception:
             httpd.server_close()
