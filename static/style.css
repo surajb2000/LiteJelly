@@ -1,7 +1,7 @@
 /* LiteJelly Main Client Stylesheet (Library, Showcase, Player OSD & Modals) */
 
 /* Surface-specific light-mode component overrides */
-[data-theme="daylight"] .hero-eyebrow,[data-theme="daylight"] .identify-btn-secondary,[data-theme="daylight"] .card-identify-btn{background:var(--hover-bg);border-color:var(--border-strong);color:var(--text-primary);}
+[data-theme="daylight"] .identify-btn-secondary,[data-theme="daylight"] .card-identify-btn{background:var(--hover-bg);border-color:var(--border-strong);color:var(--text-primary);}
 [data-theme="daylight"] .chip{background:var(--hover-bg);border-color:var(--border-strong);color:var(--text-primary);}
 [data-theme="daylight"] .chip.active{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);}
 [data-theme="daylight"] .main-nav .pill-glider{background:var(--surface-lowest);box-shadow:var(--shadow-sm);}
@@ -459,17 +459,14 @@ button:focus:not(:focus-visible),select:focus:not(:focus-visible){outline:none;}
 .pill-glider{position:absolute;top:0;left:0;border-radius:var(--radius-pill);pointer-events:none;z-index:0;opacity:0;transition:transform var(--duration-base) var(--ease-emphasized),width var(--duration-base) var(--ease-emphasized),height var(--duration-base) var(--ease-emphasized),opacity var(--duration-fast) var(--ease-standard);will-change:transform,width;}
 
 .hero{position:relative;margin:0 0 var(--space-8);min-height:457px;max-height:500px;border-radius:var(--radius-xl);background:var(--surface-lowest);border:1px solid var(--card-border);box-shadow:var(--shadow-overlay);display:flex;align-items:flex-end;overflow:hidden;isolation:isolate;}
-.hero-art{position:absolute;inset:0;z-index:0;background:radial-gradient(circle at 75% 35%,var(--accent-tint),transparent 58%);}
 .hero-image{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity var(--duration-slow) var(--ease-standard);}
 .hero-image.loaded{opacity:1;}
-.hero-art::after{content:'';position:absolute;inset:0;background:var(--scrim-hero-x),var(--scrim-hero-y);}
 .hero-body{position:relative;z-index:2;width:100%;padding:var(--space-9) 64px;display:flex;align-items:flex-end;justify-content:space-between;gap:var(--space-6);}
 .hero-poster{flex:0 0 184px;border-radius:var(--radius-md);overflow:hidden;background:var(--surface-lowest);box-shadow:var(--shadow-lg);}
 .hero-poster.hidden{display:none;}
 .hero-poster-img{display:block;width:100%;height:auto;opacity:0;outline:1px solid var(--image-outline);outline-offset:-1px;transition:opacity var(--duration-slow) var(--ease-standard);}
 .hero-poster-img.loaded{opacity:1;}
 .hero-copy{flex:1 1 auto;min-width:0;max-width:600px;}
-.hero-eyebrow{display:inline-flex;align-items:center;padding:5px var(--space-3);border-radius:var(--radius-pill);background:var(--surface-low);backdrop-filter:blur(8px);border:1px solid var(--card-border);font-size:var(--fs-meta);font-weight:700;letter-spacing:0.02em;color:var(--accent);margin-bottom:14px;font-variant-numeric:tabular-nums;}
 .hero-title{font-family:var(--font-display);font-size:var(--fs-title);font-weight:800;letter-spacing:-0.025em;line-height:1.1;color:var(--text-primary);margin-bottom:var(--space-2);}
 .hero-meta{font-size:var(--fs-body);color:var(--text-secondary);margin-bottom:var(--space-3);font-variant-numeric:tabular-nums;}
 .hero-plot{font-size:var(--fs-body);line-height:var(--lh-relaxed);color:var(--text-secondary);margin-bottom:20px;max-width:58ch;max-height:3.3em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
@@ -595,24 +592,18 @@ body.playing #topbar .main-nav{display:none;}
 /*
    Series Detail, Episodes & Cast
  */
-.series-hero{position:relative;margin:0 0 var(--space-8);min-height:340px;border-radius:var(--radius-lg);background:var(--surface-lowest);border:1px solid var(--card-border);box-shadow:var(--shadow-overlay);display:flex;align-items:flex-start;overflow:hidden;}
-.series-hero-body{position:relative;z-index:1;display:flex;align-items:flex-start;padding:var(--space-9) var(--space-10);width:100%;}
-[data-profile="phone"] .series-hero-body{flex-direction:column;align-items:flex-start;padding:18px;}
-.series-hero-body > * + *{margin-left:var(--space-9);}
-.series-poster{flex:0 0 240px;border-radius:var(--radius-md);overflow:hidden;box-shadow:var(--shadow-lg);background:var(--surface-lowest);position:relative;padding-top:0;}
+.series-hero{min-height:340px;}
+.series-poster{flex:0 0 240px;border-radius:var(--radius-md);overflow:hidden;box-shadow:var(--shadow-lg);background:var(--surface-lowest);position:relative;}
 .series-poster-img{display:block;width:100%;height:auto;opacity:0;outline:1px solid var(--image-outline);outline-offset:-1px;transition:opacity var(--duration-slow) var(--ease-standard);}
 .series-poster-img.loaded{opacity:1;}
 [data-profile="tv"] .series-poster{flex-basis:340px;}
 [data-profile="phone"] .series-poster{flex-basis:120px;}
-.series-info{flex:1 1 auto;min-width:0;max-width:70ch;}
 .series-title{font-family:var(--font-display);font-size:var(--fs-title);font-weight:800;letter-spacing:-0.03em;line-height:1.05;color:var(--text-primary);margin-bottom:10px;}
 .series-meta{font-size:var(--fs-body);color:var(--text-secondary);margin-bottom:var(--space-3);}
 .series-summary{font-size:var(--fs-body);line-height:var(--lh-relaxed);color:var(--text-secondary);margin-bottom:var(--space-5);max-height:4.8em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;}
 .series-summary.is-empty{color:var(--text-secondary);font-style:italic;}
-.series-actions{display:flex;gap:14px;flex-wrap:wrap;}
 [data-profile="phone"] .series-summary{display:none;}
-[data-profile="phone"] .series-hero-body > * + *{margin-left:0;margin-top:14px;}
-@media (max-width:600px){.series-hero-body{flex-direction:column;align-items:flex-start;padding:18px;}.series-poster{flex-basis:120px;}.series-hero-body > * + *{margin-left:0;margin-top:14px;}.episode-still{flex-basis:120px;}}
+@media (max-width:600px){.series-poster{flex-basis:120px;}.episode-still{flex-basis:120px;}}
 .episode-section{margin-bottom:var(--space-10);}
 .episode-section-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3) var(--space-4);margin-bottom:var(--space-4);}
 .episode-head-left{display:flex;flex-wrap:wrap;align-items:center;gap:14px;}

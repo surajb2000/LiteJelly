@@ -95,11 +95,7 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
 .card-art.is-mosaic { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 1px; background: var(--surface-lowest); }
 .card-art.is-mosaic img { width: 100%; height: 100%; object-fit: cover; }
 
-.album-hero-banner { position: relative; padding: var(--space-6); border-radius: var(--radius-xl); background: var(--surface-low); border: 1px solid var(--card-border); overflow: hidden; isolation: isolate; }
-.album-hero-bg { position: absolute; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
-.album-hero-bg img { width: 100%; height: 100%; object-fit: cover; filter: blur(42px) saturate(1.2); opacity: 0.32; transform: scale(1.18); }
-.album-hero-bg::after { content: ""; position: absolute; inset: 0; background: var(--scrim-hero-x); }
-.album-hero-banner > :not(.album-hero-bg) { position: relative; z-index: 1; }
+.album-hero-banner { min-height: 260px; margin-bottom: 24px; }
 
 .music-seg { display: inline-flex; align-items: center; padding: var(--space-1); gap: var(--space-1); border-radius: var(--radius-pill); background: var(--surface-low); border: 1px solid var(--card-border); }
 .music-seg .pill-glider { background: var(--accent); box-shadow: 0 0 14px var(--accent-glow); }
@@ -122,11 +118,10 @@ body.is-leaving .music-wrap { opacity: 0; transform: translateY(var(--distance-s
 .card-title { font-weight: 700; font-size: 0.94rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-sub { color: var(--text-secondary); font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.album-hero { display: flex; align-items: flex-end; gap: 22px; flex-wrap: wrap; margin-bottom: 24px; }
-.album-art { width: clamp(140px, 20vw, 220px); aspect-ratio: 1 / 1; border-radius: var(--radius-md); overflow: hidden; background: linear-gradient(135deg, var(--surface-highest), var(--surface-low)); border: 1px solid var(--card-border); display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-size: 3.4rem; font-weight: 800; color: var(--text-muted); flex-shrink: 0; }
+.album-art { width: clamp(140px, 20vw, 220px); aspect-ratio: 1 / 1; border-radius: var(--radius-md); overflow: hidden; background: linear-gradient(135deg, var(--surface-highest), var(--surface-low)); border: 1px solid var(--card-border); display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-size: 3.4rem; font-weight: 800; color: var(--text-muted); flex-shrink: 0; box-shadow: var(--shadow-lg); }
 .album-art img { width: 100%; height: 100%; object-fit: cover; }
-.album-meta h2 { margin: 0; font-family: var(--font-display); font-size: clamp(1.5rem, 3vw, 2.2rem); letter-spacing: -0.02em; }
-.album-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.album-meta h2 { margin: 0 0 var(--space-2); font-family: var(--font-display); font-size: clamp(1.5rem, 3vw, 2.2rem); letter-spacing: -0.02em; }
+.album-meta .music-muted { margin: 0 0 var(--space-4); }
 
 .track-list { display: flex; flex-direction: column; gap: 4px; }
 .track-row-wrap { display: flex; align-items: center; gap: 8px; padding: 2px 10px 2px 4px; border-radius: var(--radius-sm); border: 1px solid transparent; background: transparent; content-visibility: auto; contain-intrinsic-size: auto 60px; transition: background-color var(--duration-instant) var(--ease-standard), border-color var(--duration-instant) var(--ease-standard); }

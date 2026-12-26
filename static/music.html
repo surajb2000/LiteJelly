@@ -81,17 +81,19 @@
     </div>
 
     <section id="panel-album-detail" hidden>
-      <button type="button" class="series-back" id="album-back"><span aria-hidden="true">&#8249;</span> Back</button>
-      <div class="album-hero album-hero-banner lj-specular-top">
-        <div class="album-hero-bg" aria-hidden="true"><img id="detail-bg-img" alt=""></div>
-        <div class="album-art lj-img-outline" id="detail-cover"></div>
-        <div class="album-meta">
-          <h2 id="detail-title"></h2>
-          <p class="music-muted" id="detail-sub"></p>
-          <div class="album-actions">
-            <button type="button" class="hero-play" id="album-play-all"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play all</span></button>
-            <button type="button" class="hero-browse" id="album-shuffle"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg><span>Shuffle</span></button>
-            <button type="button" class="hero-browse" id="album-queue-add"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11M3 12h11M3 18h7"/><line x1="18" y1="14" x2="18" y2="20"/><line x1="15" y1="17" x2="21" y2="17"/></svg><span>Queue</span></button>
+      <div class="lj-detail-hero album-hero-banner lj-specular-top">
+        <div class="lj-detail-hero-bg is-blurred" aria-hidden="true"><img id="detail-bg-img" alt=""></div>
+        <div class="lj-detail-hero-body">
+          <div class="lj-detail-hero-media album-art lj-img-outline" id="detail-cover"></div>
+          <div class="lj-detail-hero-info album-meta">
+            <button type="button" class="series-back" id="album-back"><span aria-hidden="true">&#8249;</span> Back</button>
+            <h2 id="detail-title"></h2>
+            <p class="music-muted" id="detail-sub"></p>
+            <div class="lj-detail-hero-actions album-actions">
+              <button type="button" class="hero-play" id="album-play-all"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play all</span></button>
+              <button type="button" class="hero-browse" id="album-shuffle"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg><span>Shuffle</span></button>
+              <button type="button" class="hero-browse" id="album-queue-add"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11M3 12h11M3 18h7"/><line x1="18" y1="14" x2="18" y2="20"/><line x1="15" y1="17" x2="21" y2="17"/></svg><span>Queue</span></button>
+            </div>
           </div>
         </div>
       </div>
@@ -110,7 +112,7 @@
             </div>
             <h2 id="spotlight-title"></h2>
             <p id="spotlight-sub" class="music-muted"></p>
-            <div class="album-actions">
+            <div class="lj-detail-hero-actions">
               <button type="button" class="hero-play" id="spotlight-play"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play album</span></button>
               <button type="button" class="hero-browse" id="spotlight-shuffle"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg><span>Shuffle</span></button>
               <button type="button" class="hero-browse" id="spotlight-queue"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11M3 12h11M3 18h7"/><line x1="18" y1="14" x2="18" y2="20"/><line x1="15" y1="17" x2="21" y2="17"/></svg><span>Queue</span></button>
@@ -182,17 +184,20 @@
     </section>
 
     <section id="panel-playlist-detail" hidden>
-      <button type="button" class="series-back" id="pl-detail-back"><span aria-hidden="true">&#8249;</span> Back</button>
-      <div class="album-hero">
-        <div class="album-art" id="pl-detail-cover"></div>
-        <div class="album-meta">
-          <h2 id="pl-detail-title"></h2>
-          <p class="music-muted" id="pl-detail-sub"></p>
-          <div class="album-actions">
-            <button type="button" class="hero-play" id="pl-play-all"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play all</span></button>
-            <button type="button" class="hero-browse" id="pl-shuffle"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg><span>Shuffle</span></button>
-            <button type="button" class="hero-browse" id="pl-queue-add"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11M3 12h11M3 18h7"/><line x1="18" y1="14" x2="18" y2="20"/><line x1="15" y1="17" x2="21" y2="17"/></svg><span>Queue</span></button>
-            <button type="button" class="hero-browse hero-danger" id="pl-delete">Delete</button>
+      <div class="lj-detail-hero album-hero-banner lj-specular-top">
+        <div class="lj-detail-hero-bg is-blurred" aria-hidden="true"></div>
+        <div class="lj-detail-hero-body">
+          <div class="lj-detail-hero-media album-art lj-img-outline" id="pl-detail-cover"></div>
+          <div class="lj-detail-hero-info album-meta">
+            <button type="button" class="series-back" id="pl-detail-back"><span aria-hidden="true">&#8249;</span> Back</button>
+            <h2 id="pl-detail-title"></h2>
+            <p class="music-muted" id="pl-detail-sub"></p>
+            <div class="lj-detail-hero-actions album-actions">
+              <button type="button" class="hero-play" id="pl-play-all"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play all</span></button>
+              <button type="button" class="hero-browse" id="pl-shuffle"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg><span>Shuffle</span></button>
+              <button type="button" class="hero-browse" id="pl-queue-add"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11M3 12h11M3 18h7"/><line x1="18" y1="14" x2="18" y2="20"/><line x1="15" y1="17" x2="21" y2="17"/></svg><span>Queue</span></button>
+              <button type="button" class="hero-browse hero-danger" id="pl-delete">Delete</button>
+            </div>
           </div>
         </div>
       </div>
