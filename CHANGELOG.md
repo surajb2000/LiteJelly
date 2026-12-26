@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.14.0 — 2026-12-26
+- Upgraded the integrated **PDF reader** to client-side **pdf.js** (Apache-2.0 `pdfjs-dist@3.11.174`, vendored under `static/vendor/pdfjs/` and lazy-loaded only when opening a PDF). PDFs now render natively as crisp HiDPI vector pages inside the Cinema Obsidian reader across all platforms with zero server-side tool installs required, supporting **Single page**, **Double spread** (with cover offset and `LTR`/`RTL`), **Webtoon** vertical scroll, fit modes, real page counts, PDF outline **Table of Contents**, bookmarks, bottom scrubber, and progress sync.
+- Removed the unused server-side PDF page-rendering cache/503 fallback route (`render_pdf_cover()` remains for grid cover thumbnails).
+
 ## 0.13.2 — 2026-12-26
 - Unified the shared app shell (`#topbar`, nav capsule, search, avatar button, pill glider, view transitions) in `static/tokens.css`, moved shared hub primitives into `static/hub.css`, and consolidated `clear`, `setText`, `apiGet`, and `apiPost` helpers into `static/ui-shell.js`, eliminating duplicated CSS/JS across `/`, `/music`, `/books`, `/extensions`, `/user`, and `/admin`.
 - Standardized topbar heights (`40px`), collapsed tablet search icon styling, automatic nav separators (`Music` / `Books` / `Extensions`), centered avatar-only account button, wider `148×44` hero action buttons, unified `.lj-detail-hero` banner with the back button inside Music Album & Playlist heroes, and tighter footer spacing.

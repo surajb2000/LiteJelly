@@ -1438,6 +1438,53 @@
     }
 
     var container = $('reader-pages');
+    if (book.format === 'pdf') {
+      ensurePdfReaderModule().then(function (mod) {
+        if (!state.book || state.book.id !== book.id) { return; }
+        mod.render({
+          book: book,
+          container: container,
+          page: state.page,
+          mode: state.mode,
+          fit: state.fit,
+          direction: state.direction,
+          coverOffset: state.coverOffset,
+          onMeta: function (numPages) {
+            if (!state.book || state.book.id !== book.id) { return; }
+            if (numPages > 0 && book.page_count !== numPages) {
+              book.page_count = numPages;
+              if (state.page > numPages) { state.page = numPages; }
+            }
+            $('reader-page-label').textContent = 'Page ' + state.page + ' / ' + book.page_count;
+            if ($('reader-bottom-label')) { $('reader-bottom-label').textContent = 'Page ' + state.page + ' of ' + book.page_count; }
+            if ($('reader-pct')) { $('reader-pct').textContent = Math.min(100, Math.max(0, Math.round((state.page / Math.max(1, book.page_count)) * 100))) + '%'; }
+            if ($('reader-slider')) {
+              $('reader-slider').max = String(book.page_count);
+              $('reader-slider').value = String(state.page);
+            }
+          },
+          onOutline: function (toc) {
+            if (!state.book || state.book.id !== book.id || !toc || !toc.length) { return; }
+            state.toc = toc;
+            if ($('drawer-tab-toc')) { $('drawer-tab-toc').hidden = false; }
+            if ($('reader-drawer') && !$('reader-drawer').hidden) { renderDrawer(); }
+          }
+        });
+      }).catch(function () {
+        clear(container);
+        var box = document.createElement('div');
+        box.className = 'reader-pdf-notice';
+        var h = document.createElement('h3');
+        h.textContent = 'Could not load PDF reader';
+        var p = document.createElement('p');
+        p.textContent = 'Please reload the page and try opening the PDF again.';
+        box.appendChild(h);
+        box.appendChild(p);
+        container.appendChild(box);
+      });
+      scheduleSaveProgress();
+      return;
+    }
     if (isEpub) {
       var flipDir = state.pendingFlip;
       state.pendingFlip = '';
@@ -1450,37 +1497,18 @@
       return;
     }
     clear(container);
-    var pdfUnavailable = book.format === 'pdf' && book.pdf_render_available === false;
-    function showPdfNotice() {
-      clear(container);
-      var box = document.createElement('div');
-      box.className = 'reader-pdf-notice';
-      var heading = document.createElement('h3');
-      heading.textContent = 'Inline PDF rendering requires a server renderer';
-      var body = document.createElement('p');
-      body.textContent = 'Install poppler-utils (pdftoppm), pypdfium2, or PyMuPDF on the server to read PDF pages inside the LiteJelly reader with bookmarks, progress sync, and page spreads.';
-      box.appendChild(heading);
-      box.appendChild(body);
-      container.appendChild(box);
-    }
-    if (pdfUnavailable) {
-      showPdfNotice();
-      return;
-    }
     if (state.mode === 'webtoon') {
       for (var p = 1; p <= book.page_count; p++) {
         var wi = document.createElement('img');
         wi.src = pageUrl(book.id, p);
         wi.alt = 'Page ' + p;
         wi.loading = p <= 3 ? 'eager' : 'lazy';
-        if (book.format === 'pdf' && p === 1) { wi.addEventListener('error', showPdfNotice, { once: true }); }
         container.appendChild(wi);
       }
     } else if (state.mode === 'double' && state.page < book.page_count && !(state.coverOffset && state.page === 1)) {
       var p1 = document.createElement('img');
       p1.src = pageUrl(book.id, state.page);
       p1.alt = 'Page ' + state.page;
-      if (book.format === 'pdf') { p1.addEventListener('error', showPdfNotice, { once: true }); }
       var p2 = document.createElement('img');
       p2.src = pageUrl(book.id, state.page + 1);
       p2.alt = 'Page ' + (state.page + 1);
@@ -1496,7 +1524,6 @@
       var img = document.createElement('img');
       img.src = pageUrl(book.id, state.page);
       img.alt = 'Page ' + state.page;
-      if (book.format === 'pdf') { img.addEventListener('error', showPdfNotice, { once: true }); }
       container.appendChild(img);
       preloadAround(book, state.page);
     }
@@ -1592,8 +1619,38 @@
     fetchBookDetails(book);
   }
 
+  var pdfReaderPromise = null;
+  function ensurePdfReaderModule() {
+    if (window.LiteJelly && window.LiteJelly.pdfReader) {
+      return Promise.resolve(window.LiteJelly.pdfReader);
+    }
+    if (pdfReaderPromise) { return pdfReaderPromise; }
+    pdfReaderPromise = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = '/static/pdf-reader.js';
+      s.async = true;
+      s.onload = function () {
+        if (window.LiteJelly && window.LiteJelly.pdfReader) {
+          resolve(window.LiteJelly.pdfReader);
+        } else {
+          pdfReaderPromise = null;
+          reject(new Error('PDF reader failed to load'));
+        }
+      };
+      s.onerror = function () {
+        pdfReaderPromise = null;
+        reject(new Error('PDF reader script unavailable'));
+      };
+      document.head.appendChild(s);
+    });
+    return pdfReaderPromise;
+  }
+
   function closeReader(opts) {
     var options = opts || {};
+    if (window.LiteJelly && window.LiteJelly.pdfReader) {
+      window.LiteJelly.pdfReader.destroy();
+    }
     flushSaveProgress();
     toggleDrawer(false);
     toggleAppearancePopover(false);

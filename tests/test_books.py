@@ -286,27 +286,6 @@ class BooksHttpRoutesTests(unittest.TestCase):
         hero_two = lib["items"][2]
         novel_item = lib["items"][3]
         self.assertEqual(pdf_item["format"], "pdf")
-        self.assertIn("pdf_render_available", pdf_item)
-        # PDF page endpoint returns clean 503 when no renderer is installed (never 500)
-        from unittest import mock
-        with mock.patch("litejelly.book_routes.pdf_renderer_available", return_value=False):
-            st, _h, raw, _c = self._req("GET", f"/api/books/comic/page?id={pdf_item['id']}&page=1", headers=auth)
-            self.assertEqual(st, 503)
-        # PDF page endpoint caches rendered PNG bytes when a renderer succeeds
-        fake_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
-        with (
-            mock.patch("litejelly.book_routes.pdf_renderer_available", return_value=True),
-            mock.patch("litejelly.books.render_pdf_page", return_value=(fake_png, "image/png")) as render_mock,
-        ):
-            st1, hdrs1, raw1, _c = self._req("GET", f"/api/books/comic/page?id={pdf_item['id']}&page=1", headers=auth)
-            self.assertEqual(st1, 200)
-            self.assertEqual(hdrs1.get("Content-Type"), "image/png")
-            self.assertEqual(raw1, fake_png)
-            # Second fetch hits disk cache without re-rendering
-            st2, _h2, raw2, _c = self._req("GET", f"/api/books/comic/page?id={pdf_item['id']}&page=1", headers=auth)
-            self.assertEqual(st2, 200)
-            self.assertEqual(raw2, fake_png)
-            self.assertEqual(render_mock.call_count, 1)
         # PDF streams with Range support
         st, hdrs, raw, _c = self._req(
             "GET", f"/media/book/file?id={pdf_item['id']}",

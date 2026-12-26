@@ -235,17 +235,6 @@ def estimate_pdf_pages(path: Path) -> int:
     return max(1, len(matches)) if matches else 1
 
 
-def pdf_renderer_available() -> bool:
-    """Return True if an optional PDF page renderer (Python lib or CLI tool) is available."""
-    for mod in ("pypdfium2", "fitz"):
-        try:
-            __import__(mod)
-            return True
-        except ImportError:
-            continue
-    return any(shutil.which(cmd) for cmd in ("pdftoppm", "gs", "mutool"))
-
-
 def get_pdf_page_count(path: Path) -> int:
     """Return exact PDF page count via pypdfium2/fitz when available, else stdlib estimate."""
     if path.is_file():
@@ -1225,11 +1214,7 @@ class BookLibrary:
         return found
 
     def read_page(self, book: BookItem, page_number: int) -> tuple[bytes, str] | None:
-        """Read a 1-based page number from a CBZ or PDF item."""
-        if book.format == "pdf":
-            if int(page_number) < 1 or int(page_number) > max(1, book.page_count):
-                return None
-            return render_pdf_page(Path(book.path), int(page_number))
+        """Read a 1-based page number from a CBZ item."""
         if book.format != "cbz":
             return None
         idx = int(page_number) - 1
