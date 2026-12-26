@@ -98,6 +98,7 @@ class TlsTests(unittest.TestCase):
             )
             cfg.cache_dir.mkdir(parents=True, exist_ok=True)
             app = Application(cfg)
+            self.assertTrue(app.mdns.status()["url"].startswith("https://"))
             app.progress.create_user("alice", hash_password("PassAlice1!"))
             httpd = create_server(app)
             self.assertTrue(httpd.is_tls)
@@ -182,6 +183,7 @@ class TlsTests(unittest.TestCase):
             )
             cfg.cache_dir.mkdir(parents=True, exist_ok=True)
             app = Application(cfg)
+            self.assertTrue(app.mdns.status()["url"].startswith("http://"))
             app.progress.create_user("alice", hash_password("PassAlice1!"))
             httpd = create_server(app)
             port = httpd.server_address[1]

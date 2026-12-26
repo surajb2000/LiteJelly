@@ -402,6 +402,7 @@ class Application:
             port=config.port,
             host=config.host,
             enabled=getattr(config, "mdns_enabled", True),
+            scheme="https" if getattr(config, "tls_enabled", False) else "http",
         )
         self._last_rescan: float | None = None
         self.cli_args = None
@@ -627,6 +628,7 @@ class Application:
                 port=new_config.port,
                 host=new_config.host,
                 enabled=getattr(new_config, "mdns_enabled", True),
+                scheme="https" if getattr(new_config, "tls_enabled", False) else "http",
             )
             self.tools = tools
             self.metadata = metadata

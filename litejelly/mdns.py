@@ -258,6 +258,7 @@ class MdnsResponder:
         self._hostname = "litejelly.local"
         self._port = 8000
         self._host = "0.0.0.0"
+        self._scheme = "http"
         self._error = ""
         self._last_ips: list[str] = []
         self._joined_ips: set[str] = set()
@@ -292,7 +293,7 @@ class MdnsResponder:
                 "enabled": self._enabled,
                 "active": self._active,
                 "hostname": self._hostname,
-                "url": f"http://{self._hostname}:{self._port}" if self._port else f"http://{self._hostname}",
+                "url": f"{self._scheme}://{self._hostname}:{self._port}" if self._port else f"{self._scheme}://{self._hostname}",
                 "ips": list(self._last_ips),
                 "error": self._error,
                 "queries": self._queries,
@@ -313,13 +314,14 @@ class MdnsResponder:
         except ValueError:
             return False
 
-    def start(self, *, server_name: str, port: int, host: str, enabled: bool = True) -> None:
+    def start(self, *, server_name: str, port: int, host: str, enabled: bool = True, scheme: str = "http") -> None:
         with self._lock:
             self.stop()
             self._enabled = bool(enabled)
             self._hostname = f"{sanitize_mdns_label(server_name)}.local"
             self._port = int(port or 0)
             self._host = str(host or "0.0.0.0")
+            self._scheme = "https" if str(scheme or "").lower() == "https" else "http"
             self._error = ""
             self._active = False
             self._last_ips = self._current_ips()
@@ -343,20 +345,22 @@ class MdnsResponder:
                 daemon=True,
             )
             self._thread.start()
-            log.info("mDNS responder active: http://%s:%d -> %s",
-                     self._hostname, self._port, ", ".join(self._last_ips) or "pending IP")
+            log.info("mDNS responder active: %s://%s:%d -> %s",
+                     self._scheme, self._hostname, self._port, ", ".join(self._last_ips) or "pending IP")
 
-    def reconfigure(self, *, server_name: str, port: int, host: str, enabled: bool = True) -> None:
+    def reconfigure(self, *, server_name: str, port: int, host: str, enabled: bool = True, scheme: str = "http") -> None:
         next_host = f"{sanitize_mdns_label(server_name)}.local"
+        next_scheme = "https" if str(scheme or "").lower() == "https" else "http"
         with self._lock:
             same = (
                 self._enabled == bool(enabled)
                 and self._hostname == next_host
                 and self._port == int(port or 0)
                 and self._host == str(host or "0.0.0.0")
+                and self._scheme == next_scheme
             )
         if not same:
-            self.start(server_name=server_name, port=port, host=host, enabled=enabled)
+            self.start(server_name=server_name, port=port, host=host, enabled=enabled, scheme=next_scheme)
 
     def stop(self) -> None:
         with self._lock:
