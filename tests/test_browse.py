@@ -89,10 +89,11 @@ class MarkupTests(unittest.TestCase):
     def test_the_hero_does_not_claim_to_be_a_recommendation(self):
         # The pick is ranked by artwork and rotated by the calendar. Nothing
         # in it knows anything about taste, so it must not say "suggested".
+        # The eyebrow badge itself was removed in the Design Mode hero cleanup.
         code = read("library-view.js")
         self.assertNotIn("Suggested show", code)
         self.assertNotIn("Suggested film", code)
-        self.assertIn("have not started", code)
+        self.assertNotIn("hero-eyebrow", read("index.html"))
 
     def test_started_is_judged_per_show_not_per_episode(self):
         # Counting only the episode let a series you were three episodes into

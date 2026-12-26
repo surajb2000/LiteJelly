@@ -23,20 +23,26 @@ class Phase3HardeningTests(unittest.TestCase):
 
     def test_sec2_tracker_request_origin_ignores_untrusted_forwarded_proto(self):
         from litejelly.tracker_routes import _request_origin
+        from litejelly.web import RequestHandler
 
-        untrusted = SimpleNamespace(
-            client_address=("192.168.1.50", 12345),
-            headers={"Host": "litejelly.local:8000", "X-Forwarded-Proto": "https"},
-            app=SimpleNamespace(config=SimpleNamespace(port=8000, trusted_proxies=["127.0.0.1"])),
-        )
+        def _fake(client_ip, host, fwd_proto, trusted_proxies, is_tls=False):
+            req = SimpleNamespace(
+                client_address=(client_ip, 12345),
+                headers={"Host": host, "X-Forwarded-Proto": fwd_proto},
+                server=SimpleNamespace(is_tls=is_tls),
+                app=SimpleNamespace(config=SimpleNamespace(port=8000, trusted_proxies=trusted_proxies)),
+            )
+            req.is_https = lambda: RequestHandler.is_https(req)
+            return req
+
+        untrusted = _fake("192.168.1.50", "litejelly.local:8000", "https", ["127.0.0.1"])
         self.assertEqual(_request_origin(untrusted), "http://litejelly.local:8000")
 
-        trusted = SimpleNamespace(
-            client_address=("127.0.0.1", 12345),
-            headers={"Host": "media.example.com", "X-Forwarded-Proto": "https"},
-            app=SimpleNamespace(config=SimpleNamespace(port=8000, trusted_proxies=["127.0.0.1"])),
-        )
+        trusted = _fake("127.0.0.1", "media.example.com", "https", ["127.0.0.1"])
         self.assertEqual(_request_origin(trusted), "https://media.example.com")
+
+        direct_tls = _fake("192.168.1.50", "litejelly.local:8000", "", [], is_tls=True)
+        self.assertEqual(_request_origin(direct_tls), "https://litejelly.local:8000")
 
     def test_xc4_vaapi_and_v4l2m2m_registered_and_vaapi_missing_device_fails_cleanly(self):
         self.assertIn("vaapi", codecs.HWACCELS)
