@@ -543,34 +543,56 @@
    }
   }
 
- // --- Picture-in-Picture (F4) -----------------------------------------
+ // --- Picture-in-Picture (lazy doc-pip.js for subtitles + browse mode)
+ let docPipRequested = false;
+ function ensureDocPip() {
+   if (docPipRequested || (window.LiteJelly && window.LiteJelly.docPip)) return;
+   docPipRequested = true;
+   const s = document.createElement('script');
+   s.src = '/static/doc-pip.js';
+   document.head.appendChild(s);
+  }
+
  function pipSupported() {
    const v = el.video;
    if (!v || v.disablePictureInPicture) return false;
-   return (!!document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function') ||
+   return !!(window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function') ||
+    (!!document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function') ||
     typeof v.webkitSetPresentationMode === 'function';
   }
 
  function isPipActive() {
+   const dp = window.LiteJelly && window.LiteJelly.docPip;
+   if (dp && dp.isOpen()) return true;
    const v = el.video;
    if (!v) return false;
-   if (document.pictureInPictureElement === v) return true;
-   return typeof v.webkitPresentationMode === 'string' && v.webkitPresentationMode === 'picture-in-picture';
+   return document.pictureInPictureElement === v ||
+    (typeof v.webkitPresentationMode === 'string' && v.webkitPresentationMode === 'picture-in-picture');
   }
 
  function syncPipButton() {
+   const active = isPipActive();
+   document.body.classList.toggle('pip-active', active);
+   if (active) {
+    el.library.classList.remove('hidden');
+    document.body.classList.remove('playing');
+   } else if (state.view === 'PLAYER') {
+    el.library.classList.add('hidden');
+    document.body.classList.add('playing');
+   }
    const btn = $('#player-pip-btn');
    if (!btn) return;
    const ok = pipSupported();
    btn.classList.toggle('hidden', !ok);
    if (!ok) return;
-   const active = isPipActive();
    btn.title = active ? 'Exit Picture-in-Picture (Shift+P)' : 'Picture-in-Picture (Shift+P)';
    btn.setAttribute('aria-label', active ? 'Exit Picture-in-Picture' : 'Picture-in-Picture');
    btn.setAttribute('aria-pressed', String(active));
   }
 
  function exitPip() {
+   const dp = window.LiteJelly && window.LiteJelly.docPip;
+   if (dp && dp.isOpen()) { dp.close(el.player); return; }
    const v = el.video;
    if (!isPipActive()) return;
    if (document.pictureInPictureElement === v && typeof document.exitPictureInPicture === 'function') {
@@ -582,23 +604,23 @@
 
  function togglePip() {
    const v = el.video;
-   if (!pipSupported()) {
-    showToast('Picture-in-Picture is not supported on this device', 2600);
+   if (!pipSupported()) { showToast('Picture-in-Picture is not supported on this device', 2600); return; }
+   if (isPipActive()) { exitPip(); return; }
+   if (!v || v.readyState === 0) { showToast('Start playback before opening Picture-in-Picture', 2200); return; }
+   const dp = window.LiteJelly && window.LiteJelly.docPip;
+   if (dp && window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function') {
+    dp.open({ video: v, player: el.player, subtitleLayer: el.subtitleLayer, subtitleStage: el.subtitleStage, onTogglePlay: togglePlayPause, onChange: syncPipButton })
+     .catch(() => fallbackVideoPip(v));
     return;
    }
-   if (isPipActive()) {
-    exitPip();
-    return;
-   }
-   if (!v || v.readyState === 0) {
-    showToast('Start playback before opening Picture-in-Picture', 2200);
-    return;
-   }
+   fallbackVideoPip(v);
+  }
+
+ function fallbackVideoPip(v) {
    if (typeof v.requestPictureInPicture === 'function' && document.pictureInPictureEnabled) {
     v.requestPictureInPicture().catch(() => showToast('Picture-in-Picture unavailable'));
    } else if (typeof v.webkitSetPresentationMode === 'function') {
-    try { v.webkitSetPresentationMode('picture-in-picture'); }
-    catch (_) { showToast('Picture-in-Picture unavailable'); }
+    try { v.webkitSetPresentationMode('picture-in-picture'); } catch (_) { showToast('Picture-in-Picture unavailable'); }
    }
   }
 
@@ -2292,6 +2314,8 @@
     state.playerNeedsSeriesRender = true;
    }
    state.view = 'PLAYER';
+   if (isPipActive()) exitPip();
+   ensureDocPip();
    el.library.classList.add('hidden');
    el.player.classList.remove('hidden');
    document.body.classList.add('playing');

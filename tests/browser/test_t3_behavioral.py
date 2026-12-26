@@ -193,8 +193,12 @@ class T3BehavioralTests(unittest.TestCase):
         ctx = self.browser.new_context(viewport={"width": 1280, "height": 720})
         page = ctx.new_page()
         page.goto(f"{self.base_url}/")
+        page.add_script_tag(url=f"{self.base_url}/static/doc-pip.js")
         page.wait_for_selector("#player-pip-btn", state="attached")
+
+        # 1. Verify fallback Video PiP toggles aria-pressed and activates browse mode (body.pip-active)
         res = page.evaluate("""() => {
+            Object.defineProperty(window, 'documentPictureInPicture', { value: undefined, configurable: true });
             const v = document.getElementById('video-player');
             const btn = document.getElementById('player-pip-btn');
             const calls = { enter: 0, exit: 0 };
@@ -217,16 +221,44 @@ class T3BehavioralTests(unittest.TestCase):
             document.getElementById('player').classList.remove('hidden');
             btn.classList.remove('hidden');
             btn.click();
+            const browseOn = document.body.classList.contains('pip-active') && !document.getElementById('library').classList.contains('hidden');
             const pressedOn = btn.getAttribute('aria-pressed');
             const labelOn = btn.getAttribute('aria-label');
             btn.click();
             const pressedOff = btn.getAttribute('aria-pressed');
-            return { calls, pressedOn, labelOn, pressedOff };
+            const browseOff = !document.body.classList.contains('pip-active');
+            return { calls, pressedOn, labelOn, pressedOff, browseOn, browseOff };
         }""")
         self.assertEqual(res["calls"], {"enter": 1, "exit": 1})
         self.assertEqual(res["pressedOn"], "true")
         self.assertEqual(res["labelOn"], "Exit Picture-in-Picture")
         self.assertEqual(res["pressedOff"], "false")
+        self.assertTrue(res["browseOn"])
+        self.assertTrue(res["browseOff"])
+
+        # 2. Verify Document PiP moves video + subtitle layers into the PiP window and restores them on close
+        dp = page.evaluate("""async () => {
+            const fakeDoc = document.implementation.createHTMLDocument('PiP');
+            const fakeWin = {
+                document: fakeDoc,
+                closed: false,
+                listeners: {},
+                addEventListener(ev, fn) { this.listeners[ev] = fn; },
+                close() { this.closed = true; if (this.listeners.pagehide) this.listeners.pagehide(); }
+            };
+            Object.defineProperty(window, 'documentPictureInPicture', { value: { requestWindow: () => Promise.resolve(fakeWin) }, configurable: true });
+            const player = document.getElementById('player');
+            const v = document.getElementById('video-player');
+            const subL = document.getElementById('subtitle-layer');
+            const subS = document.getElementById('subtitle-stage');
+            await window.LiteJelly.docPip.open({ video: v, player, subtitleLayer: subL, subtitleStage: subS });
+            const movedAll = fakeDoc.body.contains(v) && fakeDoc.body.contains(subL) && fakeDoc.body.contains(subS);
+            window.LiteJelly.docPip.close(player);
+            const restoredAll = player.contains(v) && player.contains(subL) && player.contains(subS);
+            return { movedAll, restoredAll };
+        }""")
+        self.assertTrue(dp["movedAll"])
+        self.assertTrue(dp["restoredAll"])
         ctx.close()
 
 
