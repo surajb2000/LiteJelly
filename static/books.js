@@ -19,6 +19,7 @@
     readerSurface: 'obsidian',
     epubLayout: 'auto',
     pendingFlip: '',
+    epubLoadSeq: 0,
     pendingSpread: 'first',
     spreadIndex: 0,
     totalSpreads: 1,
@@ -598,22 +599,318 @@
     return (window.innerWidth >= 960 && window.innerWidth >= window.innerHeight) ? 'spread' : 'single';
   }
 
-  function triggerBookFlip(article, flipDir) {
-    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!article || !flipDir || reduced) { return; }
-    article.classList.remove('is-flip-fwd', 'is-flip-back');
-    void article.offsetWidth;
-    article.classList.add(flipDir === 'fwd' ? 'is-flip-fwd' : 'is-flip-back');
-    if (resolveEpubLayout() === 'spread') {
-      var leaf = document.createElement('div');
-      leaf.className = 'reader-page-leaf ' + (flipDir === 'fwd' ? 'is-fwd' : 'is-back');
-      leaf.setAttribute('aria-hidden', 'true');
-      article.appendChild(leaf);
-      setTimeout(function () { if (leaf.parentNode) { leaf.parentNode.removeChild(leaf); } }, 460);
+  var activeTurnLayer = null;
+  var activeTurnAnims = [];
+  var activeTurnRaf = 0;
+  var activeTurnTimer = 0;
+  var activeTurnCtrl = null;
+
+  function clearPageTurn() {
+    if (activeTurnRaf) { cancelAnimationFrame(activeTurnRaf); activeTurnRaf = 0; }
+    if (activeTurnTimer) { clearTimeout(activeTurnTimer); activeTurnTimer = 0; }
+    activeTurnCtrl = null;
+    for (var i = 0; i < activeTurnAnims.length; i++) {
+      try { activeTurnAnims[i].cancel(); } catch (_) {}
     }
-    setTimeout(function () {
-      article.classList.remove('is-flip-fwd', 'is-flip-back');
-    }, 460);
+    activeTurnAnims = [];
+    if (activeTurnLayer && activeTurnLayer.parentNode) {
+      activeTurnLayer.parentNode.removeChild(activeTurnLayer);
+    }
+    activeTurnLayer = null;
+  }
+
+  function cloneViewportHalf(article, side) {
+    var vp = article.querySelector('.reader-epub-viewport');
+    if (!vp) { return null; }
+    var artRect = article.getBoundingClientRect();
+    var vpRect = vp.getBoundingClientRect();
+    var clone = vp.cloneNode(true);
+    // Lock clone dimensions explicitly because parent is positioned, not flex.
+    clone.style.flex = 'none';
+    clone.style.width = vpRect.width + 'px';
+    clone.style.height = vpRect.height + 'px';
+    clone.style.overflow = 'hidden';
+    var inner = document.createElement('div');
+    inner.className = 'reader-turn-face-inner';
+    inner.style.position = 'absolute';
+    inner.style.overflow = 'hidden';
+    inner.style.top = (vpRect.top - artRect.top) + 'px';
+    inner.style.height = vpRect.height + 'px';
+    inner.style.width = vpRect.width + 'px';
+    inner.style.left = (side === 'right'
+      ? (vpRect.left - (artRect.left + artRect.width / 2))
+      : (vpRect.left - artRect.left)) + 'px';
+    inner.style.fontSize = article.style.fontSize || '';
+    inner.appendChild(clone);
+    return inner;
+  }
+
+  // Sutherland-Hodgman half-plane clip keeping points where dot(p - m, n) <= 0.
+  function clipPolyHalfPlane(poly, mx, my, nx, ny) {
+    if (!poly.length) { return []; }
+    var out = [];
+    var n = poly.length;
+    for (var i = 0; i < n; i++) {
+      var a = poly[i];
+      var b = poly[(i + 1) % n];
+      var da = (a[0] - mx) * nx + (a[1] - my) * ny;
+      var db = (b[0] - mx) * nx + (b[1] - my) * ny;
+      var aIn = da <= 0;
+      var bIn = db <= 0;
+      if (aIn && bIn) {
+        out.push(b);
+      } else if (aIn && !bIn) {
+        var t1 = da / (da - db);
+        out.push([a[0] + t1 * (b[0] - a[0]), a[1] + t1 * (b[1] - a[1])]);
+      } else if (!aIn && bIn) {
+        var t2 = da / (da - db);
+        out.push([a[0] + t2 * (b[0] - a[0]), a[1] + t2 * (b[1] - a[1])]);
+        out.push(b);
+      }
+    }
+    return out;
+  }
+
+  function reflectPtAcrossLine(pt, mx, my, ux, uy) {
+    var d = (pt[0] - mx) * ux + (pt[1] - my) * uy;
+    return [pt[0] - 2 * d * ux, pt[1] - 2 * d * uy];
+  }
+
+  function polyCss(poly, ox, oy) {
+    if (!poly.length) { return 'polygon(0 0, 0 0, 0 0)'; }
+    var parts = [];
+    for (var i = 0; i < poly.length; i++) {
+      parts.push((poly[i][0] - ox).toFixed(1) + 'px ' + (poly[i][1] - oy).toFixed(1) + 'px');
+    }
+    return 'polygon(' + parts.join(', ') + ')';
+  }
+
+  function captureTurnState(article, flipDir) {
+    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!article || !flipDir || reduced || typeof article.animate !== 'function') { return null; }
+    clearPageTurn();
+    var isSpread = resolveEpubLayout() === 'spread';
+    var artRect = article.getBoundingClientRect();
+    if (isSpread && artRect.width > 120 && article.querySelector('.reader-epub-viewport')) {
+      return {
+        kind: 'curl',
+        flipDir: flipDir,
+        oldLeft: cloneViewportHalf(article, 'left'),
+        oldRight: cloneViewportHalf(article, 'right')
+      };
+    }
+    var slide = document.createElement('div');
+    slide.className = 'reader-turn-slide';
+    var cArt = article.cloneNode(true);
+    cArt.style.height = '100%';
+    cArt.style.margin = '0';
+    cArt.style.border = '0';
+    cArt.style.boxShadow = 'none';
+    slide.appendChild(cArt);
+    return { kind: 'slide', flipDir: flipDir, slide: slide };
+  }
+
+  function applyCurlFrame(ctrl, rawProgress) {
+    var p = Math.max(0, Math.min(1, rawProgress));
+    // Ease-in-out cubic so the sheet lifts softly, sweeps briskly, and touches down at zero velocity.
+    var e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    var W = ctrl.W;
+    var H = ctrl.H;
+    var P = W / 2;
+    var fwd = ctrl.fwd;
+
+    // Work in canonical forward coordinates (lifting bottom-right (W, H) -> (0, H)),
+    // then mirror horizontally for backward flips.
+    var cx = W;
+    var cy = H;
+    var lift = Math.min(H * 0.28, P * 0.42);
+    var fx = W * (1 - e);
+    var fy = H - Math.sin(e * Math.PI) * lift;
+    if (p <= 0.002) { fx = W - 2; fy = H - 1; }
+    if (p >= 0.996) { fx = 0; fy = H; }
+
+    var vx = cx - fx;
+    var vy = cy - fy;
+    var vlen = Math.hypot(vx, vy) || 1;
+    var ux = vx / vlen;
+    var uy = vy / vlen;
+    var mx = (cx + fx) / 2;
+    var my = (cy + fy) / 2;
+
+    var rightRect = [[P, 0], [W, 0], [W, H], [P, H]];
+    var unpeeled = clipPolyHalfPlane(rightRect, mx, my, ux, uy);
+    var peeled = clipPolyHalfPlane(rightRect, mx, my, -ux, -uy);
+    var reflected = [];
+    for (var i = 0; i < peeled.length; i++) {
+      reflected.push(reflectPtAcrossLine(peeled[i], mx, my, ux, uy));
+    }
+
+    // Bottom edge fold intersection B determines the exact rigid angle of the back page.
+    var bx = Math.abs(ux) > 0.001 ? mx - ((H - my) * uy) / ux : mx;
+    var by = H;
+    var angleRad = Math.atan2(by - fy, bx - fx);
+    var angleDeg = (angleRad * 180) / Math.PI;
+    var lineAngleDeg = (Math.atan2(uy, ux) * 180) / Math.PI;
+    // Only fade shadows/crease as the paper settles flat — keep the landed incoming page at opacity 1
+    // so the outgoing opposite page never flashes back through before cleanup.
+    var shadowFade = p > 0.76 ? Math.max(0, 1 - (p - 0.76) / 0.24) : 1;
+
+    var mapX = function (x) { return fwd ? x : (W - x); };
+    var mapPoly = function (poly) {
+      if (fwd) { return poly; }
+      var out = [];
+      for (var j = 0; j < poly.length; j++) { out.push([W - poly[j][0], poly[j][1]]); }
+      return out;
+    };
+
+    var mUnpeeled = mapPoly(unpeeled);
+    var mPeeled = mapPoly(peeled);
+    var mReflected = mapPoly(reflected);
+
+    if (mUnpeeled.length < 3 || p >= 0.996) {
+      ctrl.oldPage.style.visibility = 'hidden';
+    } else {
+      ctrl.oldPage.style.visibility = 'visible';
+      ctrl.oldPage.style.clipPath = polyCss(mUnpeeled, fwd ? P : 0, 0);
+    }
+    ctrl.shadowUnder.style.clipPath = polyCss(mPeeled, 0, 0);
+    ctrl.shadowUnder.style.opacity = String(shadowFade);
+    ctrl.backClip.style.clipPath = polyCss(mReflected, 0, 0);
+    ctrl.crease.style.opacity = String(shadowFade);
+    if (shadowFade > 0.02) {
+      var dsX = fwd ? -8 : 8;
+      var dsAlpha = ((ctrl.isDaylight ? 0.26 : 0.42) * shadowFade).toFixed(3);
+      ctrl.backWrap.style.filter = 'drop-shadow(' + dsX + 'px 6px 18px rgba(' + (ctrl.isDaylight ? '31, 27, 22' : '0, 0, 0') + ', ' + dsAlpha + '))';
+    } else {
+      ctrl.backWrap.style.filter = 'none';
+    }
+
+    var mMx = mapX(mx);
+    var mLineAngle = fwd ? lineAngleDeg : -lineAngleDeg;
+    // Bar height is 3*H with top: -H, so its 50% vertical midline sits at +0.5*H.
+    var barY = my - 0.5 * H;
+    ctrl.shadowBar.style.transform = 'translate3d(' + (fwd ? mMx : (mMx - 120)).toFixed(1) + 'px, ' + barY.toFixed(1) + 'px, 0) rotate(' + mLineAngle.toFixed(2) + 'deg)';
+    ctrl.shadowBar.style.transformOrigin = fwd ? '0% 50%' : '100% 50%';
+    ctrl.shadowBar.style.marginLeft = '0';
+
+    // Back face shows the incoming opposite page upright & un-mirrored, anchored at F and tilted along the fold.
+    var mFx = mapX(fx);
+    if (fwd) {
+      ctrl.backPage.style.left = mFx.toFixed(1) + 'px';
+      ctrl.backPage.style.top = (fy - H).toFixed(1) + 'px';
+      ctrl.backPage.style.transformOrigin = '0% 100%';
+      ctrl.backPage.style.transform = 'rotate(' + angleDeg.toFixed(2) + 'deg)';
+      ctrl.crease.style.transformOrigin = '100% 50%';
+      ctrl.crease.style.transform = 'translate3d(' + (mMx - 140).toFixed(1) + 'px, ' + barY.toFixed(1) + 'px, 0) rotate(' + mLineAngle.toFixed(2) + 'deg)';
+    } else {
+      ctrl.backPage.style.left = (mFx - P).toFixed(1) + 'px';
+      ctrl.backPage.style.top = (fy - H).toFixed(1) + 'px';
+      ctrl.backPage.style.transformOrigin = '100% 100%';
+      ctrl.backPage.style.transform = 'rotate(' + (-angleDeg).toFixed(2) + 'deg)';
+      ctrl.crease.style.transformOrigin = '0% 50%';
+      ctrl.crease.style.transform = 'translate3d(' + mMx.toFixed(1) + 'px, ' + barY.toFixed(1) + 'px, 0) rotate(' + mLineAngle.toFixed(2) + 'deg)';
+    }
+    // Hide the stationary outgoing opposite cover once the incoming page completely settles over it.
+    if (p >= 0.996 && ctrl.cover) {
+      ctrl.cover.style.visibility = 'hidden';
+    }
+  }
+
+  function playTurnAnimation(article, snap) {
+    if (!article || !snap) { return; }
+    clearPageTurn();
+    var layer = document.createElement('div');
+    layer.className = 'reader-turn-layer';
+    layer.setAttribute('aria-hidden', 'true');
+
+    if (snap.kind === 'curl') {
+      var fwd = snap.flipDir === 'fwd';
+      var artRect = article.getBoundingClientRect();
+      var W = artRect.width;
+      var H = artRect.height;
+      var P = W / 2;
+
+      var cover = document.createElement('div');
+      cover.className = 'reader-turn-cover ' + (fwd ? 'is-left' : 'is-right');
+      var coverInner = fwd ? snap.oldLeft : snap.oldRight;
+      if (coverInner) { cover.appendChild(coverInner); }
+      layer.appendChild(cover);
+
+      var oldPage = document.createElement('div');
+      oldPage.className = 'reader-curl-old ' + (fwd ? 'is-right' : 'is-left');
+      var oldInner = fwd ? snap.oldRight : snap.oldLeft;
+      if (oldInner) { oldPage.appendChild(oldInner); }
+      layer.appendChild(oldPage);
+
+      var shadowUnder = document.createElement('div');
+      shadowUnder.className = 'reader-curl-shadow-under';
+      var shadowBar = document.createElement('div');
+      shadowBar.className = 'reader-curl-shadow-bar' + (fwd ? '' : ' is-back');
+      shadowUnder.appendChild(shadowBar);
+      layer.appendChild(shadowUnder);
+
+      var backWrap = document.createElement('div');
+      backWrap.className = 'reader-curl-back-wrap' + (fwd ? '' : ' is-back');
+      var backClip = document.createElement('div');
+      backClip.className = 'reader-curl-back';
+      var backPage = document.createElement('div');
+      backPage.className = 'reader-curl-back-page';
+      backPage.style.width = P + 'px';
+      backPage.style.height = H + 'px';
+      var backInner = cloneViewportHalf(article, fwd ? 'left' : 'right');
+      if (backInner) { backPage.appendChild(backInner); }
+      var crease = document.createElement('div');
+      crease.className = 'reader-curl-crease' + (fwd ? '' : ' is-back');
+      backClip.appendChild(backPage);
+      backClip.appendChild(crease);
+      backWrap.appendChild(backClip);
+      layer.appendChild(backWrap);
+
+      article.appendChild(layer);
+      activeTurnLayer = layer;
+
+      var dur = 560;
+      var ctrl = {
+        W: W, H: H, fwd: fwd, isDaylight: state.readerSurface === 'daylight',
+        cover: cover, oldPage: oldPage, shadowUnder: shadowUnder, shadowBar: shadowBar,
+        backWrap: backWrap, backClip: backClip, backPage: backPage, crease: crease,
+        setProgress: function (p) { applyCurlFrame(ctrl, p); },
+        finish: function () { if (activeTurnLayer === layer) { clearPageTurn(); } }
+      };
+      activeTurnCtrl = ctrl;
+      applyCurlFrame(ctrl, 0.02);
+
+      var startTs = performance.now();
+      var tick = function (now) {
+        if (activeTurnLayer !== layer) { return; }
+        var p = Math.min(1, (now - startTs) / dur);
+        applyCurlFrame(ctrl, p);
+        if (p < 1) {
+          activeTurnRaf = requestAnimationFrame(tick);
+        } else {
+          clearPageTurn();
+        }
+      };
+      activeTurnRaf = requestAnimationFrame(tick);
+      activeTurnTimer = setTimeout(function () {
+        if (activeTurnLayer === layer) { clearPageTurn(); }
+      }, dur + 200);
+      return;
+    }
+
+    var durSlide = 300;
+    layer.appendChild(snap.slide);
+    article.appendChild(layer);
+    activeTurnLayer = layer;
+    var endX = snap.flipDir === 'fwd' ? '-100%' : '100%';
+    var anim = snap.slide.animate([
+      { transform: 'translate3d(0,0,0)', opacity: 1 },
+      { transform: 'translate3d(' + endX + ',0,0)', opacity: 0.92 }
+    ], { duration: durSlide, easing: 'cubic-bezier(0.36, 0.04, 0.22, 1)', fill: 'both' });
+    activeTurnAnims = [anim];
+    var done = function () { if (activeTurnLayer === layer) { clearPageTurn(); } };
+    anim.onfinish = done;
+    activeTurnTimer = setTimeout(done, durSlide + 80);
   }
 
   function updateSpreadFooter() {
@@ -640,6 +937,7 @@
     if (!vp || !prose) { return; }
     var isSpread = resolveEpubLayout() === 'spread';
     if (!isSpread) {
+      prose.style.columnCount = '';
       prose.style.columnWidth = '';
       prose.style.columnGap = '';
       prose.style.transform = '';
@@ -651,18 +949,19 @@
       return;
     }
     var gap = 56;
-    var vpW = vp.clientWidth;
+    var vpW = vp.getBoundingClientRect().width;
     if (vpW < 240) { return; }
     var colW = (vpW - gap) / 2;
     var colStep = colW + gap;
+    prose.style.columnCount = '2';
+    prose.style.columnWidth = '';
     prose.style.columnGap = gap + 'px';
-    prose.style.columnWidth = colW.toFixed(2) + 'px';
     prose.style.transform = 'translate3d(0,0,0)';
     var totalCols = Math.max(1, Math.round((prose.scrollWidth + gap) / colStep));
     var totalSpreads = Math.max(1, Math.ceil(totalCols / 2));
     state.totalCols = totalCols;
     state.totalSpreads = totalSpreads;
-    state.spreadStep = colStep * 2;
+    state.spreadStep = vpW + gap;
     if (!keepPosition) {
       if (state.pendingSpread === 'last') {
         state.spreadIndex = totalSpreads - 1;
@@ -681,10 +980,11 @@
     var prose = document.querySelector('.reader-epub-prose');
     var article = document.querySelector('.reader-epub-body');
     if (!prose || !article) { return; }
+    var snap = flipDir ? captureTurnState(article, flipDir) : null;
     state.spreadIndex = Math.max(0, Math.min(state.totalSpreads - 1, nextIdx));
     prose.style.transform = 'translate3d(' + (-(state.spreadIndex * state.spreadStep)).toFixed(2) + 'px, 0, 0)';
     updateSpreadFooter();
-    if (flipDir) { triggerBookFlip(article, flipDir); }
+    if (snap) { playTurnAnimation(article, snap); }
   }
 
   function applyReaderAppearance() {
@@ -740,26 +1040,40 @@
     }
   }
 
-  function renderEpubChapter(book, chapterNum, container) {
-    var article = document.createElement('article');
-    article.className = 'reader-epub-body lj-specular-top';
-    article.style.fontSize = state.fontSize + 'px';
-    var loading = document.createElement('p');
-    loading.className = 'books-muted';
-    loading.appendChild(document.createTextNode('Loading chapter\u2026'));
-    article.appendChild(loading);
-    container.appendChild(article);
+  function renderEpubChapter(book, chapterNum, container, turnSnap) {
+    var seq = ++state.epubLoadSeq;
+    var existing = container.querySelector('.reader-epub-body');
+    var article;
+    if (!existing) {
+      clear(container);
+      article = document.createElement('article');
+      article.className = 'reader-epub-body lj-specular-top';
+      article.dataset.bookId = book.id;
+      article.style.fontSize = state.fontSize + 'px';
+      var loading = document.createElement('p');
+      loading.className = 'books-muted';
+      loading.appendChild(document.createTextNode('Loading chapter\u2026'));
+      article.appendChild(loading);
+      container.appendChild(article);
+    }
 
     fetch('/api/books/epub/chapter?id=' + encodeURIComponent(book.id) + '&chapter=' + encodeURIComponent(chapterNum), {
       credentials: 'same-origin'
     }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+      if (seq !== state.epubLoadSeq) { return; }
       if (!state.book || state.book.id !== book.id || state.page !== chapterNum) { return; }
-      clear(article);
+      var nextArticle = document.createElement('article');
+      nextArticle.className = 'reader-epub-body lj-specular-top';
+      nextArticle.dataset.bookId = book.id;
+      nextArticle.style.fontSize = state.fontSize + 'px';
+
       if (!data || !data.blocks || !data.blocks.length) {
         var empty = document.createElement('p');
         empty.className = 'books-muted';
         empty.appendChild(document.createTextNode('Empty chapter.'));
-        article.appendChild(empty);
+        nextArticle.appendChild(empty);
+        clear(container);
+        container.appendChild(nextArticle);
         return;
       }
 
@@ -848,8 +1162,13 @@
       var vp = document.createElement('div');
       vp.className = 'reader-epub-viewport';
       vp.appendChild(prose);
-      article.appendChild(vp);
-      article.appendChild(foot);
+      nextArticle.appendChild(vp);
+      nextArticle.appendChild(foot);
+
+      // Swap DOM, paginate, and mount the pre-captured outgoing leaf in the same tick
+      // so the new chapter heading never flashes before the page turn starts.
+      clear(container);
+      container.appendChild(nextArticle);
       $('reader-stage').scrollTop = 0;
 
       paginateEpubSpread(false);
@@ -859,19 +1178,23 @@
         }
       });
 
-      var flipDir = state.pendingFlip;
-      state.pendingFlip = '';
-      if (flipDir) { triggerBookFlip(article, flipDir); }
+      if (turnSnap) { playTurnAnimation(nextArticle, turnSnap); }
 
       if ($('reader-search-bar') && !$('reader-search-bar').hidden && $('reader-search-input') && $('reader-search-input').value.trim()) {
         runChapterSearch($('reader-search-input').value);
       }
     }).catch(function () {
-      clear(article);
+      if (seq !== state.epubLoadSeq) { return; }
+      var errArticle = document.createElement('article');
+      errArticle.className = 'reader-epub-body lj-specular-top';
+      errArticle.dataset.bookId = book.id;
+      errArticle.style.fontSize = state.fontSize + 'px';
       var err = document.createElement('p');
       err.className = 'books-muted';
       err.appendChild(document.createTextNode('Could not load chapter.'));
-      article.appendChild(err);
+      errArticle.appendChild(err);
+      clear(container);
+      container.appendChild(errArticle);
     });
   }
 
@@ -1104,8 +1427,6 @@
     if ($('reader-appearance-btn')) { $('reader-appearance-btn').hidden = !isEpub; }
     if ($('reader-search-btn')) { $('reader-search-btn').hidden = !isEpub; }
     if ($('reader-drawer-btn')) { $('reader-drawer-btn').hidden = isPdf; }
-    if ($('reader-edge-prev')) { $('reader-edge-prev').hidden = !isEpub; }
-    if ($('reader-edge-next')) { $('reader-edge-next').hidden = !isEpub; }
     applyReaderAppearance();
     syncBookmarkButton();
     $('reader-mode').value = state.mode;
@@ -1119,6 +1440,17 @@
     }
 
     var container = $('reader-pages');
+    if (isEpub) {
+      var flipDir = state.pendingFlip;
+      state.pendingFlip = '';
+      var prevArticle = container.querySelector('.reader-epub-body');
+      var sameBook = prevArticle && prevArticle.dataset.bookId === book.id;
+      var turnSnap = (flipDir && sameBook) ? captureTurnState(prevArticle, flipDir) : null;
+      if (!sameBook) { clear(container); }
+      renderEpubChapter(book, state.page, container, turnSnap);
+      scheduleSaveProgress();
+      return;
+    }
     clear(container);
     if (isPdf) {
       var pdfSrc = '/media/book/file?id=' + encodeURIComponent(book.id);
@@ -1152,9 +1484,7 @@
       persistProgress(book, 1, 'single', 'ltr');
       return;
     }
-    if (isEpub) {
-      renderEpubChapter(book, state.page, container);
-    } else if (state.mode === 'webtoon') {
+    if (state.mode === 'webtoon') {
       for (var p = 1; p <= book.page_count; p++) {
         var wi = document.createElement('img');
         wi.src = pageUrl(book.id, p);
@@ -1579,23 +1909,18 @@
     $('tap-left').addEventListener('click', function () { stepPage(state.direction === 'rtl' ? 1 : -1); });
     $('tap-right').addEventListener('click', function () { stepPage(state.direction === 'rtl' ? -1 : 1); });
     $('tap-center').addEventListener('click', toggleReaderControls);
-    if ($('reader-edge-prev')) {
-      $('reader-edge-prev').addEventListener('click', function (e) { e.stopPropagation(); stepPage(-1); });
-    }
-    if ($('reader-edge-next')) {
-      $('reader-edge-next').addEventListener('click', function (e) { e.stopPropagation(); stepPage(1); });
-    }
     if ($('reader-stage')) {
       $('reader-stage').addEventListener('click', function (e) {
         if (!state.book || state.book.format !== 'epub') { return; }
         if (e.target && e.target.closest && e.target.closest('button, a, input, select, mark')) { return; }
         var sel = window.getSelection && window.getSelection();
         if (sel && String(sel).trim()) { return; }
-        var rect = $('reader-stage').getBoundingClientRect();
-        var relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
-        if (relX <= 0.16) {
+        var targetBook = document.querySelector('.reader-epub-body') || $('reader-stage');
+        var rect = targetBook.getBoundingClientRect();
+        var edgePx = Math.min(48, Math.max(28, rect.width * 0.06));
+        if (e.clientX <= rect.left + edgePx) {
           stepPage(-1);
-        } else if (relX >= 0.84) {
+        } else if (e.clientX >= rect.right - edgePx) {
           stepPage(1);
         } else {
           toggleReaderControls();
