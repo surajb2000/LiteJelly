@@ -519,7 +519,7 @@ class AdminRoutes:
     def admin_logout(h, query):
         token = admin_auth.session_token(h.headers)
         h.app.sessions.revoke(token)
-        h.send_json({"ok": True}, extra_headers={"Set-Cookie": admin_auth.clear_cookie()})
+        h.send_json({"ok": True}, extra_headers={"Set-Cookie": admin_auth.clear_cookie(secure=h.is_https())})
 
     @staticmethod
     def admin_password(h, query):

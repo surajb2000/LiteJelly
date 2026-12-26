@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.13.0 — 2026-12-26
+- Added **optional stdlib HTTPS/TLS (`SEC1`)**: configure `tls_cert` and `tls_key` in `config.json` (or `--tls-cert` / `--tls-key` CLI flags) to serve LiteJelly directly over TLS 1.2+ with zero extra dependencies. Session cookies automatically include the `Secure` flag when served over TLS or behind a trusted HTTPS reverse proxy, Quick Connect QR codes use `https://`, and certificate file paths are never exposed in `/api/config`.
+- Fixed stray blue text selection on video player overlays (**Up Next**, **Skip Intro/Credits**, **Paused screensaver**, and **OSD**) while keeping playback diagnostics copyable.
+- Refreshed `docs/ui-guide/` screenshots (`04-home-desktop`, `05-home-phone`, `31-music-songs`, `32-music-fullscreen-player`, `33-music-phone`, `34-books-hub`, and `36-books-epub-reader`) to match the current Cinema Obsidian / Stitch UI.
+
 ## 0.12.1 — 2026-12-26
 - Added a **Google Books–style diagonal corner-curl page turn** in the EPUB two-page spread reader: turning forward peels from the **bottom-right corner** and turning backward mirrors from the **bottom-left corner**, keeping text crisp vector DOM with a curved crease sheen, cast shadow, and warm Daylight parchment shading (honoring `prefers-reduced-motion`). The landed incoming page stays fully opaque while shadows dissolve softly, preventing snaps or ghost words on blank pages.
 - Fixed **chapter transitions** to snapshot the outgoing spread before fetching the next chapter, keeping the current page visible until the curl starts so the new chapter heading and `"Loading chapter…"` never briefly flash.

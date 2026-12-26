@@ -73,35 +73,38 @@ def viewer_vault_tokens(headers) -> list[str]:
     return out
 
 
-def _cookie_string(name: str, token: str, max_age: int) -> str:
-    # No Secure flag: this serves plain HTTP on a LAN, and setting it would
-    # stop the cookie being sent at all. SameSite=Strict is the CSRF defence.
-    return "; ".join([
+def _cookie_string(name: str, token: str, max_age: int, *, secure: bool = False) -> str:
+    # SameSite=Strict is always set; Secure is enabled automatically when
+    # serving over TLS or behind a trusted HTTPS reverse proxy.
+    parts = [
         f"{name}={token}",
         "Path=/",
         "HttpOnly",
         "SameSite=Strict",
         f"Max-Age={max_age}",
-    ])
+    ]
+    if secure:
+        parts.append("Secure")
+    return "; ".join(parts)
 
 
-def build_cookie(token: str, max_age: int) -> str:
-    return _cookie_string(COOKIE_NAME, token, max_age)
+def build_cookie(token: str, max_age: int, *, secure: bool = False) -> str:
+    return _cookie_string(COOKIE_NAME, token, max_age, secure=secure)
 
 
-def clear_cookie() -> str:
-    return _cookie_string(COOKIE_NAME, "", 0)
+def clear_cookie(*, secure: bool = False) -> str:
+    return _cookie_string(COOKIE_NAME, "", 0, secure=secure)
 
 
-def build_viewer_cookie(token: str, max_age: int) -> str:
-    return _cookie_string(VIEWER_COOKIE_NAME, token, max_age)
+def build_viewer_cookie(token: str, max_age: int, *, secure: bool = False) -> str:
+    return _cookie_string(VIEWER_COOKIE_NAME, token, max_age, secure=secure)
 
 
-def clear_viewer_cookie() -> str:
-    return _cookie_string(VIEWER_COOKIE_NAME, "", 0)
+def clear_viewer_cookie(*, secure: bool = False) -> str:
+    return _cookie_string(VIEWER_COOKIE_NAME, "", 0, secure=secure)
 
 
-def build_vault_cookie(tokens: list[str], max_age: int) -> str:
+def build_vault_cookie(tokens: list[str], max_age: int, *, secure: bool = False) -> str:
     clean: list[str] = []
     for tok in tokens:
         t = str(tok or "").strip()
@@ -110,12 +113,12 @@ def build_vault_cookie(tokens: list[str], max_age: int) -> str:
             if len(clean) >= MAX_VAULT_TOKENS:
                 break
     if not clean:
-        return clear_vault_cookie()
-    return _cookie_string(VAULT_COOKIE_NAME, ".".join(clean), max_age)
+        return clear_vault_cookie(secure=secure)
+    return _cookie_string(VAULT_COOKIE_NAME, ".".join(clean), max_age, secure=secure)
 
 
-def clear_vault_cookie() -> str:
-    return _cookie_string(VAULT_COOKIE_NAME, "", 0)
+def clear_vault_cookie(*, secure: bool = False) -> str:
+    return _cookie_string(VAULT_COOKIE_NAME, "", 0, secure=secure)
 
 
 def foreign_origin(headers, host: str) -> bool:

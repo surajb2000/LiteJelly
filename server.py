@@ -19,6 +19,7 @@ import ipaddress
 import logging
 import os
 import signal
+import ssl
 import time
 from pathlib import Path
 
@@ -72,6 +73,8 @@ def parse_args(argv=None):
                              "folders without saving it (repeatable)")
     parser.add_argument("--verbose", "-v", action="store_true",
                         help="Log debug detail for this run")
+    parser.add_argument("--tls-cert", help="Path to PEM TLS certificate to enable HTTPS")
+    parser.add_argument("--tls-key", help="Path to PEM TLS private key to enable HTTPS")
     parser.add_argument("--reset-admin", action="store_true",
                         help="Set the admin username and password, then exit")
     parser.add_argument("--version", action="version", version=f"LiteJelly {__version__}")
@@ -147,16 +150,17 @@ def is_loopback_host(host: str) -> bool:
 
 def print_banner(config, app: Application, video_count: int) -> None:
     tools = app.tools
+    scheme = "https" if getattr(config, "tls_enabled", False) else "http"
     local_host = "::1" if ":" in (config.host or "") else "127.0.0.1"
-    local_url = f"http://[{local_host}]:{config.port}" if ":" in local_host else f"http://{local_host}:{config.port}"
+    local_url = f"{scheme}://[{local_host}]:{config.port}" if ":" in local_host else f"{scheme}://{local_host}:{config.port}"
     admin_url = f"{local_url}/admin"
     if is_loopback_host(config.host):
         network_line = "Network: disabled (localhost only)"
         extra_network_lines: list[str] = []
     else:
         ips = get_local_ips()
-        network_line = f"Network: http://{ips[0]}:{config.port}"
-        extra_network_lines = [f"         http://{ip}:{config.port}" for ip in ips[1:4]]
+        network_line = f"Network: {scheme}://{ips[0]}:{config.port}"
+        extra_network_lines = [f"         {scheme}://{ip}:{config.port}" for ip in ips[1:4]]
     mdns = app.mdns.status() if getattr(app, "mdns", None) is not None else {}
     if mdns.get("active"):
         extra_network_lines.append(f"mDNS:    {mdns['url']}")
@@ -245,8 +249,8 @@ def main(argv=None) -> int:
 
     try:
         httpd = create_server(app)
-    except OSError as exc:
-        log.error("Cannot bind %s:%s - %s", config.host, config.port, exc)
+    except (OSError, ssl.SSLError, ValueError) as exc:
+        log.error("Cannot start server on %s:%s - %s", config.host, config.port, exc)
         app.shutdown()
         return 1
 

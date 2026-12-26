@@ -355,35 +355,135 @@ class DownloadedFileTests(unittest.TestCase):
 
 
 class RouteTests(unittest.TestCase):
+    """Real HTTP behavioral checks for OpenSubtitles auth, CSRF, and secret redaction."""
+
     def setUp(self):
-        package = Path(__file__).resolve().parent.parent / "litejelly"
-        self.web = (package / "web.py").read_text(encoding="utf-8")
-        self.admin = (package / "admin_routes.py").read_text(encoding="utf-8")
+        import threading
+        from litejelly.auth import Credentials, hash_password, save_credentials
+        from litejelly.config import Config, MediaDir
+        from litejelly.web import Application, create_server
+
+        self.dir = TemporaryDirectory()
+        self.root = Path(self.dir.name)
+        media = self.root / "movies"
+        media.mkdir()
+        (media / "Sample (2024).mp4").write_bytes(b"\x00" * 64)
+        save_credentials(self.root, Credentials(username="admin", password_hash=hash_password("AdminPass1!"), updated_at=0.0))
+        os_api.save_account(self.root, os_api.Account("secret-api-key", "osuser", "hunter2"))
+        cfg = Config(
+            app_dir=self.root,
+            port=0,
+            host="127.0.0.1",
+            media_dirs=[MediaDir(path=str(media), content_type="movies")],
+            require_viewer_login=True,
+        )
+        cfg.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.app = Application(cfg)
+        self.app.opensubtitles.set_account(os_api.Account("secret-api-key", "osuser", "hunter2"))
+        self.app.library.scan(force=True)
+        self.app.progress.create_user("viewer", hash_password("ViewerPass1!"))
+        self.httpd = create_server(self.app)
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.app.shutdown()
+        self.dir.cleanup()
+
+    def _request(self, path, method="GET", body=None, headers=None):
+        import urllib.error
+        import urllib.request
+
+        hdrs = dict(headers or {})
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            hdrs.setdefault("Content-Type", "application/json")
+        req = urllib.request.Request(f"{self.base}{path}", data=data, headers=hdrs, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8")), resp.headers
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read().decode("utf-8")), exc.headers
 
     def test_fetching_gates_viewer_or_admin_with_permission(self):
-        handler = self.web[self.web.index("def subtitle_fetch"):]
-        self.assertIn("Routes._authorize_subtitle_remote(h, download=True)",
-                      handler[:handler.index("read_json_body")])
-        auth_helper = self.web[self.web.index("def _authorize_subtitle_remote"):self.web.index("def subtitle_search")]
-        self.assertIn("h.cross_site_write()", auth_helper)
-        self.assertIn("can_download_subtitles", auth_helper)
+        code, _, _ = self._request(
+            "/api/subtitles/fetch",
+            method="POST",
+            body={"id": "x", "file_id": 1, "language": "en"},
+            headers={"Origin": self.base},
+        )
+        self.assertEqual(code, 401)
+        code_csrf, _, _ = self._request(
+            "/api/subtitles/fetch",
+            method="POST",
+            body={"id": "x", "file_id": 1, "language": "en"},
+            headers={"Origin": "https://evil.example"},
+        )
+        self.assertEqual(code_csrf, 403)
 
     def test_searching_uses_viewer_or_admin_authorization(self):
-        handler = self.web[self.web.index("def subtitle_search"):]
-        self.assertIn("Routes._authorize_subtitle_remote(h, download=False)",
-                      handler[:handler.index("resolve_video")])
-        self.assertIn("viewer=viewer", handler[:handler.index("if video is None")])
+        vid = self.app.library.videos[0].id
+        code, _, _ = self._request(f"/api/subtitles/search?id={vid}&language=en")
+        self.assertEqual(code, 401)
+        # Signed-in admin can search and gets stubbed results back.
+        s_code, _, hdrs = self._request(
+            "/api/admin/login",
+            method="POST",
+            body={"username": "admin", "password": "AdminPass1!"},
+            headers={"Origin": self.base},
+        )
+        self.assertEqual(s_code, 200)
+        cookie = (hdrs.get("Set-Cookie") or "").split(";")[0]
+        from types import SimpleNamespace
+        fake_hit = SimpleNamespace(to_dict=lambda: {"file_id": 4242, "language": "en"})
+        with mock.patch.object(self.app.opensubtitles, "search", return_value=[fake_hit]):
+            ok_code, payload, _ = self._request(
+                f"/api/subtitles/search?id={vid}&language=en",
+                headers={"Cookie": cookie},
+            )
+        self.assertEqual(ok_code, 200)
+        self.assertEqual(payload["results"][0]["file_id"], 4242)
 
     def test_a_downloaded_file_is_saved_through_save_sidecar(self):
-        handler = self.web[self.web.index("def subtitle_fetch"):]
-        handler = handler[:handler.index("class RequestHandler")]
-        self.assertIn("save_sidecar(path, data, language)", handler)
+        vid = self.app.library.videos[0].id
+        _, _, hdrs = self._request(
+            "/api/admin/login",
+            method="POST",
+            body={"username": "admin", "password": "AdminPass1!"},
+            headers={"Origin": self.base},
+        )
+        cookie = (hdrs.get("Set-Cookie") or "").split(";")[0]
+        with mock.patch.object(self.app.opensubtitles, "download", return_value=(SRT.encode("utf-8"), "sample.en.srt")):
+            code, payload, _ = self._request(
+                "/api/subtitles/fetch",
+                method="POST",
+                body={"id": vid, "file_id": 4242, "language": "en"},
+                headers={"Origin": self.base, "Cookie": cookie},
+            )
+        self.assertEqual(code, 200)
+        self.assertTrue(payload.get("ok"))
+        saved_files = list((self.root / "movies").glob("*.srt"))
+        self.assertEqual(len(saved_files), 1)
+        self.assertIn("Hello there.", saved_files[0].read_text(encoding="utf-8"))
 
     def test_the_password_is_never_sent_back(self):
-        handler = self.admin[self.admin.index("def admin_opensubtitles"):]
-        handler = handler[:handler.index("def admin_opensubtitles_test")]
-        self.assertIn("public_status()", handler)
-        self.assertNotIn(".password", handler.split("OpenSubtitlesAccount(")[0])
+        _, _, hdrs = self._request(
+            "/api/admin/login",
+            method="POST",
+            body={"username": "admin", "password": "AdminPass1!"},
+            headers={"Origin": self.base},
+        )
+        cookie = (hdrs.get("Set-Cookie") or "").split(";")[0]
+        code, payload, _ = self._request("/api/admin/opensubtitles", headers={"Cookie": cookie})
+        self.assertEqual(code, 200)
+        serialized = json.dumps(payload)
+        self.assertNotIn("hunter2", serialized)
+        self.assertNotIn("secret-api-key", serialized)
+        acct = payload.get("opensubtitles") or {}
+        self.assertTrue(acct.get("has_password"))
 
 
 class VerificationTests(unittest.TestCase):

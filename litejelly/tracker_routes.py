@@ -81,12 +81,7 @@ def _request_origin(h) -> str:
     host = (h.headers.get("Host") or "").strip()
     if not host:
         host = f"127.0.0.1:{getattr(h.app.config, 'port', 8000)}"
-    peer_ip = h.client_address[0] if getattr(h, "client_address", None) else ""
-    proto = "http"
-    if is_trusted_proxy(peer_ip, getattr(h.app.config, "trusted_proxies", ())):
-        raw_proto = (h.headers.get("X-Forwarded-Proto") or "http").split(",")[0].strip().lower()
-        if raw_proto in ("http", "https"):
-            proto = raw_proto
+    proto = "https" if h.is_https() else "http"
     return f"{proto}://{host}"
 
 

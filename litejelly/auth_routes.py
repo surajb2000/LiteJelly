@@ -175,9 +175,10 @@ class AuthRoutes:
             device_label=device_label,
         )
         vault_tokens = _vault_add_token(h, raw_token, int(matched_user["id"]))
+        sec = h.is_https()
         cookies = [
-            admin_auth.build_viewer_cookie(raw_token, lifetime),
-            admin_auth.build_vault_cookie(vault_tokens, lifetime),
+            admin_auth.build_viewer_cookie(raw_token, lifetime, secure=sec),
+            admin_auth.build_vault_cookie(vault_tokens, lifetime, secure=sec),
         ]
         prefs = app.progress.get_preferences(int(matched_user["profile_id"]))
         accounts, _ = remembered_accounts(h, override_tokens=vault_tokens, active_token=raw_token)
@@ -218,9 +219,10 @@ class AuthRoutes:
         if target_viewer is None:
             h.send_api_error(HTTPStatus.UNAUTHORIZED, "Session expired. Please sign in again.")
             return
+        sec = h.is_https()
         cookies = [
-            admin_auth.build_viewer_cookie(target_tok, lifetime),
-            admin_auth.build_vault_cookie(valid_tokens, lifetime),
+            admin_auth.build_viewer_cookie(target_tok, lifetime, secure=sec),
+            admin_auth.build_vault_cookie(valid_tokens, lifetime, secure=sec),
         ]
         prefs = h.app.progress.get_preferences(int(target_viewer["profile_id"]))
         accounts, _ = remembered_accounts(h, override_tokens=valid_tokens, active_token=target_tok)
@@ -257,10 +259,11 @@ class AuthRoutes:
         lifetime = int(admin_accounts.VIEWER_SESSION_LIFETIME)
         cookies: list[str] = []
 
+        sec = h.is_https()
         if logout_all:
             for tok in vault_toks:
                 app.progress.revoke_session(admin_accounts.token_hash(tok))
-            cookies = [admin_auth.clear_viewer_cookie(), admin_auth.clear_vault_cookie()]
+            cookies = [admin_auth.clear_viewer_cookie(secure=sec), admin_auth.clear_vault_cookie(secure=sec)]
             h.send_json({"ok": True, "accounts": []}, extra_headers={"Set-Cookie": cookies})
             return
 
@@ -275,11 +278,11 @@ class AuthRoutes:
                 else:
                     remaining_toks.append(tok)
             if removed_active:
-                cookies.append(admin_auth.clear_viewer_cookie())
+                cookies.append(admin_auth.clear_viewer_cookie(secure=sec))
                 next_active = ""
             else:
                 next_active = active_tok
-            cookies.append(admin_auth.build_vault_cookie(remaining_toks, lifetime))
+            cookies.append(admin_auth.build_vault_cookie(remaining_toks, lifetime, secure=sec))
             accounts, _ = remembered_accounts(
                 h, override_tokens=remaining_toks, active_token=next_active)
             h.send_json(
@@ -292,8 +295,8 @@ class AuthRoutes:
             app.progress.revoke_session(admin_accounts.token_hash(active_tok))
         remaining_toks = [t for t in vault_toks if t != active_tok]
         cookies = [
-            admin_auth.clear_viewer_cookie(),
-            admin_auth.build_vault_cookie(remaining_toks, lifetime),
+            admin_auth.clear_viewer_cookie(secure=sec),
+            admin_auth.build_vault_cookie(remaining_toks, lifetime, secure=sec),
         ]
         accounts, _ = remembered_accounts(h, override_tokens=remaining_toks, active_token="")
         h.send_json({"ok": True, "accounts": accounts}, extra_headers={"Set-Cookie": cookies})
@@ -306,10 +309,7 @@ class AuthRoutes:
         raw_host = (h.headers.get("Host") or "").strip()
         if not raw_host:
             raw_host = f"{get_local_ip()}:{h.app.config.port}"
-        peer_ip = h.client_address[0] if getattr(h, "client_address", None) else ""
-        fwd_proto = (h.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
-        trusted = is_trusted_proxy(peer_ip, getattr(h.app.config, "trusted_proxies", ()))
-        scheme = "https" if (trusted and fwd_proto == "https") else "http"
+        scheme = "https" if h.is_https() else "http"
         pair_url = f"{scheme}://{raw_host}/?pair={urllib.parse.quote(code)}"
         h.send_json({
             "ok": True,
@@ -346,9 +346,10 @@ class AuthRoutes:
             device_label="TV Quick-Connect",
         )
         vault_tokens = _vault_add_token(h, raw_token, int(approval["user_id"]))
+        sec = h.is_https()
         cookies = [
-            admin_auth.build_viewer_cookie(raw_token, lifetime),
-            admin_auth.build_vault_cookie(vault_tokens, lifetime),
+            admin_auth.build_viewer_cookie(raw_token, lifetime, secure=sec),
+            admin_auth.build_vault_cookie(vault_tokens, lifetime, secure=sec),
         ]
         user_obj = (
             app.progress.get_user(int(approval["user_id"]))
@@ -503,9 +504,10 @@ class AuthRoutes:
             device_label=device_label,
         )
         vault_tokens = _vault_add_token(h, raw_token, int(updated["id"]))
+        sec = h.is_https()
         cookies = [
-            admin_auth.build_viewer_cookie(raw_token, lifetime),
-            admin_auth.build_vault_cookie(vault_tokens, lifetime),
+            admin_auth.build_viewer_cookie(raw_token, lifetime, secure=sec),
+            admin_auth.build_vault_cookie(vault_tokens, lifetime, secure=sec),
         ]
         accounts, _ = remembered_accounts(h, override_tokens=vault_tokens, active_token=raw_token)
         h.send_json(

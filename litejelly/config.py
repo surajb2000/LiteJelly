@@ -66,6 +66,9 @@ class Config:
     trusted_hosts: list[str] = field(default_factory=list)
     # Exact IPs or CIDR ranges allowed to supply X-Forwarded-Proto / proxy headers.
     trusted_proxies: list[str] = field(default_factory=list)
+    # Optional stdlib TLS certificate & private key paths (PEM format).
+    tls_cert: str = ""
+    tls_key: str = ""
     media_dirs: list[MediaDir] = field(default_factory=list)
     scan_interval: int = 60
     auto_scan: bool = True
@@ -105,6 +108,10 @@ class Config:
     @property
     def cache_dir(self) -> Path:
         return self.app_dir / ".cache"
+
+    @property
+    def tls_enabled(self) -> bool:
+        return bool(self.tls_cert and self.tls_key)
 
     @property
     def static_dir(self) -> Path:
@@ -314,6 +321,8 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
                        if isinstance(h, str) and h.strip()],
         trusted_proxies=[str(p).strip() for p in (raw.get("trusted_proxies") or [])
                          if isinstance(p, str) and p.strip()],
+        tls_cert=strip_wrapping_quotes(str(raw.get("tls_cert") or "")).strip(),
+        tls_key=strip_wrapping_quotes(str(raw.get("tls_key") or "")).strip(),
         scan_interval=max(5, _coerce_int(raw.get("scan_interval"), 60)),
         auto_scan=bool(raw.get("auto_scan", True)),
         thumbnail_workers=max(1, _coerce_int(raw.get("thumbnail_workers"), default_thumb_workers)),
@@ -362,6 +371,15 @@ def load_config(app_dir: Path, args=None) -> tuple[Config, list[str]]:
                 warnings.append("--dir replaces the saved media folders for this run; "
                                 "they are unchanged on disk.")
             raw_dirs = list(args.dir)
+        if getattr(args, "tls_cert", None):
+            cfg.tls_cert = strip_wrapping_quotes(str(args.tls_cert)).strip()
+        if getattr(args, "tls_key", None):
+            cfg.tls_key = strip_wrapping_quotes(str(args.tls_key)).strip()
+
+    if bool(cfg.tls_cert) != bool(cfg.tls_key):
+        warnings.append("Both 'tls_cert' and 'tls_key' must be set to enable HTTPS; starting over plain HTTP.")
+        cfg.tls_cert = ""
+        cfg.tls_key = ""
 
     cfg.media_dirs = _resolve_media_dirs(raw_dirs, warnings)
     return cfg, warnings

@@ -17,6 +17,7 @@ import os
 import queue
 import re
 import socketserver
+import ssl
 import subprocess
 import sys
 import threading
@@ -35,6 +36,7 @@ from . import playback
 from . import streaming
 from .admin_routes import AdminRoutes, apply_library_identify, get_local_ip, get_local_ips
 from .auth_routes import AuthRoutes
+from .config import is_trusted_proxy
 from .enrich import Enricher
 from .ext_crypto import ExtensionDependencyError
 from .ext_routes import ExtRoutes, enrich_extension_playback_payload
@@ -196,7 +198,7 @@ def _hls_client(client, seq) -> tuple[str, int]:
 def _refuse_constant(name: str):
     """json.loads accepts Infinity and NaN; nothing here should."""
     raise ValueError(f"{name} is not a number")
-DISCONNECT_ERRORS = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+DISCONNECT_ERRORS = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError, ssl.SSLZeroReturnError)
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -2385,9 +2387,20 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
             return False
         return True
 
+    def is_https(self) -> bool:
+        """Return True when served directly over TLS or via a trusted HTTPS proxy."""
+        if getattr(self.server, "is_tls", False):
+            return True
+        peer_ip = self.client_address[0] if getattr(self, "client_address", None) else ""
+        if is_trusted_proxy(peer_ip, getattr(self.app.config, "trusted_proxies", ())):
+            fwd_proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            if fwd_proto == "https":
+                return True
+        return False
+
     def start_session(self, username: str) -> None:
         token = self.app.sessions.create(username)
-        cookie = admin_auth.build_cookie(token, int(self.app.sessions.lifetime))
+        cookie = admin_auth.build_cookie(token, int(self.app.sessions.lifetime), secure=self.is_https())
         self.send_json({"ok": True, "username": username},
                        extra_headers={"Set-Cookie": cookie})
 
@@ -2585,5 +2598,28 @@ class LiteJellyHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         log.debug("Connection error from %s: %s", client_address, exc)
 
 
+def _build_ssl_context(cert_path: str, key_path: str) -> ssl.SSLContext:
+    cert = Path(cert_path).expanduser()
+    key = Path(key_path).expanduser()
+    if not cert.is_file():
+        raise FileNotFoundError(f"TLS certificate not found: {cert}")
+    if not key.is_file():
+        raise FileNotFoundError(f"TLS private key not found: {key}")
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(certfile=str(cert), keyfile=str(key))
+    return ctx
+
+
 def create_server(app: Application) -> LiteJellyHTTPServer:
-    return LiteJellyHTTPServer((app.config.host, app.config.port), RequestHandler, app)
+    httpd = LiteJellyHTTPServer((app.config.host, app.config.port), RequestHandler, app)
+    httpd.is_tls = False
+    if getattr(app.config, "tls_enabled", False):
+        try:
+            ctx = _build_ssl_context(app.config.tls_cert, app.config.tls_key)
+            httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+            httpd.is_tls = True
+        except Exception:
+            httpd.server_close()
+            raise
+    return httpd
