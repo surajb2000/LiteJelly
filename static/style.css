@@ -18,7 +18,7 @@
 /* Reset & Base */
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 html{scroll-padding-block-start:calc(var(--topbar-height) + var(--space-4));}
-body{font-family:var(--font-stack);background:var(--bg);color:var(--text-primary);min-height:100vh;min-height:100svh;overflow-x:clip;user-select:none;-webkit-tap-highlight-color:transparent;}
+body{font-family:var(--font-stack);background:var(--bg);color:var(--text-primary);min-height:100vh;min-height:100svh;overflow-x:clip;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;}
 body.playing{overflow:hidden;}
 a,button,input,select{font:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent;}
 
@@ -30,9 +30,7 @@ a,button,input,select{font:inherit;touch-action:manipulation;-webkit-tap-highlig
 ::-webkit-scrollbar-thumb{background:var(--scrollbar-thumb);border-radius:var(--radius-pill);}
 ::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-thumb-hover);}
 
-/* ==========================================================================
-   Header Glass Bar
-   ========================================================================== */
+/* Header Glass Bar */
 #topbar{position:fixed;top:0;left:0;right:0;height:var(--topbar-height);background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border-bottom:1px solid var(--glass-border);display:flex;justify-content:space-between;align-items:center;padding:0 var(--space-6);z-index:var(--z-sticky);transition:background-color var(--duration-base) var(--ease-standard),border-color var(--duration-base) var(--ease-standard);}
 .topbar-left{display:flex;align-items:center;min-width:0;flex:1 1 auto;}
 .topbar-left > * + *{margin-left:18px;}
@@ -60,9 +58,7 @@ a,button,input,select{font:inherit;touch-action:manipulation;-webkit-tap-highlig
 .icon-btn{background:var(--card-bg);border:1px solid var(--card-border);color:var(--text-primary);width:40px;height:40px;border-radius:var(--radius-pill);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 auto;transition:background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard);}
 .icon-btn:not(:disabled):active{transform:scale(0.96);}
 
-/* ==========================================================================
-   Main Library Content
-   ========================================================================== */
+/* Main Library Content */
 #library{position:relative;z-index:var(--z-base);max-width:var(--container-max);margin:0 auto;padding:calc(var(--topbar-height) + var(--space-7)) var(--safe-x) var(--space-16);}
 [data-profile="tv"] #library{max-width:none;}
 .library-header{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:var(--space-6);gap:var(--space-5);flex-wrap:wrap;}
@@ -125,10 +121,10 @@ a,button,input,select{font:inherit;touch-action:manipulation;-webkit-tap-highlig
 .card-meta{font-size:var(--fs-meta);color:var(--text-muted);display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;}
 [data-profile="tv"] .card-meta{display:none;}
 
-/* ==========================================================================
-   Full Player View
-   ========================================================================== */
-.player-container{position:fixed;top:0;right:0;bottom:0;left:0;z-index:var(--z-player);background:#000;display:flex;align-items:center;justify-content:center;}
+/* Full Player View */
+.player-container{position:fixed;top:0;right:0;bottom:0;left:0;z-index:var(--z-player);background:#000;display:flex;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none;}
+.player-container #player-stats,.player-container #player-stats *,.player-container input,.player-container textarea{user-select:text;-webkit-user-select:text;}
+.up-next ::selection,.skip-segment::selection,.paused-idle-overlay ::selection,.osd ::selection{background:transparent;color:inherit;}
 #video-player{width:100%;height:100%;object-fit:contain;background:#000;}
 .player-touch-area{position:absolute;top:0;right:0;bottom:0;left:0;z-index:var(--z-raised);cursor:pointer;}
 
@@ -197,9 +193,7 @@ a,button,input,select{font:inherit;touch-action:manipulation;-webkit-tap-highlig
 .osd-time{font-size:0.95rem;font-weight:600;color:#fff;font-variant-numeric:tabular-nums;margin-left:10px;}
 .time-sep{color:var(--text-muted);margin:0 var(--space-1);}
 
-/* ==========================================================================
-   Loading Skeleton & Smooth Library Handoff
-   ========================================================================== */
+/* Loading Skeleton & Smooth Library Handoff */
 #library.is-loading > :not(#loading){display:none !important;}
 #library.is-handoff > :not(#loading){animation:handoffEnter var(--duration-base) var(--ease-standard);}
 /* Moving to /extensions: the header holds still, the nav pill slides and the body cross-fades. */

@@ -2236,6 +2236,7 @@
    el.library.classList.add('hidden');
    el.player.classList.remove('hidden');
    document.body.classList.add('playing');
+   if (window.getSelection) { try { window.getSelection().removeAllRanges(); } catch (_) {} }
    requestPhoneLandscape();
    if (!skipHistory && !alreadyPlayer && (!history.state || history.state.view !== 'PLAYER')) {
    if (enteredFromHome && window.history && history.pushState) {
@@ -4026,6 +4027,11 @@
    el.player.addEventListener('mouseleave', event => {
    if (isTouchMouseEvent(event)) return;
    if (!el.video.paused && !menusOpen()) hideOSD();
+   });
+   el.player.addEventListener('selectstart', event => {
+    const t = event.target;
+    if (t && t.closest && t.closest('#player-stats, input, textarea')) return;
+    event.preventDefault();
    });
    el.player.addEventListener('dblclick', event => {
    if (event.target.closest('.osd-bottom, .osd-top, .popup-menu')) return;
