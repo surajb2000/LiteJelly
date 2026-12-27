@@ -153,7 +153,8 @@
         showBuffering: ctx.showBuffering,
         showToast: ctx.showToast,
         displayTime: ctx.displayTime,
-        onRealign: ctx.onRealign
+        onRealign: ctx.onRealign,
+        onHlsLevels: ctx.onHlsLevels
       });
     }
     hls.recoverFn = recoverHls;
@@ -208,6 +209,7 @@
           hls.maxLocalEnd = Math.max(hls.maxLocalEnd, details.totalduration);
         }
       });
+      const recoveryStartAt = typeof target === 'number' ? target : 0;
       inst.on(Hls.Events.FRAG_LOADED, (ev, data) => {
         if (serial !== hls.serial) return;
         hls.lastData = Date.now();
@@ -218,7 +220,11 @@
           hls.maxLocalEnd = Math.max(hls.maxLocalEnd, data.frag.end);
         }
         networkRetries = 0;
-        hls.sessionRecoveries = 0;
+        // Only reset session recovery budget after real forward playback progress,
+        // so a segment that downloads cleanly but fails to decode/play cannot loop at 0-2s.
+        if (video.currentTime > 0 && ctx.displayTime() >= recoveryStartAt + 3.0) {
+          hls.sessionRecoveries = 0;
+        }
       });
       inst.on(Hls.Events.ERROR, (ev, data) => {
         if (serial !== hls.serial || !data) return;
@@ -262,6 +268,11 @@
         }
         if (status === 410) {
           recoverHls(ctx.displayTime(), 'HLS session ended early');
+          return;
+        }
+        if (data.details === 'bufferIncompatibleCodecsError' ||
+            data.details === 'manifestIncompatibleCodecsError') {
+          ctx.fallbackFromHls('HLS ' + data.details, ctx.displayTime());
           return;
         }
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {

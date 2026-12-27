@@ -1580,14 +1580,17 @@
    * the slower response could land last and win. The token makes the newest
    * press the only one that can finish.
    */
- async function restartStream(extra) {
+ async function restartStream(extra, startAt) {
    const plan = state.playback;
    if (!plan) return null;
 
    const at = displayTime();
-   playerSession.target = state.pendingSeek !== null ? state.pendingSeek : at;
+   const targetAt = typeof startAt === 'number' ? startAt : at;
+   playerSession.target = typeof startAt === 'number'
+    ? startAt
+    : (state.pendingSeek !== null ? state.pendingSeek : targetAt);
    playerSession.cancel('source');
-   state.restartAt = at;
+   state.restartAt = targetAt;
    const token = ++state.restartToken;
    const operation = playerSession.next('plan');
    el.buffering.classList.remove('hidden');
@@ -2116,6 +2119,17 @@
    const resume = plan.resume && plan.resume.position > 15 ? plan.resume.position : 0;
    const startTime = typeof startAt === 'number' ? startAt : resume;
    playerSession.target = startTime;
+   // Switch to a remembered audio language before starting the stream so we do not
+   // play the first 1-2s on the wrong track and immediately restart from 0.
+   if (fresh && autoSelectAudio(plan, startTime)) {
+    if (startTime > 0 && typeof startAt !== 'number') {
+     showToast('Resuming at ' + formatTime(startTime), 3000);
+    }
+    updateMediaSession(plan);
+    updateOSD();
+    showOSD();
+    return;
+   }
    loadSource(startTime, true);
 
    if (fresh && state.extFallbackNote) {
@@ -2127,7 +2141,6 @@
    updateMediaSession(plan);
    updateOSD();
    showOSD();
-   if (fresh) autoSelectAudio(plan);
   }
 
  // Where a restarted pipe will really begin. Send the requested time as-is:
@@ -2514,16 +2527,18 @@
  // is remembered by language rather than by track number: the dub is not
  // always the same stream in every file. The tracks are only known once the
  // plan arrives, so a mismatch costs one extra request.
- function autoSelectAudio(plan) {
-   if (!plan.audio_tracks || plan.audio_tracks.length < 2) return;
+ function autoSelectAudio(plan, startTime) {
+   if (!plan.audio_tracks || plan.audio_tracks.length < 2) return false;
    const pref = trackPref();
    const saved = pref && pref.audio;
-   if (!saved) return;
+   if (!saved) return false;
    const active = plan.audio_tracks.find(t => t.index === plan.audio);
-   if (active && (active.language || '').toLowerCase() === saved.toLowerCase()) return;
+   if (active && (active.language || '').toLowerCase() === saved.toLowerCase()) return false;
    const match = plan.audio_tracks.find(
    t => (t.language || '').toLowerCase() === saved.toLowerCase());
-   if (match) selectAudio(match.index, true);
+   if (!match) return false;
+   selectAudio(match.index, true, startTime);
+   return true;
   }
 
  function syncAudioButton(plan) {
@@ -2561,7 +2576,7 @@
    appendPrefNote(menu, pref && pref.audio);
   }
 
- async function selectAudio(index, silent) {
+ async function selectAudio(index, silent, startAt) {
    const plan = state.playback;
    closeAudioMenu();
    if (!plan || index === state.audioTrack) return;
@@ -2571,7 +2586,7 @@
    if (!silent && track && track.language) writeTrackPref({ audio: track.language });
 
    try {
-   const next = await restartStream({ audio: index });
+   const next = await restartStream({ audio: index }, startAt);
    if (!next) return;
    if (!silent) showToast('Audio: ' + (track ? track.label : 'default'), 2500);
    } catch (err) {

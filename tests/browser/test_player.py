@@ -1452,6 +1452,115 @@ class PlayerTests(unittest.TestCase):
         }""")
         self.assertEqual(attached, 1)
 
+    def test_hls_fatal_codec_error_falls_back_immediately_and_frag_loaded_keeps_budget(self):
+        self.open_player()
+        result = self.page.evaluate("""async () => {
+            if (!window.LiteJelly || !window.LiteJelly.startHlsStream) {
+                await new Promise((resolve, reject) => {
+                    const s = document.createElement('script');
+                    s.src = '/static/hls-player.js';
+                    s.onload = resolve;
+                    s.onerror = reject;
+                    document.head.appendChild(s);
+                });
+            }
+            const handlers = {};
+            const fakeHls = function () {};
+            fakeHls.isSupported = () => true;
+            fakeHls.Events = {
+                MANIFEST_PARSED: 'MANIFEST_PARSED',
+                LEVEL_UPDATED: 'LEVEL_UPDATED',
+                FRAG_LOADED: 'FRAG_LOADED',
+                ERROR: 'ERROR'
+            };
+            fakeHls.ErrorTypes = { MEDIA_ERROR: 'mediaError', NETWORK_ERROR: 'networkError' };
+            fakeHls.prototype.on = function (ev, fn) { handlers[ev] = fn; };
+            fakeHls.prototype.loadSource = function () {};
+            fakeHls.prototype.attachMedia = function () {};
+            fakeHls.prototype.destroy = function () {};
+            const prevHls = window.Hls;
+            const prevMS = window.MediaSource;
+            window.Hls = fakeHls;
+            window.MediaSource = function () {};
+            let fallbacks = 0;
+            let lastReason = '';
+            const hlsState = { serial: 0, anchor: 0, minLocalStart: 0, maxLocalEnd: 0, lastData: 0, sessionRecoveries: 2 };
+            const op = { active: true };
+            const plan = { id: 'hls-codec', hls_url: '/api/hls?id=hls-codec', ext_hls_vod: true };
+            const video = document.createElement('video');
+            let displayT = 0.2;
+            try {
+                await window.LiteJelly.startHlsStream({
+                    plan,
+                    target: 0,
+                    initial: true,
+                    forward: false,
+                    operation: op,
+                    state: { playback: plan, transport: 'hls', offset: 0 },
+                    session: { active: true, current: o => o === op, once: () => {} },
+                    video,
+                    hls: hlsState,
+                    metrics: {},
+                    hlsActive: () => true,
+                    isBuffered: () => false,
+                    nativeHlsSupported: () => false,
+                    teardownHls: () => {},
+                    hlsRequestParams: () => '',
+                    fallbackFromHls: reason => { fallbacks += 1; lastReason = reason; },
+                    recordChunkMetrics: () => {},
+                    resolveLanding: async () => ({ ss: '0', landing: 0, verified: true }),
+                    beginPlayback: () => {},
+                    attachSubtitleTracks: () => {},
+                    showBuffering: () => {},
+                    showToast: () => {},
+                    displayTime: () => displayT,
+                    onRealign: () => {},
+                    onHlsLevels: null
+                });
+                // Downloading segment 0 at t=0.2 must NOT reset sessionRecoveries.
+                handlers.FRAG_LOADED({}, { frag: { stats: { total: 1024 }, end: 4 } });
+                const recoveriesAfterEarlyFrag = hlsState.sessionRecoveries;
+                // Fatal incompatible codec error must fall back immediately without looping.
+                handlers.ERROR({}, { fatal: true, type: 'mediaError', details: 'bufferIncompatibleCodecsError' });
+                return { fallbacks, lastReason, recoveriesAfterEarlyFrag };
+            } finally {
+                window.Hls = prevHls;
+                window.MediaSource = prevMS;
+            }
+        }""")
+        self.assertEqual(result["recoveriesAfterEarlyFrag"], 2)
+        self.assertEqual(result["fallbacks"], 1)
+        self.assertIn("bufferIncompatibleCodecsError", result["lastReason"])
+
+    def test_auto_select_audio_restarts_before_streaming_wrong_track(self):
+        self.page.add_init_script("""
+            localStorage.setItem('litejelly_tracks', JSON.stringify({
+                'show-1': { audio: 'ja' }
+            }));
+        """)
+        self.library_videos = [{
+            "id": "ep1", "title": "Show", "name": "Show - 01",
+            "filename": "Show S01E01.mkv", "category": "shows",
+            "series_id": "show-1", "series_title": "Show",
+            "season": 1, "episode": 1, "episode_title": "Pilot",
+            "extension": "mkv", "size": 1024, "modified_ts": 2,
+            "modified": "2026-01-02T00:00:00Z", "genres": [],
+        }]
+        self.playback_override = {
+            "audio": 0,
+            "audio_tracks": [
+                {"index": 0, "label": "English", "language": "en", "codec": "aac", "default": True},
+                {"index": 1, "label": "Japanese", "language": "ja", "codec": "aac", "default": False},
+            ],
+        }
+        stream_reqs = []
+        self.page.on("request", lambda r: stream_reqs.append(r.url) if "/media/hls/session" in r.url or "/media/transcode" in r.url else None)
+        self.open_player()
+        self.page.wait_for_timeout(500)
+        # Must NOT have launched a stream with audio=0 before switching to audio=1.
+        wrong_audio = [u for u in stream_reqs if "audio=0" in u]
+        self.assertEqual(wrong_audio, [], f"Started stream on wrong audio track: {stream_reqs}")
+
 
 if __name__ == "__main__":
     unittest.main()

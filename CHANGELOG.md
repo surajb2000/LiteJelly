@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.14.4 — 2026-12-27
+- Fixed repeated opening 1–2s playback loops on episode start / Play Next:
+  - Stop `FRAG_LOADED` in `static/hls-player.js` from resetting `hls.sessionRecoveries` until playback has genuinely progressed past `recoveryStartAt + 3s`, preventing repeated restarts from `t=0` when segment 0 downloads cleanly but fails to decode/play.
+  - Fall back immediately on unrecoverable `bufferIncompatibleCodecsError` / `manifestIncompatibleCodecsError` instead of restarting HLS 3 times back-to-back, and preserve `onHlsLevels` across HLS recovery.
+  - Apply remembered audio language selection in `startPlayback()` *before* calling `loadSource()`, preventing the first 1–2s from playing on the wrong track and immediately restarting from `0`.
+
 ## 0.14.3 — 2026-12-27
 - Fixed subtitles sometimes failing to load until a page refresh:
   - Always attach subtitle tracks on HLS start and recovery (`startHlsStream`), instead of skipping attachment when `initial` is `false`.
