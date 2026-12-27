@@ -456,27 +456,14 @@ def _normalize_ext_skip_segments(source: dict, duration: float = 0.0) -> list[di
     return clean[:12]
 
 
-def build_extension_payload(
-    ext_mgr,
-    profile_id: int,
-    video_id: str,
+def _select_ext_source(
+    normalized: list[dict],
+    saved_prefs: dict,
     query: dict,
-    store,
-) -> dict:
-    """Build a LiteJelly player payload for a remote ``ext:...`` episode."""
-    resolved = ext_mgr.resolve_video_sources(profile_id, video_id)
-    ep = resolved["episode"]
-    sources = resolved["sources"]
-    if not sources:
-        raise KeyError("No playable video sources returned by extension")
-
-    ext_id = ep["ext_id"]
-    normalized = [_normalize_ext_source(idx, src) for idx, src in enumerate(sources)]
-    saved_prefs = store.get_ext_stream_preferences(profile_id, ext_id) if hasattr(store, "get_ext_stream_preferences") else {
-        "server_id": "", "audio_type": "", "quality": "",
-    }
-
-    req_server = _slugify_server_id(str(query.get("server", [""])[0] or "")) if str(query.get("server", [""])[0] or "").strip() else ""
+) -> tuple[dict, list[dict], list[dict], list[str]]:
+    """Select an extension source plus its audio/quality pools and fallback notes."""
+    req_server_raw = str(query.get("server", [""])[0] or "").strip()
+    req_server = _slugify_server_id(req_server_raw) if req_server_raw else ""
     raw_audio_param = str(query.get("audio_type", [""])[0] or query.get("version", [""])[0] or "").strip()
     req_audio = _normalize_audio_type(raw_audio_param) if raw_audio_param else ""
     raw_q = str(query.get("quality", [""])[0] or "").strip()
@@ -498,47 +485,73 @@ def build_extension_payload(
         quality_pool = [
             e for e in audio_pool if e["server_id"] == chosen_entry["server_id"]
         ] or [chosen_entry]
-    else:
-        want_audio = req_audio or _normalize_audio_type(saved_prefs.get("audio_type") or "")
-        want_server = req_server or (
-            _slugify_server_id(saved_prefs["server_id"]) if str(saved_prefs.get("server_id") or "").strip() else ""
-        )
-        want_quality = raw_q if raw_q and raw_q.lower() != "auto" else str(saved_prefs.get("quality") or "").strip()
+        return chosen_entry, audio_pool, quality_pool, fallback_notes
 
-        available_audio_ids = {e["audio_type"] for e in normalized if e["audio_type"]}
-        if want_audio and available_audio_ids:
-            matched_audio = [e for e in normalized if e["audio_type"] == want_audio]
-            if matched_audio:
-                audio_pool = matched_audio
-            else:
-                audio_pool = normalized
-                wanted_lbl = _EXT_AUDIO_LABELS.get(want_audio, want_audio.title())
-                fallback_notes.append(f"{wanted_lbl} unavailable")
+    want_audio = req_audio or _normalize_audio_type(saved_prefs.get("audio_type") or "")
+    saved_server = str(saved_prefs.get("server_id") or "").strip()
+    want_server = req_server or (_slugify_server_id(saved_server) if saved_server else "")
+    want_quality = raw_q if raw_q and raw_q.lower() != "auto" else str(saved_prefs.get("quality") or "").strip()
+
+    available_audio_ids = {e["audio_type"] for e in normalized if e["audio_type"]}
+    if want_audio and available_audio_ids:
+        matched_audio = [e for e in normalized if e["audio_type"] == want_audio]
+        if matched_audio:
+            audio_pool = matched_audio
         else:
             audio_pool = normalized
+            wanted_lbl = _EXT_AUDIO_LABELS.get(want_audio, want_audio.title())
+            fallback_notes.append(f"{wanted_lbl} unavailable")
+    else:
+        audio_pool = normalized
 
-        if want_server:
-            matched_server = [e for e in audio_pool if e["server_id"] == want_server]
-            if matched_server:
-                quality_pool = matched_server
-            else:
-                first_sid = audio_pool[0]["server_id"]
-                quality_pool = [e for e in audio_pool if e["server_id"] == first_sid]
-                fallback_notes.append(f"Preferred server unavailable, using {quality_pool[0]['server_label']}")
+    if want_server:
+        matched_server = [e for e in audio_pool if e["server_id"] == want_server]
+        if matched_server:
+            quality_pool = matched_server
         else:
             first_sid = audio_pool[0]["server_id"]
             quality_pool = [e for e in audio_pool if e["server_id"] == first_sid]
+            fallback_notes.append(f"Preferred server unavailable, using {quality_pool[0]['server_label']}")
+    else:
+        first_sid = audio_pool[0]["server_id"]
+        quality_pool = [e for e in audio_pool if e["server_id"] == first_sid]
 
-        if want_quality and want_quality.lower() != "auto":
-            matched_q = _match_quality_candidate(quality_pool, want_quality)
-            if matched_q is not None:
-                chosen_entry = matched_q
-            else:
-                chosen_entry = quality_pool[0]
-                if len(quality_pool) > 1 or chosen_entry["quality"].lower() != "auto":
-                    fallback_notes.append(f"{want_quality} unavailable, using {chosen_entry['quality']}")
+    if want_quality and want_quality.lower() != "auto":
+        matched_q = _match_quality_candidate(quality_pool, want_quality)
+        if matched_q is not None:
+            chosen_entry = matched_q
         else:
             chosen_entry = quality_pool[0]
+            if len(quality_pool) > 1 or chosen_entry["quality"].lower() != "auto":
+                fallback_notes.append(f"{want_quality} unavailable, using {chosen_entry['quality']}")
+    else:
+        chosen_entry = quality_pool[0]
+
+    return chosen_entry, audio_pool, quality_pool, fallback_notes
+
+
+def build_extension_payload(
+    ext_mgr,
+    profile_id: int,
+    video_id: str,
+    query: dict,
+    store,
+) -> dict:
+    """Build a LiteJelly player payload for a remote ``ext:...`` episode."""
+    resolved = ext_mgr.resolve_video_sources(profile_id, video_id)
+    ep = resolved["episode"]
+    sources = resolved["sources"]
+    if not sources:
+        raise KeyError("No playable video sources returned by extension")
+
+    ext_id = ep["ext_id"]
+    normalized = [_normalize_ext_source(idx, src) for idx, src in enumerate(sources)]
+    saved_prefs = store.get_ext_stream_preferences(profile_id, ext_id) if hasattr(store, "get_ext_stream_preferences") else {
+        "server_id": "", "audio_type": "", "quality": "",
+    }
+    chosen_entry, audio_pool, quality_pool, fallback_notes = _select_ext_source(
+        normalized, saved_prefs, query,
+    )
 
     chosen_idx = chosen_entry["index"]
     chosen = chosen_entry["source"]

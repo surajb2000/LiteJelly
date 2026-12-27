@@ -196,6 +196,11 @@ class RealFFmpegMuxerMatrixTests(unittest.TestCase):
         self.assertLess(self._min_av_delta_ms(out / "stream.m3u8"), 100.0)
         seg0 = (out / "seg_00000.m4s").read_bytes()
         seg1 = (out / "seg_00001.m4s").read_bytes()
+        init_bytes = (out / "init.mp4").read_bytes()
+        from litejelly.hls import parse_fmp4_start_pts
+        _vs, _as, av_ms = parse_fmp4_start_pts(init_bytes + seg0)
+        self.assertIsNotNone(av_ms)
+        self.assertLessEqual(abs(av_ms), 40, f"Expected elst-adjusted V-A <= 40ms, got {av_ms}ms")
         t0 = _first_tfdt_seconds(seg0)
         t1 = _first_tfdt_seconds(seg1)
         self.assertTrue(t0 and t1)

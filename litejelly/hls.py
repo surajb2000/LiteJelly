@@ -56,7 +56,8 @@ def _read_u64(data: bytes, off: int) -> int:
 
 def parse_fmp4_start_pts(blob: bytes) -> tuple[float | None, float | None, int | None]:
     """Extract first video and audio presentation timestamps (seconds) from init + seg0."""
-    tracks: dict[int, dict[str, int | str | None]] = {}
+    tracks: dict[int, dict[str, int | float | bool | str | None]] = {}
+    movie_timescale = 0
     video_start: float | None = None
     audio_start: float | None = None
 
@@ -82,6 +83,37 @@ def parse_fmp4_start_pts(blob: bytes) -> tuple[float | None, float | None, int |
         track_id: int | None = None
         kind: str | None = None
         timescale = 0
+        has_elst = False
+        elst_empty_sec = 0.0
+        elst_media_time = 0
+
+        def visit_edts(e_type: str, e_start: int, e_end: int) -> None:
+            nonlocal has_elst, elst_empty_sec, elst_media_time
+            if e_type != "elst" or e_start + 8 > e_end:
+                return
+            ver = blob[e_start]
+            cnt = _read_u32(blob, e_start + 4)
+            off = e_start + 8
+            for _ in range(min(cnt, 8)):
+                if ver == 1:
+                    if off + 20 > e_end:
+                        break
+                    seg_dur = _read_u64(blob, off)
+                    media_time = struct.unpack_from(">q", blob, off + 8)[0]
+                    off += 20
+                else:
+                    if off + 12 > e_end:
+                        break
+                    seg_dur = _read_u32(blob, off)
+                    media_time = _read_i32(blob, off + 4)
+                    off += 12
+                has_elst = True
+                if media_time == -1:
+                    if movie_timescale > 0:
+                        elst_empty_sec += seg_dur / movie_timescale
+                else:
+                    elst_media_time = media_time
+                    break
 
         def visit_trak(box_type: str, b_start: int, b_end: int) -> None:
             nonlocal track_id, kind, timescale
@@ -90,6 +122,8 @@ def parse_fmp4_start_pts(blob: bytes) -> tuple[float | None, float | None, int |
                 off = b_start + (12 if ver == 0 else 20)
                 if off + 4 <= b_end:
                     track_id = _read_u32(blob, off)
+            elif box_type == "edts":
+                walk(b_start, b_end, visit_edts)
             elif box_type == "mdia":
                 def visit_mdia(m_type: str, m_start: int, m_end: int) -> None:
                     nonlocal kind, timescale
@@ -104,22 +138,38 @@ def parse_fmp4_start_pts(blob: bytes) -> tuple[float | None, float | None, int |
 
         walk(start, end, visit_trak)
         if track_id is not None:
-            entry = tracks.setdefault(track_id, {"kind": None, "timescale": 0, "default_dur": 0})
+            entry = tracks.setdefault(track_id, {
+                "kind": None, "timescale": 0, "default_dur": 0,
+                "has_elst": False, "elst_empty_sec": 0.0, "elst_media_time": 0,
+            })
             if kind:
                 entry["kind"] = kind
             if timescale:
                 entry["timescale"] = timescale
+            if has_elst:
+                entry["has_elst"] = True
+                entry["elst_empty_sec"] = elst_empty_sec
+                entry["elst_media_time"] = elst_media_time
 
     def parse_moov(start: int, end: int) -> None:
         def visit_moov(box_type: str, b_start: int, b_end: int) -> None:
-            if box_type == "trak":
+            nonlocal movie_timescale
+            if box_type == "mvhd" and b_start + 16 <= b_end:
+                ver = blob[b_start]
+                off = b_start + (20 if ver == 1 else 12)
+                if off + 4 <= b_end:
+                    movie_timescale = _read_u32(blob, off)
+            elif box_type == "trak":
                 parse_trak(b_start, b_end)
             elif box_type == "mvex":
                 def visit_mvex(m_type: str, m_start: int, m_end: int) -> None:
                     if m_type == "trex" and m_start + 16 <= m_end:
                         tid = _read_u32(blob, m_start + 4)
                         def_dur = _read_u32(blob, m_start + 12)
-                        entry = tracks.setdefault(tid, {"kind": None, "timescale": 0, "default_dur": 0})
+                        entry = tracks.setdefault(tid, {
+                            "kind": None, "timescale": 0, "default_dur": 0,
+                            "has_elst": False, "elst_empty_sec": 0.0, "elst_media_time": 0,
+                        })
                         entry["default_dur"] = def_dur
                 walk(b_start, b_end, visit_mvex)
         walk(start, end, visit_moov)
@@ -201,6 +251,9 @@ def parse_fmp4_start_pts(blob: bytes) -> tuple[float | None, float | None, int |
         if timescale <= 0:
             return
         sec = (base_decode + (min_sample_pts or 0)) / timescale
+        if info.get("has_elst"):
+            # Apply ISO-BMFF edit list (skip priming samples, add leading empty edit).
+            sec = max(0.0, sec - (float(info["elst_media_time"]) / timescale) + float(info["elst_empty_sec"]))
         if info["kind"] == "vide" and video_start is None:
             video_start = sec
         elif info["kind"] == "soun" and audio_start is None:

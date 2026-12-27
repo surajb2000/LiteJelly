@@ -117,6 +117,7 @@
   // after FFmpeg timestamp shifting and B-frame reordering.
   function parseMp4Offsets(bytes) {
     const tracks = {};
+    let movieTimescale = 0;
     let seenMoov = false;
     let videoStart = null;
     let audioStart = null;
@@ -144,11 +145,44 @@
       let trackId = null;
       let kind = null;
       let timescale = 0;
+      let hasElst = false;
+      let elstEmptySec = 0;
+      let elstMediaTime = 0;
       walkContainer(start, end, (type, bStart, bEnd) => {
         if (type === 'tkhd' && bStart + 16 <= bEnd) {
           const ver = bytes[bStart];
           const off = ver === 0 ? bStart + 12 : bStart + 20;
           if (off + 4 <= bEnd) trackId = readU32(bytes, off);
+        } else if (type === 'edts') {
+          walkContainer(bStart, bEnd, (eType, eStart, eEnd) => {
+            if (eType !== 'elst' || eStart + 8 > eEnd) return;
+            const ver = bytes[eStart];
+            const cnt = readU32(bytes, eStart + 4);
+            let off = eStart + 8;
+            const limit = cnt < 8 ? cnt : 8;
+            for (let i = 0; i < limit; i++) {
+              let segDur = 0;
+              let mediaTime = 0;
+              if (ver === 1) {
+                if (off + 20 > eEnd) break;
+                segDur = readU64(bytes, off);
+                mediaTime = readI32(bytes, off + 8) * 4294967296 + readU32(bytes, off + 12);
+                off += 20;
+              } else {
+                if (off + 12 > eEnd) break;
+                segDur = readU32(bytes, off);
+                mediaTime = readI32(bytes, off + 4);
+                off += 12;
+              }
+              hasElst = true;
+              if (mediaTime === -1) {
+                if (movieTimescale > 0) elstEmptySec += segDur / movieTimescale;
+              } else {
+                elstMediaTime = mediaTime;
+                break;
+              }
+            }
+          });
         } else if (type === 'mdia') {
           walkContainer(bStart, bEnd, (mType, mStart, mEnd) => {
             if (mType === 'mdhd' && mStart + 16 <= mEnd) {
@@ -162,24 +196,33 @@
         }
       });
       if (trackId !== null && !tracks[trackId]) {
-        tracks[trackId] = { kind: kind, timescale: timescale, defaultDuration: 0 };
+        tracks[trackId] = { kind: kind, timescale: timescale, defaultDuration: 0, hasElst: hasElst, elstEmptySec: elstEmptySec, elstMediaTime: elstMediaTime };
       } else if (trackId !== null) {
         if (kind) tracks[trackId].kind = kind;
         if (timescale) tracks[trackId].timescale = timescale;
+        if (hasElst) {
+          tracks[trackId].hasElst = true;
+          tracks[trackId].elstEmptySec = elstEmptySec;
+          tracks[trackId].elstMediaTime = elstMediaTime;
+        }
       }
     }
 
     function parseMoov(start, end) {
       seenMoov = true;
       walkContainer(start, end, (type, bStart, bEnd) => {
-        if (type === 'trak') {
+        if (type === 'mvhd' && bStart + 16 <= bEnd) {
+          const ver = bytes[bStart];
+          const off = ver === 1 ? bStart + 20 : bStart + 12;
+          if (off + 4 <= bEnd) movieTimescale = readU32(bytes, off);
+        } else if (type === 'trak') {
           parseTrak(bStart, bEnd);
         } else if (type === 'mvex') {
           walkContainer(bStart, bEnd, (mType, mStart, mEnd) => {
             if (mType === 'trex' && mStart + 16 <= mEnd) {
               const tid = readU32(bytes, mStart + 4);
               const defDur = readU32(bytes, mStart + 12);
-              if (!tracks[tid]) tracks[tid] = { kind: null, timescale: 0, defaultDuration: defDur };
+              if (!tracks[tid]) tracks[tid] = { kind: null, timescale: 0, defaultDuration: defDur, hasElst: false, elstEmptySec: 0, elstMediaTime: 0 };
               else tracks[tid].defaultDuration = defDur;
             }
           });
@@ -254,7 +297,10 @@
       const track = tracks[trackId];
       if (!track || !track.timescale) return;
       const firstPts = baseDecode + (minSamplePts !== null ? minSamplePts : 0);
-      const sec = firstPts / track.timescale;
+      let sec = firstPts / track.timescale;
+      if (track.hasElst) {
+        sec = Math.max(0, sec - (track.elstMediaTime / track.timescale) + track.elstEmptySec);
+      }
       if (track.kind === 'vide' && videoStart === null) videoStart = sec;
       if (track.kind === 'soun' && audioStart === null) audioStart = sec;
     }

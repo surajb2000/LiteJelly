@@ -115,10 +115,9 @@
   }
 
   function parseHexRgb(hex) {
-    const m = /^#([0-9a-fA-F]{6})$/.exec(String(hex || '').trim());
-    if (!m) return null;
-    const v = parseInt(m[1], 16);
-    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+    return window.LiteJelly && window.LiteJelly.shell
+      ? window.LiteJelly.shell.parseHexRgb(hex)
+      : null;
   }
 
   function themeStorageKey() {
@@ -144,11 +143,6 @@
 
     if (window.LiteJelly && window.LiteJelly.shell) {
       window.LiteJelly.shell.applyTheme(next, false);
-    } else {
-      const root = document.documentElement;
-      root.setAttribute('data-theme', next.surface);
-      if (next.seed === 'sky') root.removeAttribute('data-seed');
-      else root.setAttribute('data-seed', next.seed);
     }
 
     syncThemeControls(next, accentHex);

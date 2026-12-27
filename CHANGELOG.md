@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.7 — 2026-12-27
+- [Bug] Fixed the Stats panel reporting an inflated audio/video offset on B-frame streams by accounting for MP4 edit lists (now showing the true decoded sync offset).
+- [Improvement] Removed remaining duplicate color-parsing and theme fallback code in favor of the shared UI helpers.
+- [Improvement] Split extension stream selection into a dedicated helper for easier maintenance.
+
 ## 0.15.6 — 2026-12-27
 - [Improvement] Upgraded the player Advanced menu so Speed, Picture, Dialogue, and Streaming use one-click sliding pill controls instead of cycling buttons, with clear descriptions on hover or focus explaining what each option does.
 - [Bug] Fixed inconsistent font styling between Timing/Stats and the other rows in the player Advanced menu.

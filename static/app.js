@@ -683,13 +683,8 @@
  };
 
  function parseHexRgb(hex) {
-   const clean = String(hex || '').replace(/^#/, '');
-   if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
-   return {
-   r: parseInt(clean.slice(0, 2), 16),
-   g: parseInt(clean.slice(2, 4), 16),
-   b: parseInt(clean.slice(4, 6), 16)
-   };
+   const sh = ljShell();
+   return sh ? sh.parseHexRgb(hex) : null;
   }
 
  function themeStorageKey() {
