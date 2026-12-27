@@ -2837,14 +2837,12 @@
  ];
 
  function updateLevelLabel() {
-   const active = LEVELS.find(item => item.id === state.audioLevel) || LEVELS[0];
-   $('.popup-item-hint span', el.btnLevel).textContent = active.label;
-   el.btnLevel.classList.toggle('adjusted', state.audioLevel !== 'off');
+   syncOptionPillGroup(el.optLevel, state.audioLevel, false);
   }
 
- async function cycleLevel() {
-   const index = LEVELS.findIndex(item => item.id === state.audioLevel);
-   const next = LEVELS[(index + 1) % LEVELS.length];
+ async function setLevel(levelId) {
+   const next = LEVELS.find(item => item.id === levelId) || LEVELS[0];
+   if (state.audioLevel === next.id) return;
    state.audioLevel = next.id;
    store('litejelly_audio_level', next.id);
    updateLevelLabel();
@@ -2858,6 +2856,12 @@
    } catch (err) {
    showToast('Could not change levelling: ' + err.message, 4000);
    }
+  }
+
+ async function cycleLevel() {
+   const index = LEVELS.findIndex(item => item.id === state.audioLevel);
+   const next = LEVELS[(index + 1) % LEVELS.length];
+   return setLevel(next.id);
   }
 
  // Streams the server does not transcode cannot be shifted, so the menu must not claim it.
@@ -3213,31 +3217,44 @@
    el.btnMute.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
   }
 
- function cycleSpeed() {
-   state.speedIndex = (state.speedIndex + 1) % SPEEDS.length;
-   const speed = SPEEDS[state.speedIndex];
+ function setSpeed(speedVal) {
+   const idx = SPEEDS.indexOf(Number(speedVal));
+   if (idx < 0) return;
+   state.speedIndex = idx;
+   const speed = SPEEDS[idx];
    el.video.playbackRate = speed;
    try { localStorage.setItem('litejelly_speed', String(speed)); } catch (err) { /* private mode */ }
-   $('.popup-item-hint span', el.btnSpeed).textContent = speed + 'x';
+   syncOptionPillGroup(el.optSpeed, String(speed), false);
    showToast('Speed ' + speed + 'x', 1500);
+  }
+
+ function cycleSpeed() {
+   setSpeed(SPEEDS[(state.speedIndex + 1) % SPEEDS.length]);
+  }
+
+ function setAspect(mode) {
+   state.aspect = mode === 'cover' ? 'cover' : 'contain';
+   el.video.style.objectFit = state.aspect;
+   placeSubtitleLayer();
+   syncOptionPillGroup(el.optAspect, state.aspect, false);
+   showToast(state.aspect === 'contain' ? 'Fit screen' : 'Zoom to fill', 1500);
   }
 
  function toggleAspect() {
    state.aspect = state.aspect === 'contain' ? 'cover' : 'contain';
    el.video.style.objectFit = state.aspect;
    placeSubtitleLayer();
-   $('.popup-item-hint span', el.btnAspect).textContent =
-   state.aspect === 'contain' ? 'FIT' : 'FILL';
+   syncOptionPillGroup(el.optAspect, state.aspect, false);
    showToast(state.aspect === 'contain' ? 'Fit screen' : 'Zoom to fill', 1500);
   }
 
- function updateTransportLabel() {    $('.popup-item-hint span', el.btnTransport).textContent =
-   transportPreference() === 'classic' ? 'Classic' : 'Auto';
+ function updateTransportLabel() {
+   syncOptionPillGroup(el.optTransport, transportPreference() === 'classic' ? 'classic' : 'auto', false);
   }
 
- // Rescue switch for a device whose MediaSource misbehaves; Auto is the norm.
- function toggleTransport() {
-   const next = transportPreference() === 'classic' ? 'auto' : 'classic';
+ function setTransport(mode) {
+   const next = mode === 'classic' ? 'classic' : 'auto';
+   if (transportPreference() === next) return;
    try { localStorage.setItem('litejelly_transport', next); } catch (err) { /* private mode */ }
    if (next === 'auto' && transport && transport.resetFailures) {
     transport.resetFailures();
@@ -3246,6 +3263,11 @@
    showToast(next === 'classic' ? 'Classic streaming' : 'Buffered streaming when possible', 2000);
    const plan = state.playback;
    if (plan && !plan.native_seek) startPlayback(plan, displayTime());
+  }
+
+ // Rescue switch for a device whose MediaSource misbehaves; Auto is the norm.
+ function toggleTransport() {
+   setTransport(transportPreference() === 'classic' ? 'auto' : 'classic');
   }
 
  // --- Keyboard / D-pad -------------------------------------------------
@@ -3669,13 +3691,11 @@
    el.timingSummary = $('#timing-summary');
    el.btnMute = $('#btn-mute');
    el.volumeRange = $('#volume-range');
-   el.btnSpeed = $('#btn-speed');
-   if (el.btnSpeed) {
-     $('.popup-item-hint span', el.btnSpeed).textContent = SPEEDS[state.speedIndex] + 'x';
-   }
-   el.btnAspect = $('#btn-aspect');
-   el.btnTransport = $('#btn-transport');
-   el.btnLevel = $('#btn-level');
+   el.optSpeed = $('#opt-speed');
+   el.optAspect = $('#opt-aspect');
+   el.optLevel = $('#opt-level');
+   el.optTransport = $('#opt-transport');
+   el.optionsInfo = $('#options-info');
    el.btnStats = $('#btn-stats');
    el.playerStats = $('#player-stats');
    el.statsVerdict = $('#stats-verdict');
@@ -3697,6 +3717,46 @@
  function glidePill(container, activeEl, instant) {
    const sh = ljShell();
    if (sh) sh.glidePill(container, activeEl, instant);
+  }
+
+ function syncOptionPillGroup(group, value, instant) {
+   if (!group) return;
+   let activeBtn = null;
+   $$('.opt-pill', group).forEach(btn => {
+   const on = btn.dataset.value === String(value);
+   btn.classList.toggle('active', on);
+   btn.setAttribute('aria-checked', on ? 'true' : 'false');
+   if (on) activeBtn = btn;
+   });
+   if (activeBtn && !el.optionsMenu.classList.contains('hidden')) {
+    glidePill(group, activeBtn, !!instant);
+   }
+  }
+
+ function syncOptionsMenu(instant) {
+   syncOptionPillGroup(el.optSpeed, String(SPEEDS[state.speedIndex] || 1), instant);
+   syncOptionPillGroup(el.optAspect, state.aspect || 'contain', instant);
+   syncOptionPillGroup(el.optLevel, state.audioLevel || 'off', instant);
+   syncOptionPillGroup(el.optTransport, transportPreference() === 'classic' ? 'classic' : 'auto', instant);
+  }
+
+ function bindOptionGroup(group, handler) {
+   if (!group) return;
+   $$('.opt-pill', group).forEach(btn => {
+   btn.addEventListener('click', () => handler(btn.dataset.value));
+   });
+  }
+
+ function bindOptionsInfo() {
+   if (!el.optionsMenu || !el.optionsInfo) return;
+   const fallback = 'Hover or focus an option to see what it does.';
+   const show = target => {
+    const src = target && target.closest ? target.closest('[data-desc]') : null;
+    el.optionsInfo.textContent = (src && src.dataset.desc) || fallback;
+   };
+   el.optionsMenu.addEventListener('mouseover', event => show(event.target));
+   el.optionsMenu.addEventListener('focusin', event => show(event.target));
+   el.optionsMenu.addEventListener('mouseleave', () => { el.optionsInfo.textContent = fallback; });
   }
 
  function refreshPillGliders(instant) {
@@ -3988,10 +4048,11 @@
    $('#btn-play-pause').addEventListener('click', togglePlayPause);
    $('#btn-rewind').addEventListener('click', () => seekBy(-SEEK_SMALL));
    $('#btn-forward').addEventListener('click', () => seekBy(SEEK_SMALL));
-   el.btnAspect.addEventListener('click', toggleAspect);
-   el.btnTransport.addEventListener('click', toggleTransport);
-   el.btnLevel.addEventListener('click', cycleLevel);
-   el.btnSpeed.addEventListener('click', cycleSpeed);
+   bindOptionGroup(el.optSpeed, setSpeed);
+   bindOptionGroup(el.optAspect, setAspect);
+   bindOptionGroup(el.optLevel, setLevel);
+   bindOptionGroup(el.optTransport, setTransport);
+   bindOptionsInfo();
    el.btnStats.addEventListener('click', () => {
    toggleStats();
    closeOptionsMenu();
@@ -4418,6 +4479,7 @@
    });
    menus.register('options', {
    menu: el.optionsMenu, button: el.btnOptions,
+   render: () => requestAnimationFrame(() => syncOptionsMenu(true)),
    stickyOSD: false
    });
    menus.register('timing', {

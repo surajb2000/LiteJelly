@@ -387,8 +387,11 @@ class PlayerTests(unittest.TestCase):
 
     def change_dialogue(self):
         """Dispatch a control action without adding pointer movement or timing delays."""
+        order = ["off", "boost", "night"]
+        current = self.page.evaluate("window.fixturePlayer.state.audioLevel || 'off'")
+        nxt = order[(order.index(current) + 1) % len(order)] if current in order else "boost"
         with self.page.expect_request("**/api/playback?*"):
-            self.page.locator("#btn-level").dispatch_event("click")
+            self.page.locator(f"#opt-level .opt-pill[data-value='{nxt}']").dispatch_event("click")
 
     def release(self, pending, index=0):
         """Complete a selected request, allowing deliberate response reordering."""
@@ -2031,6 +2034,29 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(result["reports"][0]["to_mode"], "transcode")
         self.assertEqual(result["reports"][0]["codec"], "hevc/eac3")
         self.assertIn("bufferAppendingError", result["reports"][0]["reason"])
+
+    def test_advanced_options_glide_pills_and_hover_info(self):
+        self.open_player()
+        self.page.click("#btn-options")
+        expect(self.page.locator("#options-menu")).to_be_visible()
+        # One-click speed selection via glide pill.
+        self.page.locator("#opt-speed .opt-pill[data-value='1.5']").hover()
+        expect(self.page.locator("#options-info")).to_contain_text("1.5×")
+        self.page.locator("#opt-speed .opt-pill[data-value='1.5']").click()
+        expect(self.page.locator("#opt-speed .opt-pill[data-value='1.5']")).to_have_attribute("aria-checked", "true")
+        self.assertEqual(self.page.evaluate("document.getElementById('video-player').playbackRate"), 1.5)
+        # Picture framing pill switches object-fit directly.
+        self.page.locator("#opt-aspect .opt-pill[data-value='cover']").click()
+        expect(self.page.locator("#opt-aspect .opt-pill[data-value='cover']")).to_have_attribute("aria-checked", "true")
+        self.assertEqual(self.page.evaluate("document.getElementById('video-player').style.objectFit"), "cover")
+        # Timing & Stats labels match the option label font scale cleanly.
+        fonts = self.page.evaluate("""() => ({
+            optLabel: getComputedStyle(document.querySelector('#options-menu .opt-label')).fontSize,
+            timing: getComputedStyle(document.querySelector('#btn-timing')).fontSize,
+            stats: getComputedStyle(document.querySelector('#btn-stats')).fontSize
+        })""")
+        self.assertEqual(fonts["optLabel"], fonts["timing"])
+        self.assertEqual(fonts["timing"], fonts["stats"])
 
 
 if __name__ == "__main__":

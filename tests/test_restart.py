@@ -55,7 +55,7 @@ class RestartTests(unittest.TestCase):
         # Four copies of "read the clock, await, startPlayback" is where the
         # race lived. One copy now, inside restartStream.
         self.assertEqual(self.code.count("const at = displayTime();"), 1)
-        for caller in ("cycleLevel", "selectAudio", "selectQuality", "applyAudioOffset"):
+        for caller in ("setLevel", "selectAudio", "selectQuality", "applyAudioOffset"):
             fn = body(self.code, "function " + caller + "(", "\n  }")
             self.assertIn("restartStream(", fn)
             self.assertNotIn("startPlayback(", fn)

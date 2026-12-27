@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.6 — 2026-12-27
+- [Improvement] Upgraded the player Advanced menu so Speed, Picture, Dialogue, and Streaming use one-click sliding pill controls instead of cycling buttons, with clear descriptions on hover or focus explaining what each option does.
+- [Bug] Fixed inconsistent font styling between Timing/Stats and the other rows in the player Advanced menu.
+
 ## 0.15.5 — 2026-12-27
 - [Improvement] When a direct-play video hits a decode or format error, LiteJelly now switches to compatible H.264/AAC streaming at your current resolution instead of dropping to 720p.
 - [Improvement] Consolidated internal stream recovery and failure tracking into a single owner for simpler, more predictable playback behavior.
