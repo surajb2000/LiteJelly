@@ -675,23 +675,23 @@ body.playing #topbar .main-nav{display:none;}
 .scrub-thumb{display:block;margin:-2px -6px 5px;border-radius:5px;background-color:#000;background-repeat:no-repeat;box-shadow:var(--shadow-sm);}
 [data-profile="tv"] .scrub-preview{font-size:1.1rem;padding:6px 14px;}
 
-.player-stats{position:absolute;top:var(--topbar-height);left:var(--space-6);width:390px;max-width:calc(100vw - var(--space-12));padding:var(--space-3) 14px;border-radius:10px;background:var(--player-surface);border:1px solid var(--border-strong);color:#e2e8f0;font-family:var(--font-mono);font-size:0.78rem;line-height:1.4;z-index:26;pointer-events:none;box-shadow:var(--shadow-md);}
+.player-stats{position:absolute;top:var(--topbar-height);left:var(--space-6);width:520px;max-width:calc(100vw - var(--space-12));padding:var(--space-3) 14px;border-radius:10px;background:var(--player-surface);border:1px solid var(--border-strong);color:#e2e8f0;font-family:var(--font-mono);font-size:0.78rem;line-height:1.45;z-index:26;pointer-events:auto;box-shadow:var(--shadow-md);font-variant-numeric:slashed-zero tabular-nums;}
 .player-stats.hidden{display:none;}
 .stats-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--space-1);}
-.stats-verdict{font-weight:700;font-size:0.84rem;}
+.stats-verdict{font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .stats-verdict.is-ok{color:var(--ok);}
 .stats-verdict.is-warn{color:var(--warn);}
 .stats-verdict.is-bad{color:var(--danger);}
 .stats-close{pointer-events:auto;background:transparent;border:none;color:var(--text-muted);font-size:0.9rem;line-height:1;padding:2px 6px;cursor:pointer;border-radius:4px;}
 .stats-close:focus{color:#fff;background:var(--hover-bg-strong);outline:none;}
-.stats-hint{margin:0 0 var(--space-2);color:#cbd5e1;font-size:0.75rem;}
-.stats-grid{display:grid;grid-template-columns:76px 1fr;row-gap:var(--space-1);column-gap:10px;margin:0;font-variant-numeric:tabular-nums;}
-.stats-grid dt{color:var(--text-muted);font-weight:600;}
-.stats-grid dd{margin:0;color:#f8fafc;word-break:break-word;}
-[data-profile="tv"] .player-stats{top:96px;left:var(--space-12);width:440px;font-size:0.96rem;padding:var(--space-4) 18px;}
+.stats-hint{margin:0 0 var(--space-2);color:#cbd5e1;font-size:0.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.stats-grid{display:grid;grid-template-columns:78px minmax(0,1fr);row-gap:3px;column-gap:10px;margin:0;font-variant-numeric:slashed-zero tabular-nums;}
+.stats-grid dt{color:var(--text-muted);font-weight:600;white-space:nowrap;}
+.stats-grid dd{margin:0;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+[data-profile="tv"] .player-stats{top:96px;left:var(--space-12);width:600px;font-size:0.96rem;padding:var(--space-4) 18px;}
 [data-profile="tv"] .stats-verdict{font-size:1.05rem;}
 [data-profile="tv"] .stats-hint{font-size:0.92rem;}
-[data-profile="tv"] .stats-grid{grid-template-columns:112px 1fr;}
+[data-profile="tv"] .stats-grid{grid-template-columns:108px minmax(0,1fr);}
 @media (max-width:720px){.player-stats{top:60px;left:var(--space-3);right:var(--space-3);width:auto;}}
 
 /*

@@ -1424,6 +1424,40 @@
       selectSubtitle(preferredSubtitle(state.subtitleTracks), true);
     }
 
+    function formatSubCodec(meta) {
+      if (!meta) return '';
+      const raw = String(meta.codec || meta.format || '').trim().toLowerCase();
+      const map = {
+        ass: 'ASS',
+        ssa: 'SSA',
+        srt: 'SRT',
+        subrip: 'SRT',
+        vtt: 'WebVTT',
+        webvtt: 'WebVTT',
+        mov_text: 'MovText',
+        pgs: 'PGS',
+        hdmv_pgs_subtitle: 'PGS',
+        dvd_subtitle: 'VobSub',
+        vobsub: 'VobSub',
+        dvb_subtitle: 'DVB',
+        subviewer: 'SubViewer',
+        microdvd: 'MicroDVD',
+        text: 'Text'
+      };
+      if (map[raw]) return map[raw];
+      if (meta.is_ass) return 'ASS';
+      return raw ? raw.toUpperCase() : 'Text';
+    }
+
+    function rendererLabel(entry, meta) {
+      if (meta && meta.burn_in_only) return 'burn-in';
+      if (!entry) return '';
+      if (entry.kind === 'jassub') return 'JASSUB';
+      if (entry.kind === 'ass-json') return 'ASS-DOM';
+      if (entry.kind === 'vtt') return 'VTT-DOM';
+      return entry.kind || '';
+    }
+
     function getDiagnostics(nowSec) {
       const activeId = state.activeSubtitle;
       const meta = activeId && activeId !== 'off'
@@ -1451,6 +1485,9 @@
       return {
         label: meta ? meta.label : (activeId === 'off' ? 'Off' : 'On'),
         kind: entry ? entry.kind : '',
+        sourceCodec: formatSubCodec(meta),
+        sourceKind: meta ? (meta.kind === 'external' ? 'external' : 'embedded') : '',
+        renderer: rendererLabel(entry, meta),
         loaded: !!entry,
         loading: loading,
         error: activeId ? (trackErrors[activeId] || '') : '',

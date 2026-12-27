@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.4 — 2026-12-27
+- [Improvement] Redesigned the player Stats panel to be wider, cleaner, and strictly single-line with no text wrapping (hover any row to see the full details).
+- [Improvement] The Stats panel now clearly shows the subtitle format (such as ASS, SRT, WebVTT, or PGS), whether it is embedded or external, and the active renderer, along with separate State, Video, Audio, Buffer, Stream, Health, and Events rows.
+- [Bug] Fixed hover tooltips not appearing on the recent playback events row in Stats.
+
 ## 0.15.3 — 2026-12-27
 - [Improvement] Slow mobile hotspots and congested networks no longer trigger premature stream restarts while video data is still actively arriving.
 - [Feature] The player Stats panel now shows the recent playback event timeline (last 20 transitions), and Admin now displays an in-memory list of the last 50 automatic playback fallbacks with no personal data stored.

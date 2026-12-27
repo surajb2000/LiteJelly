@@ -1694,11 +1694,18 @@ class PlayerTests(unittest.TestCase):
         self.page.wait_for_timeout(150)
         expect(cue).to_contain_text("Hello & world")
 
-        # Stats overlay must read real JS-store cue count and format.
+        # Stats overlay must read real JS-store cue count, source format, renderer, and stay single-line.
         self.page.click("#btn-options")
         self.page.click("#btn-stats")
         expect(self.page.locator("#stats-grid")).to_contain_text("[vtt]", timeout=4000)
+        expect(self.page.locator("#stats-grid")).to_contain_text("WebVTT (external)")
+        expect(self.page.locator("#stats-grid")).to_contain_text("VTT-DOM")
         expect(self.page.locator("#stats-grid")).to_contain_text("(2 cues)")
+        wrap_check = self.page.evaluate("""() => {
+            const dds = Array.from(document.querySelectorAll('#stats-grid dd'));
+            return dds.every(dd => getComputedStyle(dd).whiteSpace === 'nowrap' && dd.classList.contains('stats-value'));
+        }""")
+        self.assertTrue(wrap_check)
 
     def test_phase2_state_machine_per_video_budget_and_cleanup(self):
         self.open_player()
