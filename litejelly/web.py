@@ -2102,7 +2102,14 @@ class Routes:
             h.send_json({"ok": False, "error": str(exc)},
                         status=HTTPStatus.BAD_GATEWAY)
             return
+        video_fps = 0.0
+        if h.app.tools.can_probe:
+            try:
+                video_fps = round(float(h.app.tools.probe(path).fps or 0.0), 3)
+            except Exception:
+                video_fps = 0.0
         h.send_json({"ok": True, "query": text, "language": language,
+                     "video_fps": video_fps,
                      "results": [c.to_dict() for c in found]})
 
     @staticmethod

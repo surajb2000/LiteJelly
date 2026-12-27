@@ -116,6 +116,44 @@ class AccountTests(unittest.TestCase):
         self.assertTrue((self.root / "opensubtitles.json").is_file())
         self.assertFalse((self.root / "settings.json").exists())
 
+    def test_search_surfaces_hash_match_fps_and_sorts_exact_matches_first(self):
+        payload = {
+            "data": [
+                {
+                    "attributes": {
+                        "language": "en",
+                        "release": "Wrong.Release.25fps",
+                        "download_count": 9000,
+                        "moviehash_match": False,
+                        "fps": 25.0,
+                        "files": [{"file_id": 10}],
+                    }
+                },
+                {
+                    "attributes": {
+                        "language": "en",
+                        "release": "Exact.Match.23976",
+                        "download_count": 50,
+                        "moviehash_match": True,
+                        "fps": 23.976,
+                        "files": [{"file_id": 20}],
+                    }
+                },
+            ]
+        }
+        client = os_api.OpenSubtitles(Path(self.dir.name))
+        client.account = os_api.Account("key", "user", "pass")
+        fake, _calls = stub([payload])
+        with mock.patch("litejelly.opensubtitles.open_remote", fake):
+            found = client.search("Show", "en", "abcd1234", season=1, episode=1)
+        self.assertEqual([c.file_id for c in found], [20, 10])
+        self.assertTrue(found[0].hash_match)
+        self.assertEqual(found[0].fps, 23.976)
+        self.assertFalse(found[1].hash_match)
+        self.assertEqual(found[1].fps, 25.0)
+        self.assertEqual(found[0].to_dict()["hash_match"], True)
+        self.assertEqual(found[0].to_dict()["fps"], 23.976)
+
     def test_a_corrupt_file_does_not_take_the_server_down(self):
         (self.root / "opensubtitles.json").write_text("{not json", encoding="utf-8")
         self.assertFalse(os_api.load_account(self.root).configured)

@@ -151,6 +151,8 @@ class Candidate:
     hearing_impaired: bool
     from_trusted: bool
     uploader: str
+    hash_match: bool = False
+    fps: float = 0.0
 
     def to_dict(self) -> dict:
         return {
@@ -161,6 +163,8 @@ class Candidate:
             "hearing_impaired": self.hearing_impaired,
             "from_trusted": self.from_trusted,
             "uploader": self.uploader,
+            "hash_match": self.hash_match,
+            "fps": self.fps,
         }
 
 
@@ -327,7 +331,11 @@ class OpenSubtitles:
                 from_trusted=bool(attributes.get("from_trusted")),
                 uploader=str((uploader or {}).get("name") or "")
                 if isinstance(uploader, dict) else "",
+                hash_match=bool(attributes.get("moviehash_match")),
+                fps=_as_float(attributes.get("fps")),
             ))
+        # Exact file-hash matches stay first while preserving API order within each group.
+        found.sort(key=lambda c: not c.hash_match)
         return found
 
     def download(self, file_id: int) -> tuple[bytes, str]:
@@ -369,6 +377,14 @@ def _as_int(value) -> int:
         return int(value)
     except (TypeError, ValueError):
         return 0
+
+
+def _as_float(value) -> float:
+    try:
+        parsed = float(value)
+        return round(parsed, 3) if parsed > 0 and parsed < 240 else 0.0
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _describe_http(exc: urllib.error.HTTPError) -> str:

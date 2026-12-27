@@ -1262,8 +1262,15 @@
       });
     }
 
-    function buildSearchResults(plan, results) {
+    function formatFps(fps) {
+      const n = Number(fps);
+      if (!isFinite(n) || n <= 0) return '';
+      return String(Math.round(n * 1000) / 1000);
+    }
+
+    function buildSearchResults(plan, results, videoFps) {
       const fragment = document.createDocumentFragment();
+      const vFps = Number(videoFps) || 0;
       results.forEach(result => {
         const row = document.createElement('button');
         row.type = 'button';
@@ -1271,18 +1278,33 @@
         row.dataset.fileId = String(result.file_id);
         row.dataset.language = result.language || '';
 
-        const name = document.createElement('span');
-        name.className = 'search-result-name';
-        name.textContent = result.release || 'Untitled release';
-        row.appendChild(name);
+        const nameRow = document.createElement('span');
+        nameRow.className = 'search-result-name';
+        nameRow.textContent = result.release || 'Untitled release';
+        if (result.hash_match) {
+          const badge = document.createElement('span');
+          badge.className = 'search-result-badge';
+          badge.textContent = 'Exact match';
+          nameRow.appendChild(badge);
+        }
+        row.appendChild(nameRow);
 
+        const rFps = Number(result.fps) || 0;
+        const fpsMismatch = vFps > 0 && rFps > 0 && Math.abs(rFps - vFps) > 0.2;
         const notes = [];
+        if (rFps > 0) notes.push(formatFps(rFps) + ' fps');
         if (result.downloads) notes.push(formatCount(result.downloads) + ' downloads');
         if (result.from_trusted) notes.push('trusted uploader');
         if (result.hearing_impaired) notes.push('SDH');
         const hint = document.createElement('span');
         hint.className = 'search-result-hint';
         hint.textContent = notes.join(' \u00b7 ');
+        if (fpsMismatch) {
+          const warn = document.createElement('span');
+          warn.className = 'search-result-warn';
+          warn.textContent = 'FPS mismatch (video ' + formatFps(vFps) + ')';
+          hint.appendChild(warn);
+        }
         row.appendChild(hint);
         fragment.appendChild(row);
       });
@@ -1332,8 +1354,13 @@
         el.searchStatus.textContent = 'Nothing found for that title and language.';
         return;
       }
-      el.searchStatus.textContent = results.length + ' found';
-      el.searchResults.replaceChildren(buildSearchResults(plan, results));
+      const videoFps = Number(body.video_fps) || 0;
+      const exactCount = results.filter(r => r && r.hash_match).length;
+      const statusParts = [results.length + ' found'];
+      if (exactCount > 0) statusParts.push(exactCount + ' exact match' + (exactCount === 1 ? '' : 'es'));
+      if (videoFps > 0) statusParts.push('video ' + formatFps(videoFps) + ' fps');
+      el.searchStatus.textContent = statusParts.join(' \u00b7 ');
+      el.searchResults.replaceChildren(buildSearchResults(plan, results, videoFps));
     }
 
     function openSubtitleSearch() {

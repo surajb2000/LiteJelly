@@ -2119,6 +2119,50 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(fonts["optLabel"], fonts["timing"])
         self.assertEqual(fonts["timing"], fonts["stats"])
 
+    def test_opensubtitles_search_shows_exact_match_and_fps_mismatch(self):
+        self.page.route(
+            "**/api/subtitles/search?*",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({
+                    "ok": True,
+                    "query": "Fixture",
+                    "language": "en",
+                    "video_fps": 23.976,
+                    "results": [
+                        {
+                            "file_id": 101,
+                            "language": "en",
+                            "release": "Show.S01E01.1080p.WEB-DL",
+                            "downloads": 500,
+                            "hearing_impaired": False,
+                            "from_trusted": True,
+                            "hash_match": True,
+                            "fps": 23.976,
+                        },
+                        {
+                            "file_id": 102,
+                            "language": "en",
+                            "release": "Show.S01E01.HDTV.25fps",
+                            "downloads": 1200,
+                            "hearing_impaired": False,
+                            "from_trusted": False,
+                            "hash_match": False,
+                            "fps": 25.0,
+                        },
+                    ],
+                }),
+            ),
+        )
+        self.open_player()
+        self.page.click("#btn-subtitles")
+        self.page.locator("#subtitle-menu [data-role='search']").click()
+        expect(self.page.locator("#search-status")).to_contain_text("1 exact match")
+        expect(self.page.locator("#search-status")).to_contain_text("video 23.976 fps")
+        expect(self.page.locator(".search-result-badge")).to_have_text("Exact match")
+        expect(self.page.locator(".search-result-warn")).to_contain_text("FPS mismatch (video 23.976)")
+
 
 if __name__ == "__main__":
     unittest.main()
