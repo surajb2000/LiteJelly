@@ -688,6 +688,7 @@
     fillMetadata(data.metadata || {});
     fillHlsUsage(data.hls || {});
     fillImageUsage(data.images || {});
+    loadPlaybackDiag();
   }
 
   function fillImageUsage(info) {
@@ -740,6 +741,52 @@
         var freedMb = ((result.data.removed_bytes || 0) / (1024 * 1024)).toFixed(1);
         fillHlsUsage(result.data.hls || {});
         showStatus('hls-status', 'Freed ' + freedMb + ' MB', 'ok');
+      });
+    });
+  }
+
+  function renderPlaybackDiag(events) {
+    var box = $('diag-list');
+    if (!box) { return; }
+    box.replaceChildren();
+    if (!Array.isArray(events) || !events.length) {
+      box.textContent = 'No fallbacks recorded.';
+      return;
+    }
+    var list = document.createElement('ul');
+    list.style.margin = '0';
+    list.style.paddingLeft = '18px';
+    events.slice(0, 20).forEach(function (ev) {
+      var li = document.createElement('li');
+      var ts = ev.at ? new Date(ev.at * 1000).toLocaleTimeString() : '--:--:--';
+      var parts = [ts, (ev.from_mode || '?') + ' → ' + (ev.to_mode || '?')];
+      if (ev.codec) { parts.push(ev.codec); }
+      if (ev.resume_sec) { parts.push('@ ' + ev.resume_sec + 's'); }
+      if (ev.reason) { parts.push(ev.reason); }
+      li.textContent = parts.join(' · ');
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+  }
+
+  function loadPlaybackDiag() {
+    if (!$('diag-list')) { return Promise.resolve(); }
+    return request('GET', '/api/admin/playback/diag').then(function (result) {
+      if (!result.ok) { return; }
+      renderPlaybackDiag(result.data.events || []);
+    });
+  }
+
+  function clearPlaybackDiag() {
+    showStatus('diag-status', 'Clearing…');
+    withBusy('diag-clear', function () {
+      return request('POST', '/api/admin/playback/diag/clear', {}).then(function (result) {
+        if (!result.ok) {
+          showStatus('diag-status', errorText(result, 'Clear failed'), 'error');
+          return;
+        }
+        renderPlaybackDiag([]);
+        showStatus('diag-status', 'Cleared', 'ok');
       });
     });
   }
@@ -2275,6 +2322,8 @@
     $('encoder-test').addEventListener('click', testEncoder);
     $('meta-clear').addEventListener('click', clearMetadata);
     if ($('hls-clear')) { $('hls-clear').addEventListener('click', clearHlsCache); }
+    if ($('diag-refresh')) { $('diag-refresh').addEventListener('click', function () { loadPlaybackDiag(); }); }
+    if ($('diag-clear')) { $('diag-clear').addEventListener('click', clearPlaybackDiag); }
     if ($('image-cache-clear')) { $('image-cache-clear').addEventListener('click', clearImageCache); }
     $('os-save').addEventListener('click', saveOpenSubtitles);
     $('os-test').addEventListener('click', testOpenSubtitles);

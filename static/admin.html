@@ -979,6 +979,20 @@
       </section>
 
       <section class="card">
+        <h2>Recent playback fallbacks</h2>
+        <p class="hint">
+          In-memory summary of the last 50 automatic playback fallbacks (cleared on restart;
+          no personal info, IP addresses, or file paths are stored).
+        </p>
+        <div class="actions">
+          <button type="button" class="btn" id="diag-refresh">Refresh</button>
+          <button type="button" class="btn" id="diag-clear">Clear list</button>
+          <span id="diag-status" class="save-status" role="status"></span>
+        </div>
+        <div id="diag-list" class="hint">No fallbacks recorded.</div>
+      </section>
+
+      <section class="card">
         <h2>Encoder</h2>
         <div class="field">
           <label for="tc_hwaccel">Use hardware for encoding</label>

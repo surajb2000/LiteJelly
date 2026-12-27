@@ -281,6 +281,15 @@
           hls.maxLocalEnd = Math.max(hls.maxLocalEnd, details.totalduration);
         }
       });
+      if (Hls.Events.FRAG_LOAD_PROGRESS) {
+        inst.on(Hls.Events.FRAG_LOAD_PROGRESS, (ev, data) => {
+          if (serial !== hls.serial) return;
+          const stats = data && data.stats;
+          if (!stats || (stats.loaded || 0) > 0) {
+            hls.lastData = Date.now();
+          }
+        });
+      }
       const recoveryStartAt = typeof target === 'number' ? target : 0;
       inst.on(Hls.Events.FRAG_LOADED, (ev, data) => {
         if (serial !== hls.serial) return;

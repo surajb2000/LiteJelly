@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.3 — 2026-12-27
+- [Improvement] Slow mobile hotspots and congested networks no longer trigger premature stream restarts while video data is still actively arriving.
+- [Feature] The player Stats panel now shows the recent playback event timeline (last 20 transitions), and Admin now displays an in-memory list of the last 50 automatic playback fallbacks with no personal data stored.
+
 ## 0.15.2 — 2026-12-27
 - [Bug] Fixed 10-bit HEVC videos being sent untouched to browsers that only support 8-bit HEVC; LiteJelly now checks 8-bit and 10-bit HEVC (with audio) separately before playing.
 - [Improvement] When a remuxed video hits a codec or buffer error, the player now switches straight to compatible H.264/AAC streaming at your current timestamp instead of retrying the broken stream or dropping to classic mode.

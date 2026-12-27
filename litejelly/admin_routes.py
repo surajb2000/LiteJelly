@@ -917,6 +917,35 @@ class AdminRoutes:
         h.send_json({"ok": True, **removed, "hls": hls.status()})
 
     @staticmethod
+    def admin_playback_diag(h, query):
+        if not h.require_admin(query):
+            return
+        app = h.app
+        lock = getattr(app, "playback_diag_lock", None)
+        buf = getattr(app, "playback_diag", ())
+        if lock is not None:
+            with lock:
+                events = list(reversed(buf))
+        else:
+            events = list(reversed(buf))
+        h.send_json({"ok": True, "events": events})
+
+    @staticmethod
+    def admin_playback_diag_clear(h, query):
+        if not h.require_admin(query, write=True):
+            return
+        app = h.app
+        lock = getattr(app, "playback_diag_lock", None)
+        buf = getattr(app, "playback_diag", None)
+        if buf is not None:
+            if lock is not None:
+                with lock:
+                    buf.clear()
+            else:
+                buf.clear()
+        h.send_json({"ok": True, "events": []})
+
+    @staticmethod
     def admin_images_clear(h, query):
         if not h.require_admin(query, write=True):
             return

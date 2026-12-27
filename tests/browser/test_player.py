@@ -1934,6 +1934,95 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(result["secondCount"], 1)
         self.assertEqual(result["afterTranscodeErr"], 1)
 
+    def test_phase4_frag_load_progress_refreshes_stall_clock_and_reports_diag(self):
+        self.open_player()
+        result = self.page.evaluate("""async () => {
+            const loadScript = src => new Promise((resolve, reject) => {
+                const s = document.createElement('script');
+                s.src = src;
+                s.onload = resolve;
+                s.onerror = reject;
+                document.head.appendChild(s);
+            });
+            if (!window.LiteJelly || !window.LiteJelly.createTransport) await loadScript('/static/transport.js');
+            if (!window.LiteJelly || !window.LiteJelly.startHlsStream) await loadScript('/static/hls-player.js');
+            const handlers = {};
+            const fakeHls = function () {};
+            fakeHls.isSupported = () => true;
+            fakeHls.Events = {
+                MANIFEST_PARSED: 'MANIFEST_PARSED',
+                LEVEL_UPDATED: 'LEVEL_UPDATED',
+                FRAG_LOADED: 'FRAG_LOADED',
+                FRAG_LOAD_PROGRESS: 'FRAG_LOAD_PROGRESS',
+                ERROR: 'ERROR'
+            };
+            fakeHls.ErrorTypes = { MEDIA_ERROR: 'mediaError', NETWORK_ERROR: 'networkError' };
+            fakeHls.prototype.on = function (ev, fn) { handlers[ev] = fn; };
+            fakeHls.prototype.loadSource = function () {};
+            fakeHls.prototype.attachMedia = function () {};
+            fakeHls.prototype.destroy = function () {};
+            const prevHls = window.Hls;
+            const prevMS = window.MediaSource;
+            const prevFetch = window.fetch;
+            const reports = [];
+            window.Hls = fakeHls;
+            window.MediaSource = class {
+                static isTypeSupported() { return true; }
+                constructor() { this.readyState = 'open'; }
+                addEventListener() {}
+            };
+            window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, playlist_url: '/hls/p.m3u8', anchor: 0 }) });
+            try {
+                const hlsState = { serial: 0, anchor: 0, minLocalStart: 0, maxLocalEnd: 0, lastData: 1 };
+                const op = { active: true };
+                const plan = { id: 'hotspot-1', mode: 'remux', video_action: 'copy', video_codec: 'hevc', audio_codec: 'eac3', hls_url: '/media/hls/session?id=hotspot-1' };
+                const video = document.createElement('video');
+                await window.LiteJelly.startHlsStream({
+                    plan, target: 0, initial: true, forward: false, operation: op,
+                    state: { playback: plan, transport: 'hls', offset: 0 },
+                    session: { active: true, current: o => o === op, once: () => {} },
+                    video, hls: hlsState, metrics: {},
+                    hlsActive: () => true, isBuffered: () => false, nativeHlsSupported: () => false,
+                    teardownHls: () => {}, hlsRequestParams: () => '', fallbackFromHls: () => {},
+                    recordChunkMetrics: () => {},
+                    resolveLanding: async () => ({ ss: '0', landing: 0, verified: true }),
+                    beginPlayback: () => {}, attachSubtitleTracks: () => {},
+                    showBuffering: () => {}, showToast: () => {}, displayTime: () => 0,
+                    onRealign: () => {}, onHlsLevels: null
+                });
+                hlsState.lastData = 1000;
+                handlers.FRAG_LOAD_PROGRESS({}, { stats: { loaded: 65536 } });
+                const refreshed = hlsState.lastData > 1000;
+
+                // Trigger a fatal fallback through createTransport and verify PII-free reportDiag payload.
+                const tState = { playback: plan, transport: 'hls', offset: 0, restartAt: null, pendingSeek: null, hlsFailures: 0, mseFailures: 0 };
+                const tSession = { active: true, target: 245.5, next: k => ({ kind: k, cleanups: [] }), cancel: () => {}, current: () => true, once: () => {} };
+                const t = window.LiteJelly.createTransport({
+                    video, state: tState, session: tSession, osdBadge: null,
+                    displayTime: () => 0, displayDuration: () => 1200,
+                    resolveLanding: async (p, target) => ({ ss: String(target), landing: target, verified: true }),
+                    beginPlayback: () => {}, attachSubtitleTracks: () => {},
+                    describePipeline: () => '', onRealign: () => {},
+                    onCodecFallback: () => {},
+                    reportDiag: p => reports.push(p),
+                    showBuffering: () => {}, showToast: () => {}
+                });
+                await t.load(245.5, true, false);
+                handlers.ERROR({}, { fatal: true, type: 'mediaError', details: 'bufferAppendingError' });
+                return { refreshed, reports };
+            } finally {
+                window.Hls = prevHls;
+                window.MediaSource = prevMS;
+                window.fetch = prevFetch;
+            }
+        }""")
+        self.assertTrue(result["refreshed"])
+        self.assertEqual(len(result["reports"]), 1)
+        self.assertEqual(result["reports"][0]["from_mode"], "hls")
+        self.assertEqual(result["reports"][0]["to_mode"], "transcode")
+        self.assertEqual(result["reports"][0]["codec"], "hevc/eac3")
+        self.assertIn("bufferAppendingError", result["reports"][0]["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -518,6 +518,22 @@
           (net.hlsLastWarn ? ' (' + net.hlsLastWarn + ')' : '');
       }
       addRow(grid, 'Stability', stabilityText);
+
+      if (Array.isArray(net.transitions) && net.transitions.length) {
+        const recent = net.transitions.slice(-3).map(ev =>
+          ev.to + (ev.reason ? ' (' + ev.reason + ')' : '')
+        );
+        addRow(grid, 'Events', recent.join(' → '));
+        const rows = grid.querySelectorAll('.stats-value');
+        const lastRow = rows[rows.length - 1];
+        if (lastRow) {
+          lastRow.title = net.transitions.map(ev =>
+            new Date(ev.at).toISOString().slice(11, 19) + ' ' + ev.from + ' → ' + ev.to +
+            (ev.transport ? ' [' + ev.transport + ']' : '') +
+            (ev.reason ? ': ' + ev.reason : '')
+          ).join('\n');
+        }
+      }
     }
 
     return {

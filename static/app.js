@@ -74,6 +74,7 @@
    library: '/api/library',
    rescan: '/api/rescan',
    playback: '/api/playback',
+   playbackDiag: '/api/playback/diag',
    seekpoint: '/api/seekpoint',
    skip: '/api/skip',
    progress: '/api/progress',
@@ -4395,6 +4396,9 @@
    onCodecFallback: (resumeAt) => {
     showToast('Switching to compatible video mode\u2026', 3000);
     restartStream({ compat: 1 }, resumeAt).catch(() => {});
+   },
+   reportDiag: payload => {
+    postJSON(API.playbackDiag, payload).catch(() => {});
    },
    showBuffering: on => el.buffering.classList.toggle('hidden', !on),
    showToast: showToast

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+from collections import deque
 import gzip
 import hashlib
 import hmac
@@ -408,6 +409,8 @@ class Application:
         self.cli_args = None
         self._streams: set = set()
         self._streams_lock = threading.Lock()
+        self.playback_diag: deque[dict] = deque(maxlen=50)
+        self.playback_diag_lock = threading.Lock()
         self._closing = False
         hls_bytes = max(64 * 1024 * 1024, getattr(config, "hls_max_cache_mb", 1024) * 1024 * 1024)
         self.hls = HlsManager(
@@ -446,6 +449,7 @@ class Application:
             ("POST", "/api/library/identify"): Routes.library_identify,
             ("POST", "/api/rescan"): Routes.rescan,
             ("GET", "/api/playback"): Routes.playback,
+            ("POST", "/api/playback/diag"): Routes.playback_diag,
             ("GET", "/api/seekpoint"): Routes.seekpoint,
             ("GET", "/api/skip"): Routes.skip,
             ("GET", "/api/thumbnail"): Routes.thumbnail,
@@ -494,6 +498,8 @@ class Application:
             ("POST", "/api/admin/metadata/test"): AdminRoutes.admin_metadata_test,
             ("POST", "/api/admin/providers/check"): AdminRoutes.admin_provider_check,
             ("POST", "/api/admin/hls/clear"): AdminRoutes.admin_hls_clear,
+            ("GET", "/api/admin/playback/diag"): AdminRoutes.admin_playback_diag,
+            ("POST", "/api/admin/playback/diag/clear"): AdminRoutes.admin_playback_diag_clear,
             ("POST", "/api/admin/images/clear"): AdminRoutes.admin_images_clear,
             ("GET", "/api/admin/library/items"): AdminRoutes.admin_library_items,
             ("POST", "/api/admin/library/identify"): AdminRoutes.admin_library_identify,
@@ -1177,6 +1183,40 @@ class Routes:
             **playback.skip_payload(*playback.skip_segments(
                 app.tools, app.metadata, app.enricher, video, path, payload["duration"])),
         })
+
+    @staticmethod
+    def playback_diag(h, query):
+        """Record a bounded, PII-free playback fallback summary in memory."""
+        ok, _viewer = h.require_viewer()
+        if not ok:
+            return
+        body = h.read_json_body()
+        if not isinstance(body, dict):
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Expected JSON object")
+            return
+        allowed_modes = {"", "hls", "mse", "classic", "direct", "transcode", "remux", "failed"}
+        from_mode = str(body.get("from_mode") or "")[:24].lower()
+        to_mode = str(body.get("to_mode") or "")[:24].lower()
+        if from_mode not in allowed_modes or to_mode not in allowed_modes:
+            h.send_api_error(HTTPStatus.BAD_REQUEST, "Invalid playback mode")
+            return
+        try:
+            resume_sec = float(body.get("resume_sec") or 0.0)
+        except (TypeError, ValueError):
+            resume_sec = 0.0
+        if not math.isfinite(resume_sec) or resume_sec < 0:
+            resume_sec = 0.0
+        entry = {
+            "at": int(time.time()),
+            "from_mode": from_mode,
+            "to_mode": to_mode,
+            "reason": str(body.get("reason") or "")[:120],
+            "codec": str(body.get("codec") or "")[:32],
+            "resume_sec": round(min(resume_sec, 86400.0), 1),
+        }
+        with h.app.playback_diag_lock:
+            h.app.playback_diag.append(entry)
+        h.send_json({"ok": True})
 
     @staticmethod
     def skip(h, query):

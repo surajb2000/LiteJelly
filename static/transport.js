@@ -935,6 +935,23 @@
       }
     }
 
+    function reportFallback(fromMode, toMode, reason, resumeAt) {
+      if (typeof deps.reportDiag !== 'function') return;
+      const plan = state.playback;
+      const codec = plan
+        ? ((plan.video_codec || '') + (plan.audio_codec ? '/' + plan.audio_codec : ''))
+        : '';
+      try {
+        deps.reportDiag({
+          from_mode: String(fromMode || '').slice(0, 24),
+          to_mode: String(toMode || '').slice(0, 24),
+          reason: String(reason || '').slice(0, 120),
+          codec: codec.slice(0, 32),
+          resume_sec: Math.max(0, Math.round((typeof resumeAt === 'number' ? resumeAt : 0) * 10) / 10)
+        });
+      } catch (err) { /* diagnostics never break playback */ }
+    }
+
     function fallbackFromHls(reason, resumeAt, opts) {
       if (state.transport !== 'hls') return;
       const plan = state.playback;
@@ -943,6 +960,7 @@
         failureState.transcodeRetryId = plan.id;
         metrics.lastFallback = 'transcode: ' + (reason || 'codec error');
         transition(STATES.FALLING_BACK, 'codec fallback -> transcode: ' + (reason || 'codec error'));
+        reportFallback('hls', 'transcode', reason || 'codec error', target);
         teardownHls();
         releaseHls();
         session.target = target;
@@ -958,6 +976,7 @@
       if (!plan) return;
       if (plan.ext_hls_vod) {
         transition(STATES.FAILED, reason || 'external HLS failed');
+        reportFallback('hls', 'failed', reason || 'external HLS failed', target);
         if (deps.showBuffering) deps.showBuffering(false);
         deps.showToast('HLS failed: ' + (reason || 'error'), 6000);
         return;
@@ -966,9 +985,11 @@
       const operation = session.next('source');
       if (supported(plan)) {
         state.transport = 'mse';
+        reportFallback('hls', 'mse', reason || 'hls fallback', target);
         loadMse(target, true, false, operation, true).then(() => syncBadgeTooltip(plan));
       } else {
         state.transport = 'classic';
+        reportFallback('hls', 'classic', reason || 'hls fallback', target);
         deps.showToast('Switched to classic streaming', 3000);
         loadClassic(target, false, operation, true).then(() => syncBadgeTooltip(plan));
       }
@@ -1078,6 +1099,7 @@
         failureState.transcodeRetryId = plan.id;
         metrics.lastFallback = 'transcode: ' + (reason || 'codec error');
         transition(STATES.FALLING_BACK, 'codec fallback -> transcode: ' + (reason || 'codec error'));
+        reportFallback('mse', 'transcode', reason || 'codec error', target);
         teardown();
         session.target = target;
         deps.onCodecFallback(target, reason);
@@ -1086,6 +1108,7 @@
       recordFailure('mse');
       metrics.lastFallback = reason || 'fallback';
       transition(STATES.FALLING_BACK, reason || 'mse fallback');
+      reportFallback('mse', 'classic', reason || 'mse fallback', target);
       teardown();
       state.transport = 'classic';
       if (window.console && console.warn) console.warn('MediaSource fallback: ' + reason);
