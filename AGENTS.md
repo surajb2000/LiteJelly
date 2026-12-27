@@ -43,4 +43,4 @@ python3 tools/pre_commit.py                        # staged syntax, JSON, secret
 * Before editing lines in core modules, search `tools/mutate_*.ps1` for matching targets and update the target if you refactor a guarded line so CI mutation checks stay valid.
 * Prefer behavioral tests over source-string assertions.
 * Never skip, weaken, or delete a failing test to get green.
-* Bump `litejelly/__init__.py` (`__version__`) and prepend a user-friendly entry to `CHANGELOG.md` for pushed releases.
+* Bump `litejelly/__init__.py` (`__version__`) and prepend a plain, user-friendly entry to `CHANGELOG.md` for pushed releases. Prefix each bullet with `[Feature]`, `[Bug]`, or `[Improvement]` (or `[Security]` when applicable) and describe only what changed for the user—omit internal file names, function names, test names, and implementation jargon.

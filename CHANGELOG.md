@@ -1,36 +1,27 @@
 # LiteJelly Changelog
 
 All notable user-facing changes to LiteJelly are recorded here.
-Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
+Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
 ## 0.14.4 — 2026-12-27
-- Fixed repeated opening 1–2s playback loops on episode start / Play Next:
-  - Stop `FRAG_LOADED` in `static/hls-player.js` from resetting `hls.sessionRecoveries` until playback has genuinely progressed past `recoveryStartAt + 3s`, preventing repeated restarts from `t=0` when segment 0 downloads cleanly but fails to decode/play.
-  - Fall back immediately on unrecoverable `bufferIncompatibleCodecsError` / `manifestIncompatibleCodecsError` instead of restarting HLS 3 times back-to-back, and preserve `onHlsLevels` across HLS recovery.
-  - Apply remembered audio language selection in `startPlayback()` *before* calling `loadSource()`, preventing the first 1–2s from playing on the wrong track and immediately restarting from `0`.
+- [Bug] Fixed episodes sometimes repeating the first 1–2 seconds multiple times when opening or clicking Play Next.
+- [Bug] Switching to your saved audio language now happens before playback starts instead of restarting right after the episode begins.
 
 ## 0.14.3 — 2026-12-27
-- Fixed subtitles sometimes failing to load until a page refresh:
-  - Always attach subtitle tracks on HLS start and recovery (`startHlsStream`), instead of skipping attachment when `initial` is `false`.
-  - Clear finished/exhausted `session.operations['subtitle:...']` entries and check real `<track>` readiness (`readyState === 2` or actively loading) so toggling or re-attaching self-heals failed or reset tracks instead of staying stuck.
-  - Stop cold-cache embedded font extraction (`/api/subtitle/fonts`) from blocking JASSUB ASS subtitle startup indefinitely (`2.5s` wait cap), and reset `jassubState.loading` on cancelled init returns.
-  - Fall back immediately to WebVTT `<track>` when a track labeled ASS returns `text/vtt` / `WEBVTT` instead of retrying for `46s`.
-  - Write cached `.vtt`, `.ass`, and `.json` subtitle conversions atomically via temp file + `os.replace` so concurrent requests never read truncated/empty files.
+- [Bug] Fixed subtitles sometimes failing to load until you refreshed the page.
+- [Bug] Subtitles now appear promptly even on videos with embedded fonts that take time to prepare.
+- [Bug] Fixed a delay when a subtitle track needed to fall back to standard web subtitles.
 
 ## 0.14.2 — 2026-12-26
-- **PDF reader security (`CVE-2024-4367`):** disabled dynamic JS evaluation in `pdf.js` (`isEvalSupported: false`) when opening PDFs.
-- **PDF Webtoon memory virtualization:** replaced eager rendering of every PDF page with `IntersectionObserver`-driven virtualized placeholder slots (`.reader-pdf-slot`) that render pages sequentially on demand, cap live canvases at `10`, and release off-screen canvas backing stores (`width = height = 0`) without jumping scroll height.
-- **PDF document lifecycle safety:** deduplicated concurrent same-book loads, added a generation counter (`docSeq`) and `loadingTask.destroy()` cancellation on book switches or reader close, and ensured late-resolving superseded documents are immediately destroyed instead of overwriting the active PDF.
-- Added a Playwright regression test in `tests/browser/test_books.py` verifying `isEvalSupported: false`, Webtoon virtualization/eviction bounds on a 20-page PDF, and concurrent load cancellation/dedup.
+- [Security] Hardened the built-in PDF reader by disabling script evaluation inside PDF files.
+- [Improvement] Long PDFs in continuous scroll mode now load pages as you scroll, using much less memory.
+- [Bug] Fixed a race where switching PDFs quickly could show the wrong document.
 
 ## 0.14.1 — 2026-12-26
-- **Faster Home startup & payload headroom:** lazy-loaded `transport.js`, `player-menus.js`, and `subtitles.js` on first video play instead of loading them on every Home page visit (freeing ~`90 KB` raw / ~`21 KB` gzipped of initial `/` payload budget).
-- Cleaned up shared frontend helpers: removed 5 redundant manual `Origin` headers in Books in favor of `window.LiteJelly.shell.apiPost()` (`X-LiteJelly-Request: 1`), stripped dead local helper fallbacks across Music, Books, Extensions, User, and Admin (keeping Admin's dedicated `X-LiteJelly-Admin: 1` CSRF header separate), and documented the `ui-shell.js` contract.
-- Added a top-5 per-asset raw/gzip breakdown to `FrontendBudgetTests` failure messages.
+- [Improvement] Faster Home page startup by loading video player features only when you play a video.
 
 ## 0.14.0 — 2026-12-26
-- Upgraded the integrated **PDF reader** to client-side **pdf.js** (Apache-2.0 `pdfjs-dist@3.11.174`, vendored under `static/vendor/pdfjs/` and lazy-loaded only when opening a PDF). PDFs now render natively as crisp HiDPI vector pages inside the Cinema Obsidian reader across all platforms with zero server-side tool installs required, supporting **Single page**, **Double spread** (with cover offset and `LTR`/`RTL`), **Webtoon** vertical scroll, fit modes, real page counts, PDF outline **Table of Contents**, bookmarks, bottom scrubber, and progress sync.
-- Removed the unused server-side PDF page-rendering cache/503 fallback route (`render_pdf_cover()` remains for grid cover thumbnails).
+- [Feature] Built-in PDF reader now works everywhere with no extra tools to install, including single page, two-page book spread, continuous scroll, fit modes, table of contents, bookmarks, and saved reading progress.
 
 ## 0.13.2 — 2026-12-26
 - Unified the shared app shell (`#topbar`, nav capsule, search, avatar button, pill glider, view transitions) in `static/tokens.css`, moved shared hub primitives into `static/hub.css`, and consolidated `clear`, `setText`, `apiGet`, and `apiPost` helpers into `static/ui-shell.js`, eliminating duplicated CSS/JS across `/`, `/music`, `/books`, `/extensions`, `/user`, and `/admin`.
