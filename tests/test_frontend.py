@@ -501,10 +501,14 @@ class TransportSyncAndStatsTests(unittest.TestCase):
 
     def test_transport_verifies_landings_and_stamps_fmp4_video_start(self):
         transport = read("transport.js")
+        hls = read("hls-player.js")
         app = read("app.js")
         self.assertIn("parseMp4Offsets", transport)
         self.assertIn("resolveVerifiedLanding", transport)
         self.assertIn("waitUntilResumable", transport)
+        self.assertIn("cancelMseReader", transport)
+        self.assertIn("syncFailureScope", transport)
+        self.assertIn("createHlsSourceAdapter", hls)
         self.assertIn("point.landing - videoStart", transport)
         self.assertIn("verified", app)
 

@@ -13,6 +13,16 @@
   const RECONNECT_QUICK_MS = 5000;
   const RECONNECT_QUICK_MAX = 3;
   const STALL_WATCH_MS = 10000;
+  const MAX_TRANSITIONS = 20;
+  const STATES = {
+    IDLE: 'IDLE',
+    LOADING: 'LOADING',
+    BUFFERING: 'BUFFERING',
+    PLAYING: 'PLAYING',
+    RECOVERING: 'RECOVERING',
+    FALLING_BACK: 'FALLING_BACK',
+    FAILED: 'FAILED'
+  };
 
   function sleep(ms) {
     return new Promise(done => setTimeout(done, ms));
@@ -286,12 +296,20 @@
 
     const mse = {
       source: null, buffer: null, objectUrl: null, reader: null,
-      queue: [], serial: 0, plan: null, quotaRetries: 0, lastData: 0
+      queue: [], serial: 0, plan: null, quotaRetries: 0, lastData: 0,
+      cleanups: []
     };
     const hls = {
       instance: null, serial: 0, anchor: 0, minLocalStart: 0, maxLocalEnd: 0,
-      lastData: 0, sessionRecoveries: 0, recoverFn: null, native: false, plan: null
+      lastData: 0, sessionRecoveries: 0, busyRetries: 0, recoverFn: null, native: false, plan: null
     };
+    const failureState = { videoId: '', hls: 0, mse: 0 };
+    const clock = {
+      anchor: 0, bias: 0, lastCommittedMediaTime: 0,
+      videoStartPts: null, audioStartPts: null, avDeltaMs: null
+    };
+    const transitions = [];
+    let phase = STATES.IDLE;
     const reconnect = { last: 0, quick: 0 };
     let stallOriginTime = null;
     const metrics = {
@@ -303,7 +321,55 @@
       videoStartPts: null, audioStartPts: null, avDeltaMs: null
     };
 
-    function resetClockMetrics() {
+    function transition(next, reason) {
+      const target = next || STATES.IDLE;
+      if (phase === target && !reason) return;
+      const from = phase;
+      phase = target;
+      transitions.push({
+        at: Date.now(),
+        from: from,
+        to: target,
+        transport: state.transport || '',
+        reason: reason ? String(reason).slice(0, 120) : ''
+      });
+      if (transitions.length > MAX_TRANSITIONS) {
+        transitions.splice(0, transitions.length - MAX_TRANSITIONS);
+      }
+    }
+
+    function resetFailures() {
+      failureState.hls = 0;
+      failureState.mse = 0;
+      state.hlsFailures = 0;
+      state.mseFailures = 0;
+    }
+
+    function syncFailureScope(videoId) {
+      if (!videoId) return;
+      if (failureState.videoId && failureState.videoId !== videoId) {
+        resetFailures();
+      }
+      failureState.videoId = videoId;
+    }
+
+    function recordFailure(kind) {
+      if (kind === 'hls') {
+        failureState.hls = (failureState.hls || 0) + 1;
+        state.hlsFailures = (state.hlsFailures || 0) + 1;
+      } else if (kind === 'mse') {
+        failureState.mse = (failureState.mse || 0) + 1;
+        state.mseFailures = (state.mseFailures || 0) + 1;
+      }
+    }
+
+    function resetClockMetrics(resetCommitted) {
+      clock.anchor = 0;
+      clock.bias = 0;
+      clock.videoStartPts = null;
+      clock.audioStartPts = null;
+      clock.avDeltaMs = null;
+      if (resetCommitted) clock.lastCommittedMediaTime = 0;
       metrics.appliedOffset = null;
       metrics.timelineBias = 0;
       metrics.videoStartPts = null;
@@ -326,8 +392,27 @@
       metrics.hlsLastWarn = '';
       metrics.sampleAt = 0;
       metrics.sampleBytes = 0;
-      resetClockMetrics();
+      resetClockMetrics(true);
       hls.sessionRecoveries = 0;
+      hls.busyRetries = 0;
+    }
+
+    function runMseCleanups() {
+      const list = mse.cleanups;
+      mse.cleanups = [];
+      for (let i = 0; i < list.length; i++) {
+        try { list[i](); } catch (err) { /* ignore */ }
+      }
+    }
+
+    function cancelMseReader() {
+      const reader = mse.reader;
+      mse.reader = null;
+      if (!reader) return;
+      try {
+        const cancelled = reader.cancel();
+        if (cancelled && typeof cancelled.catch === 'function') cancelled.catch(() => {});
+      } catch (err) { /* already closed */ }
     }
 
     function streamMayReconnect() {
@@ -418,23 +503,28 @@
       hls.plan = null;
     }
 
+    function resumeTime() {
+      if (state.restartAt !== null) return Math.max(0, state.restartAt);
+      if (video.readyState > 0 && video.currentTime > 0) {
+        const cur = effectiveTime(video.currentTime);
+        if (cur > 0) clock.lastCommittedMediaTime = cur;
+        return cur;
+      }
+      if (session.target && session.target > 0) return session.target;
+      if (clock.lastCommittedMediaTime > 0) return clock.lastCommittedMediaTime;
+      return Math.max(0, deps.displayTime() || 0);
+    }
+
     function safeResumeTime() {
-      if (video.readyState > 0 && video.currentTime > 0) return deps.displayTime();
-      return (session.target && session.target > 0) ? session.target : deps.displayTime();
+      return resumeTime();
     }
 
     function teardown() {
       teardownHls();
       releaseHls();
       mse.serial++;
-      const reader = mse.reader;
-      mse.reader = null;
-      if (reader) {
-        try {
-          const cancelled = reader.cancel();
-          if (cancelled && typeof cancelled.catch === 'function') cancelled.catch(() => {});
-        } catch (err) { /* already closed */ }
-      }
+      runMseCleanups();
+      cancelMseReader();
       session.cancel('stream');
       mse.queue = [];
       if (mse.buffer) {
@@ -447,6 +537,7 @@
       mse.objectUrl = null;
       mse.plan = null;
       mse.quotaRetries = 0;
+      if (!session.active) transition(STATES.IDLE, 'teardown');
     }
 
     function idle(buffer, operation) {
@@ -507,9 +598,14 @@
       if (!video.paused || bufferedAhead() <= MSE_AHEAD_RESUME) return Promise.resolve(true);
       return new Promise(done => {
         let timer = null;
+        let finished = false;
         function cleanup() {
+          if (finished) return;
+          finished = true;
           video.removeEventListener('play', check);
           clearInterval(timer);
+          const idx = mse.cleanups.indexOf(cleanup);
+          if (idx !== -1) mse.cleanups.splice(idx, 1);
         }
         function check() {
           if (serial !== mse.serial || !active()) {
@@ -522,6 +618,7 @@
             done(true);
           }
         }
+        mse.cleanups.push(cleanup);
         video.addEventListener('play', check);
         timer = setInterval(check, MSE_POLL_MS);
       });
@@ -567,10 +664,11 @@
           return;
         }
       }
-      const resumeAt = range ? range.end : Math.max(0, deps.displayTime());
+      const resumeAt = range ? range.end : Math.max(0, resumeTime());
       if ((resumeAt > 0 || !range) && streamMayReconnect()) {
         metrics.reconnects++;
         metrics.lastReconnectAt = Date.now();
+        transition(STATES.RECOVERING, 'mse stream ended early');
         const point = await resolveVerifiedLanding(mse.plan, resumeAt, false, null, serial);
         if (serial !== mse.serial || !active()) return;
         if (!point) {
@@ -579,7 +677,7 @@
         }
         pump(point, resumeAt);
       } else {
-        fallback('stream keeps ending early', deps.displayTime());
+        fallback('stream keeps ending early', resumeTime());
       }
     }
 
@@ -619,13 +717,18 @@
         fallback('SourceBuffer reset failed: ' + err.name, target);
         return false;
       }
-      metrics.appliedOffset = anchor;
-      metrics.timelineBias = anchor - rawAnchor;
-      metrics.videoStartPts = parsed.videoStart;
-      metrics.audioStartPts = parsed.audioStart;
-      metrics.avDeltaMs = (parsed.videoStart !== null && parsed.audioStart !== null)
+      clock.anchor = anchor;
+      clock.bias = anchor - rawAnchor;
+      clock.videoStartPts = parsed.videoStart;
+      clock.audioStartPts = parsed.audioStart;
+      clock.avDeltaMs = (parsed.videoStart !== null && parsed.audioStart !== null)
         ? Math.round((parsed.videoStart - parsed.audioStart) * 1000)
         : null;
+      metrics.appliedOffset = anchor;
+      metrics.timelineBias = clock.bias;
+      metrics.videoStartPts = clock.videoStartPts;
+      metrics.audioStartPts = clock.audioStartPts;
+      metrics.avDeltaMs = clock.avDeltaMs;
       mse.queue.push(headBytes);
       flush();
       if (deps.onRealign) deps.onRealign();
@@ -636,11 +739,12 @@
       const buffer = mse.buffer;
       const plan = mse.plan;
       if (!buffer || !plan || !active()) return;
+      // Always cancel the active reader before aborting the fetch controller
+      // so Chromium does not reject body.cancel() with an unhandled AbortError.
+      cancelMseReader();
       const operation = session.next('stream');
       const serial = ++mse.serial;
       mse.lastData = Date.now();
-      if (mse.reader) { try { mse.reader.cancel(); } catch (err) { /* already closed */ } }
-      mse.reader = null;
       mse.queue = [];
 
       let response;
@@ -783,7 +887,8 @@
         if (hls.lastData && Date.now() - hls.lastData < STALL_WATCH_MS) { watchStall(); return; }
         metrics.stallChecks++;
         metrics.lastStallCheckAt = Date.now();
-        const at = deps.displayTime();
+        const at = resumeTime();
+        transition(STATES.RECOVERING, 'HLS stream stalled');
         if (typeof hls.recoverFn === 'function') hls.recoverFn(at, 'HLS stream stalled');
         else fallbackFromHls('HLS stream stalled', at);
         return;
@@ -793,8 +898,8 @@
       if (Date.now() - mse.lastData < STALL_WATCH_MS) { watchStall(); return; }
       metrics.stallChecks++;
       metrics.lastStallCheckAt = Date.now();
-      // Nothing loaded yet means the element still reads zero, not the resume point.
-      const target = video.readyState ? deps.displayTime() : (session.target || 0);
+      const target = resumeTime();
+      transition(STATES.RECOVERING, 'MSE stream stalled');
       const operation = session.next('source');
       resolveVerifiedLanding(plan, target, false, operation, mse.serial).then(point => {
         if (!session.current(operation) || !active() || video.paused) return;
@@ -822,26 +927,29 @@
     function fallbackFromHls(reason, resumeAt) {
       if (state.transport !== 'hls') return;
       const plan = state.playback;
-      state.hlsFailures = (state.hlsFailures || 0) + 1;
+      const target = (typeof resumeAt === 'number' && resumeAt > 0) ? resumeAt : resumeTime();
+      recordFailure('hls');
       metrics.lastFallback = reason || 'hls fallback';
+      transition(STATES.FALLING_BACK, reason || 'hls fallback');
       teardownHls();
       releaseHls();
       if (window.console && console.warn) console.warn('HLS fallback: ' + reason);
       if (!plan) return;
       if (plan.ext_hls_vod) {
+        transition(STATES.FAILED, reason || 'external HLS failed');
         if (deps.showBuffering) deps.showBuffering(false);
         deps.showToast('HLS failed: ' + (reason || 'error'), 6000);
         return;
       }
-      session.target = resumeAt;
+      session.target = target;
       const operation = session.next('source');
       if (supported(plan)) {
         state.transport = 'mse';
-        loadMse(resumeAt, true, false, operation, true).then(() => syncBadgeTooltip(plan));
+        loadMse(target, true, false, operation, true).then(() => syncBadgeTooltip(plan));
       } else {
         state.transport = 'classic';
         deps.showToast('Switched to classic streaming', 3000);
-        loadClassic(resumeAt, false, operation, true).then(() => syncBadgeTooltip(plan));
+        loadClassic(target, false, operation, true).then(() => syncBadgeTooltip(plan));
       }
     }
 
@@ -898,7 +1006,9 @@
         showBuffering: deps.showBuffering,
         showToast: deps.showToast,
         displayTime: deps.displayTime,
-        safeResumeTime: safeResumeTime,
+        safeResumeTime: resumeTime,
+        resumeTime: resumeTime,
+        onTransition: transition,
         onRealign: deps.onRealign,
         onHlsLevels: deps.onHlsLevels
       });
@@ -909,7 +1019,8 @@
       const point = await deps.resolveLanding(plan, target, forward, operation.signal);
       if (!session.current(operation) || state.playback !== plan) return;
       state.offset = point.landing;
-      resetClockMetrics();
+      resetClockMetrics(false);
+      clock.anchor = point.landing;
       metrics.appliedOffset = point.landing;
       video.src = streamUrl(plan, point.ss);
       deps.beginPlayback(video, operation);
@@ -941,16 +1052,18 @@
     function fallback(reason, resumeAt) {
       if (state.transport !== 'mse') return;
       const plan = state.playback;
-      state.mseFailures++;
+      const target = (typeof resumeAt === 'number' && resumeAt > 0) ? resumeAt : resumeTime();
+      recordFailure('mse');
       metrics.lastFallback = reason || 'fallback';
+      transition(STATES.FALLING_BACK, reason || 'mse fallback');
       teardown();
       state.transport = 'classic';
       if (window.console && console.warn) console.warn('MediaSource fallback: ' + reason);
       deps.showToast('Switched to classic streaming', 3000);
       if (!plan) return;
-      session.target = resumeAt;
+      session.target = target;
       const operation = session.next('source');
-      loadClassic(resumeAt, false, operation, true).then(() => syncBadgeTooltip(plan));
+      loadClassic(target, false, operation, true).then(() => syncBadgeTooltip(plan));
     }
 
     async function load(time, initial, forward) {
@@ -959,10 +1072,14 @@
       const target = Math.max(0, time || 0);
       const operation = session.next('source');
       if (initial) resetMetrics();
+      if (initial) {
+        syncFailureScope(plan.id);
+        transition(STATES.LOADING, 'open ' + (plan.native_seek ? 'direct' : 'stream'));
+      }
 
       if (plan.native_seek) {
         state.offset = 0;
-        resetClockMetrics();
+        resetClockMetrics(initial);
         metrics.appliedOffset = 0;
         if (!initial) {
           video.currentTime = target;
@@ -1017,6 +1134,9 @@
 
     function getDiagnostics() {
       return {
+        phase: phase,
+        lastResumeTime: clock.lastCommittedMediaTime,
+        transitions: transitions.slice(),
         bytes: metrics.bytes,
         throughputBps: metrics.throughputBps,
         streamTtfbMs: metrics.streamTtfbMs,
@@ -1048,26 +1168,35 @@
       const current = (typeof rawTime === 'number' && isFinite(rawTime))
         ? rawTime
         : (video.currentTime || 0);
-      if (plan.native_seek) return Math.max(0, current);
-      if (state.transport === 'hls') return Math.max(0, hls.anchor + current - metrics.timelineBias);
-      if (state.transport === 'mse') return Math.max(0, current - metrics.timelineBias);
-      return Math.max(0, state.offset + current);
+      let computed;
+      if (plan.native_seek) computed = Math.max(0, current);
+      else if (state.transport === 'hls') computed = Math.max(0, hls.anchor + current - metrics.timelineBias);
+      else if (state.transport === 'mse') computed = Math.max(0, current - metrics.timelineBias);
+      else computed = Math.max(0, state.offset + current);
+      if (video.readyState > 0 && current > 0 && computed > 0) {
+        clock.lastCommittedMediaTime = computed;
+      }
+      return computed;
     }
 
     function markStall() {
       if (!state.playback || state.restartAt !== null || state.pendingSeek !== null) return;
-      if (stallOriginTime === null) stallOriginTime = deps.displayTime();
+      if (stallOriginTime === null) stallOriginTime = resumeTime();
+      if (phase === STATES.PLAYING || phase === STATES.LOADING) {
+        transition(STATES.BUFFERING, 'waiting');
+      }
     }
 
     function onPlaying() {
       if (!state.playback) { stallOriginTime = null; return; }
       if (stallOriginTime !== null && state.restartAt === null && state.pendingSeek === null) {
-        const delta = deps.displayTime() - stallOriginTime;
+        const delta = effectiveTime() - stallOriginTime;
         if (Math.abs(delta) >= 0.05) {
           metrics.lastTimeJumpSec = Math.round(delta * 1000) / 1000;
         }
       }
       stallOriginTime = null;
+      transition(STATES.PLAYING, '');
       if (deps.onRealign) deps.onRealign();
     }
 
@@ -1089,6 +1218,8 @@
       onPlaying: onPlaying,
       teardown: teardown,
       load: load,
+      resumeTime: resumeTime,
+      resetFailures: resetFailures,
       setHlsLevel: setHlsLevel,
       effectiveTime: effectiveTime,
       handleEarlyEnd: handleEarlyEnd,

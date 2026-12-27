@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.1 — 2026-12-27
+- [Bug] Fixed playback failures on one episode forcing later, unrelated episodes onto classic streaming until you toggled the setting manually.
+- [Improvement] Made playback recovery, seeking, and resume timestamps consistent across every streaming mode so recoveries always pick up at the right spot.
+- [Bug] Fixed a background timer leak when closing the player while paused and a retry counter staying stuck after a temporary server-busy response.
+- [Bug] Fixed spurious abort errors during buffered stream seeks and reconnects.
+
 ## 0.15.0 — 2026-12-27
 - [Improvement] Subtitles are now kept reliably in memory instead of tied to the video element, so switching streams, seeking, or recovering from a connection hiccup never wipes or hides your subtitles.
 - [Improvement] The player Stats panel now displays the real subtitle format, loading state, errors, and total line count for every subtitle type.

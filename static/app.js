@@ -3246,8 +3246,8 @@
    const next = transportPreference() === 'classic' ? 'auto' : 'classic';
    try { localStorage.setItem('litejelly_transport', next); } catch (err) { /* private mode */ }
    if (next === 'auto') {
-   state.hlsFailures = 0;
-   state.mseFailures = 0;
+   if (transport && transport.resetFailures) transport.resetFailures();
+   else { state.hlsFailures = 0; state.mseFailures = 0; }
   }
    updateTransportLabel();
    showToast(next === 'classic' ? 'Classic streaming' : 'Buffered streaming when possible', 2000);

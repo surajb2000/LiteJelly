@@ -1700,6 +1700,148 @@ class PlayerTests(unittest.TestCase):
         expect(self.page.locator("#stats-grid")).to_contain_text("[vtt]", timeout=4000)
         expect(self.page.locator("#stats-grid")).to_contain_text("(2 cues)")
 
+    def test_phase2_state_machine_per_video_budget_and_cleanup(self):
+        self.open_player()
+        result = self.page.evaluate("""async () => {
+            const loadScript = src => new Promise((resolve, reject) => {
+                const s = document.createElement('script');
+                s.src = src;
+                s.onload = resolve;
+                s.onerror = reject;
+                document.head.appendChild(s);
+            });
+            if (!window.LiteJelly || !window.LiteJelly.createTransport) await loadScript('/static/transport.js');
+            if (!window.LiteJelly || !window.LiteJelly.startHlsStream) await loadScript('/static/hls-player.js');
+
+            // 1. Per-video failure budget reset & state machine transitions
+            const video = document.createElement('video');
+            Object.defineProperty(video, 'readyState', { value: 0, configurable: true });
+            Object.defineProperty(video, 'currentTime', { value: 0, writable: true, configurable: true });
+            const planA = {
+                id: 'ep-a', mode: 'remux', mime: 'video/mp4; codecs="avc1.4d401f, mp4a.40.2"',
+                url: '/media/transcode?id=ep-a', hls_url: '/media/hls/session?id=ep-a',
+                native_seek: false, exact_seek: true, duration: 1200
+            };
+            const planB = {
+                id: 'ep-b', mode: 'remux', mime: 'video/mp4; codecs="avc1.4d401f, mp4a.40.2"',
+                url: '/media/transcode?id=ep-b', hls_url: '/media/hls/session?id=ep-b',
+                native_seek: false, exact_seek: true, duration: 1200
+            };
+            const state = { playback: planA, transport: 'hls', offset: 0, restartAt: null, pendingSeek: null, hlsFailures: 0, mseFailures: 0 };
+            const opCancelLog = [];
+            const session = {
+                active: true,
+                target: 420.0,
+                next: kind => ({ kind, cleanups: [], signal: undefined }),
+                cancel: kind => opCancelLog.push('cancel:' + kind),
+                current: () => true,
+                once: () => {}
+            };
+            const prevFetch = window.fetch;
+            const prevMS = window.MediaSource;
+            const prevHls = window.Hls;
+            const prevCreateObj = URL.createObjectURL;
+            const prevRevokeObj = URL.revokeObjectURL;
+            const fakeHls = function () {};
+            fakeHls.isSupported = () => true;
+            fakeHls.Events = { MANIFEST_PARSED: 'M', LEVEL_UPDATED: 'L', FRAG_LOADED: 'F', ERROR: 'E' };
+            fakeHls.ErrorTypes = { MEDIA_ERROR: 'm', NETWORK_ERROR: 'n' };
+            fakeHls.prototype.on = function () {};
+            fakeHls.prototype.loadSource = function () {};
+            fakeHls.prototype.attachMedia = function () {};
+            fakeHls.prototype.destroy = function () {};
+            window.Hls = fakeHls;
+            window.MediaSource = class {
+                static isTypeSupported() { return true; }
+                constructor() { this.readyState = 'open'; }
+                addEventListener() {}
+            };
+            URL.createObjectURL = () => 'blob:fake';
+            URL.revokeObjectURL = () => {};
+            let sessCalls = 0;
+            window.fetch = async url => {
+                if (String(url).includes('/media/hls/session')) {
+                    sessCalls += 1;
+                    // First call for ep-a fails; ep-b succeeds
+                    if (String(url).includes('id=ep-a')) {
+                        return { ok: false, status: 500, json: async () => ({}) };
+                    }
+                    return { ok: true, status: 200, json: async () => ({ ok: true, playlist_url: '/hls/b.m3u8', anchor: 0 }) };
+                }
+                return { ok: false, status: 500, json: async () => ({}) };
+            };
+            try {
+                const t = window.LiteJelly.createTransport({
+                    video, state, session, osdBadge: null,
+                    displayTime: () => 0,
+                    displayDuration: () => 1200,
+                    resolveLanding: async (p, target) => ({ ss: String(target), landing: target, verified: true }),
+                    beginPlayback: () => {},
+                    attachSubtitleTracks: () => {},
+                    describePipeline: () => '',
+                    onRealign: () => {},
+                    showBuffering: () => {},
+                    showToast: () => {}
+                });
+                await t.load(420.0, true, false);
+                const afterEpAFail = { hls: state.hlsFailures, mse: state.mseFailures, transport: state.transport, resume: t.resumeTime() };
+                // Simulate second HLS failure on ep-a so it would have poisoned tab-global state.
+                state.hlsFailures = 2;
+                state.mseFailures = 2;
+                // Now switch to ep-b: per-video budget MUST reset and pick HLS again.
+                state.playback = planB;
+                session.target = 10.0;
+                await t.load(10.0, true, false);
+                const diagB = t.getDiagnostics();
+                const afterEpB = {
+                    hls: state.hlsFailures,
+                    mse: state.mseFailures,
+                    transport: state.transport,
+                    phase: diagB.phase,
+                    transitions: diagB.transitions.map(x => x.to)
+                };
+
+                // 2. Verify hls.busyRetries resets after healthy 200 following a 503.
+                const hlsState = { serial: 0, anchor: 0, minLocalStart: 0, maxLocalEnd: 0, lastData: 0, busyRetries: 0 };
+                let busyAttempts = 0;
+                window.fetch = async () => {
+                    busyAttempts += 1;
+                    if (busyAttempts === 1) return { ok: false, status: 503, json: async () => ({}) };
+                    return { ok: true, status: 200, json: async () => ({ ok: true, playlist_url: '/hls/ok.m3u8', anchor: 0 }) };
+                };
+                const op2 = { active: true };
+                await window.LiteJelly.startHlsStream({
+                    plan: planB, target: 0, initial: true, forward: false, operation: op2,
+                    state: { playback: planB, transport: 'hls', offset: 0 },
+                    session: { active: true, current: o => o === op2, once: () => {} },
+                    video: document.createElement('video'), hls: hlsState, metrics: {},
+                    hlsActive: () => true, isBuffered: () => false, nativeHlsSupported: () => false,
+                    teardownHls: () => {}, hlsRequestParams: () => '', fallbackFromHls: () => {},
+                    recordChunkMetrics: () => {},
+                    resolveLanding: async () => ({ ss: '0', landing: 0, verified: true }),
+                    beginPlayback: () => {}, attachSubtitleTracks: () => {},
+                    showBuffering: () => {}, showToast: () => {}, displayTime: () => 0,
+                    onRealign: () => {}, onHlsLevels: null
+                });
+                return { afterEpAFail, afterEpB, busyAttempts, busyRetriesAfterOk: hlsState.busyRetries };
+            } finally {
+                window.fetch = prevFetch;
+                window.MediaSource = prevMS;
+                window.Hls = prevHls;
+                URL.createObjectURL = prevCreateObj;
+                URL.revokeObjectURL = prevRevokeObj;
+            }
+        }""")
+        self.assertEqual(result["afterEpAFail"]["resume"], 420.0)
+        self.assertGreaterEqual(result["afterEpAFail"]["hls"], 1)
+        self.assertEqual(result["afterEpB"]["hls"], 0)
+        self.assertEqual(result["afterEpB"]["mse"], 0)
+        self.assertEqual(result["afterEpB"]["transport"], "hls")
+        self.assertIn("LOADING", result["afterEpB"]["transitions"])
+        self.assertIn("FALLING_BACK", result["afterEpB"]["transitions"])
+        self.assertEqual(result["busyAttempts"], 2)
+        self.assertEqual(result["busyRetriesAfterOk"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

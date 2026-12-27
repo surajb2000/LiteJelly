@@ -25,6 +25,91 @@
       '&anchor=' + encodeURIComponent(anchor.toFixed(3));
   }
 
+  function createHlsSourceAdapter(plan, ctx) {
+    const isExternal = !!plan.ext_hls_vod;
+    return {
+      isExternal: isExternal,
+      shouldExposeLevels: function () {
+        return isExternal && typeof ctx.onHlsLevels === 'function';
+      },
+      seekLocal: function (target, hls, metrics, video) {
+        if (isExternal) {
+          video.currentTime = Math.max(0, target);
+          return true;
+        }
+        const rawLocal = target - hls.anchor + metrics.timelineBias;
+        const minStart = typeof hls.minLocalStart === 'number' ? hls.minLocalStart : 0;
+        if (rawLocal >= -0.25 && rawLocal >= minStart - 0.25) {
+          const localTarget = Math.max(0, rawLocal);
+          if (ctx.isBuffered(localTarget) ||
+              (hls.maxLocalEnd > 0 && localTarget <= hls.maxLocalEnd + 2)) {
+            video.currentTime = localTarget;
+            return true;
+          }
+        }
+        return false;
+      },
+      openSession: async function (point, operation, hls) {
+        if (isExternal) {
+          return { ok: true, playlist_url: plan.hls_url, anchor: 0 };
+        }
+        const resp = await fetch(hlsSessionUrl(plan, point.ss, point.landing) + ctx.hlsRequestParams(), {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          signal: operation.signal
+        });
+        if (resp.status === 409) return { aborted: true };
+        if (resp.status === 503 && (hls.busyRetries || 0) < 2) {
+          hls.busyRetries = (hls.busyRetries || 0) + 1;
+          if (ctx.showToast) ctx.showToast('Server busy, retrying stream\u2026', 2000);
+          await new Promise(r => setTimeout(r, 1500));
+          return { retry: true };
+        }
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const sessData = await resp.json();
+        if (!sessData || !sessData.ok || !sessData.playlist_url) {
+          throw new Error((sessData && sessData.error) || 'Invalid HLS session');
+        }
+        // Reset retry budget after every healthy session response.
+        hls.busyRetries = 0;
+        return sessData;
+      },
+      handleHttpError: function (data, status, serial, hls) {
+        if (!isExternal || !(status >= 400)) return false;
+        if (typeof ctx.onTransition === 'function') ctx.onTransition('FAILED', 'ext HLS HTTP ' + status);
+        if (ctx.showBuffering) ctx.showBuffering(false);
+        const report = detail => {
+          if (serial !== hls.serial) return;
+          if (ctx.showToast) ctx.showToast('Stream failed: ' + detail, 8000);
+        };
+        const inlineBody = data.response && (data.response.text || data.response.data);
+        if (typeof inlineBody === 'string' && inlineBody.trim()) {
+          try {
+            const parsed = JSON.parse(inlineBody);
+            report((parsed && parsed.error) || ('HTTP ' + status));
+            return true;
+          } catch (err) { /* fall through */ }
+        }
+        const failedUrl = (data.context && data.context.url) || (data.frag && data.frag.url) || data.url || '';
+        // hls.js drops error bodies, so ask the proxy once with a short timeout for its JSON reason.
+        if (failedUrl && failedUrl.indexOf('/media/ext/') !== -1) {
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 3000) : null;
+          fetch(failedUrl, ctrl
+            ? { credentials: 'same-origin', cache: 'no-store', signal: ctrl.signal }
+            : { credentials: 'same-origin', cache: 'no-store' })
+            .then(r => r.json())
+            .then(j => report((j && j.error) || ('HTTP ' + status)))
+            .catch(() => report('HTTP ' + status))
+            .then(() => { if (timer) clearTimeout(timer); });
+        } else {
+          report('HTTP ' + status);
+        }
+        return true;
+      }
+    };
+  }
+
   async function startHlsStream(ctx) {
     const plan = ctx.plan;
     const target = ctx.target;
@@ -35,22 +120,13 @@
     const video = ctx.video;
     const hls = ctx.hls;
     const metrics = ctx.metrics;
+    const adapter = createHlsSourceAdapter(plan, ctx);
+    const getResumeTime = typeof ctx.resumeTime === 'function'
+      ? ctx.resumeTime
+      : (typeof ctx.safeResumeTime === 'function' ? ctx.safeResumeTime : ctx.displayTime);
 
     if (!initial && !ctx.forceRestart && ctx.hlsActive()) {
-      if (plan.ext_hls_vod) {
-        video.currentTime = Math.max(0, target);
-        return;
-      }
-      const rawLocal = target - hls.anchor + metrics.timelineBias;
-      const minStart = typeof hls.minLocalStart === 'number' ? hls.minLocalStart : 0;
-      if (rawLocal >= -0.25 && rawLocal >= minStart - 0.25) {
-        const localTarget = Math.max(0, rawLocal);
-        if (ctx.isBuffered(localTarget) ||
-            (hls.maxLocalEnd > 0 && localTarget <= hls.maxLocalEnd + 2)) {
-          video.currentTime = localTarget;
-          return;
-        }
-      }
+      if (adapter.seekLocal(target, hls, metrics, video)) return;
     }
 
     const point = await ctx.resolveLanding(plan, target, forward, operation.signal);
@@ -58,34 +134,18 @@
 
     let sessData = null;
     const reqAt = Date.now();
-    if (plan.ext_hls_vod) {
-      sessData = { ok: true, playlist_url: plan.hls_url, anchor: 0 };
-    } else {
-      try {
-        const resp = await fetch(hlsSessionUrl(plan, point.ss, point.landing) + ctx.hlsRequestParams(), {
-          credentials: 'same-origin',
-          cache: 'no-store',
-          signal: operation.signal
-        });
-        if (resp.status === 409) return;
-        if (resp.status === 503 && (hls.busyRetries || 0) < 2) {
-          hls.busyRetries = (hls.busyRetries || 0) + 1;
-          if (ctx.showToast) ctx.showToast('Server busy, retrying stream…', 2000);
-          await new Promise(r => setTimeout(r, 1500));
-          if (!ctx.session.current(operation) || state.playback !== plan) return;
-          return startHlsStream(ctx);
-        }
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-        sessData = await resp.json();
-        if (!sessData || !sessData.ok || !sessData.playlist_url) {
-          throw new Error((sessData && sessData.error) || 'Invalid HLS session');
-        }
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
+    try {
+      sessData = await adapter.openSession(point, operation, hls);
+      if (sessData && sessData.aborted) return;
+      if (sessData && sessData.retry) {
         if (!ctx.session.current(operation) || state.playback !== plan) return;
-        ctx.fallbackFromHls(err ? err.message : 'HLS request failed', target);
-        return;
+        return startHlsStream(ctx);
       }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (!ctx.session.current(operation) || state.playback !== plan) return;
+      ctx.fallbackFromHls(err ? err.message : 'HLS request failed', target);
+      return;
     }
     if (!ctx.session.current(operation) || state.playback !== plan) return;
     metrics.streamTtfbMs = Date.now() - reqAt;
@@ -119,18 +179,20 @@
     function recoverHls(resumeAt, reason) {
       if (recoveryStarted || serial !== hls.serial || !ctx.session.active || state.playback !== plan) return;
       recoveryStarted = true;
+      const safeAt = (typeof resumeAt === 'number' && resumeAt > 0) ? resumeAt : Math.max(0, getResumeTime() || 0);
       if ((hls.sessionRecoveries || 0) >= 2) {
-        ctx.fallbackFromHls(reason, resumeAt);
+        ctx.fallbackFromHls(reason, safeAt);
         return;
       }
       hls.sessionRecoveries = (hls.sessionRecoveries || 0) + 1;
       metrics.reconnects++;
       metrics.lastReconnectAt = Date.now();
+      if (typeof ctx.onTransition === 'function') ctx.onTransition('RECOVERING', reason || 'HLS recovery');
       if (ctx.showBuffering) ctx.showBuffering(true);
       const nextOp = ctx.session.next('source');
       startHlsStream({
         plan: plan,
-        target: Math.max(0, resumeAt || 0),
+        target: safeAt,
         initial: false,
         forward: false,
         forceRestart: true,
@@ -153,7 +215,9 @@
         showBuffering: ctx.showBuffering,
         showToast: ctx.showToast,
         displayTime: ctx.displayTime,
-        safeResumeTime: ctx.safeResumeTime,
+        safeResumeTime: getResumeTime,
+        resumeTime: getResumeTime,
+        onTransition: ctx.onTransition,
         onRealign: ctx.onRealign,
         onHlsLevels: ctx.onHlsLevels
       });
@@ -181,7 +245,7 @@
       let mediaRetries = 0;
       let lastMediaRecover = 0;
 
-      if (plan.ext_hls_vod && typeof ctx.onHlsLevels === 'function') {
+      if (adapter.shouldExposeLevels()) {
         inst.on(Hls.Events.MANIFEST_PARSED, (ev, data) => {
           if (serial !== hls.serial) return;
           const rawLevels = (data && Array.isArray(data.levels)) ? data.levels : (inst.levels || []);
@@ -236,38 +300,8 @@
           return;
         }
         const status = data.response && data.response.code;
-        if (plan.ext_hls_vod && status >= 400) {
-          if (ctx.showBuffering) ctx.showBuffering(false);
-          const report = detail => {
-            if (serial !== hls.serial) return;
-            if (ctx.showToast) ctx.showToast('Stream failed: ' + detail, 8000);
-          };
-          const inlineBody = data.response && (data.response.text || data.response.data);
-          if (typeof inlineBody === 'string' && inlineBody.trim()) {
-            try {
-              const parsed = JSON.parse(inlineBody);
-              report((parsed && parsed.error) || ('HTTP ' + status));
-              return;
-            } catch (err) { /* fall through */ }
-          }
-          const failedUrl = (data.context && data.context.url) || (data.frag && data.frag.url) || data.url || '';
-          // hls.js drops error bodies, so ask the proxy once with a short timeout for its JSON reason.
-          if (failedUrl && failedUrl.indexOf('/media/ext/') !== -1) {
-            const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-            const timer = ctrl ? setTimeout(() => ctrl.abort(), 3000) : null;
-            fetch(failedUrl, ctrl
-              ? { credentials: 'same-origin', cache: 'no-store', signal: ctrl.signal }
-              : { credentials: 'same-origin', cache: 'no-store' })
-              .then(r => r.json())
-              .then(j => report((j && j.error) || ('HTTP ' + status)))
-              .catch(() => report('HTTP ' + status))
-              .then(() => { if (timer) clearTimeout(timer); });
-          } else {
-            report('HTTP ' + status);
-          }
-          return;
-        }
-        const resumeAt = typeof ctx.safeResumeTime === 'function' ? ctx.safeResumeTime() : ctx.displayTime();
+        if (adapter.handleHttpError(data, status, serial, hls)) return;
+        const resumeAt = getResumeTime();
         if (status === 410) {
           recoverHls(resumeAt, 'HLS session ended early');
           return;
