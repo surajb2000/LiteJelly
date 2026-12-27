@@ -298,7 +298,7 @@
       }
       ctx.beginPlayback(video, operation, false);
     }
-    if (initial) ctx.attachSubtitleTracks();
+    ctx.attachSubtitleTracks();
     if (ctx.onRealign) ctx.onRealign();
   }
 

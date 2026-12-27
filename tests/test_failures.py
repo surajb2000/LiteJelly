@@ -115,7 +115,7 @@ class CacheWriteTests(unittest.TestCase):
     def test_a_subtitle_is_still_served_when_its_cache_cannot_be_written(self):
         (self.root / "movie.en.srt").write_text(SRT, encoding="utf-8")
         service = SubtitleService(mock.Mock(available=False), self.root / ".cache")
-        with mock.patch.object(Path, "write_text", side_effect=disk_full()):
+        with mock.patch("litejelly.subtitles.tempfile.mkstemp", side_effect=disk_full()):
             try:
                 vtt = service.get_vtt(self.video, "ext:0")
             except OSError as error:

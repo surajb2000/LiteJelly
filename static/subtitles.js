@@ -5,6 +5,7 @@
   'use strict';
 
   const SUBTITLE_RETRIES = [2000, 6000, 15000];
+  const JASSUB_FONT_WAIT_MS = 2500;
   const TRACK_PREF_KEY = 'litejelly_tracks';
   const TRACK_PREF_LIMIT = 60;
   const DEFAULT_SUBTITLE_LANGUAGE = 'en';
@@ -190,6 +191,21 @@
       jassubState.canvas.hidden = !on;
     }
 
+    function finishOperation(operation) {
+      if (!operation) return;
+      operation.finished = true;
+      if (session.operations && session.operations[operation.kind] === operation) {
+        delete session.operations[operation.kind];
+      }
+    }
+
+    function waitForJassubFonts(plan) {
+      return Promise.race([
+        fetchJassubFonts(plan),
+        new Promise(resolve => { setTimeout(() => resolve([]), JASSUB_FONT_WAIT_MS); })
+      ]);
+    }
+
     function activateJassubTrack(trackId, rawText) {
       if (jassubState.failed || !el.subtitleStage || !rawText) return;
       const gen = session.generation;
@@ -212,11 +228,14 @@
       if (jassubState.loading) return;
       jassubState.loading = true;
       const plan = state.playback;
-      Promise.all([loadJassubScript(), fetchJassubFonts(plan)])
+      Promise.all([loadJassubScript(), waitForJassubFonts(plan)])
         .then(results => {
           const JassubCtor = window.JASSUB || (results && results[0]);
           const fontUrls = (results && results[1]) || [];
-          if (!session.active || session.generation !== gen || jassubState.failed || !JassubCtor) return null;
+          if (!session.active || session.generation !== gen || jassubState.failed || !JassubCtor) {
+            if (session.generation === gen) jassubState.loading = false;
+            return null;
+          }
           const activeRaw = jassubState.rawByTrack[state.activeSubtitle] || rawText;
           const activeId = jassubState.rawByTrack[state.activeSubtitle] ? state.activeSubtitle : trackId;
           if (!el.subtitleStage) return null;
@@ -655,13 +674,17 @@
         (attempt ? '&retry=' + attempt : '');
       element.dataset.trackId = track.id;
       element.addEventListener('load', () => {
-        if (session.current(operation)) applyActiveSubtitle();
+        if (session.current(operation)) {
+          finishOperation(operation);
+          applyActiveSubtitle();
+        }
       });
       element.addEventListener('error', () => {
         if (!session.current(operation)) return;
         const signature = state.subtitleSignature;
         element.remove();
         if (attempt >= SUBTITLE_RETRIES.length) {
+          finishOperation(operation);
           if (state.activeSubtitle === track.id) {
             deps.showToast('Could not load ' + track.label + ' subtitles', 4000);
           }
@@ -696,6 +719,7 @@
         const data = await response.json();
         if (!session.current(operation)) return;
         if (data && Array.isArray(data.cues)) {
+          finishOperation(operation);
           assTracks[track.id] = { cues: data.cues };
           applyActiveSubtitle();
           return;
@@ -705,6 +729,7 @@
         if (!session.current(operation)) return;
         const signature = state.subtitleSignature;
         if (attempt >= SUBTITLE_RETRIES.length) {
+          finishOperation(operation);
           // Fall back to standard WebVTT <track> if structured JSON failed.
           addSubtitleTrack(plan, track, 0);
           return;
@@ -735,9 +760,18 @@
         });
         if (!session.current(operation)) return;
         if (!response.ok) throw new Error('HTTP ' + response.status);
+        const contentType = (response.headers && response.headers.get &&
+          response.headers.get('content-type')) || '';
         const raw = await response.text();
         if (!session.current(operation)) return;
+        if (contentType.indexOf('text/vtt') !== -1 ||
+            (raw && raw.replace(/^\uFEFF/, '').trimStart().indexOf('WEBVTT') === 0)) {
+          finishOperation(operation);
+          addSubtitleTrack(plan, track, 0);
+          return;
+        }
         if (raw && (raw.indexOf('[Events]') !== -1 || raw.indexOf('Dialogue:') !== -1)) {
+          finishOperation(operation);
           jassubState.rawByTrack[track.id] = raw;
           applyActiveSubtitle();
           return;
@@ -747,6 +781,7 @@
         if (!session.current(operation)) return;
         const signature = state.subtitleSignature;
         if (attempt >= SUBTITLE_RETRIES.length) {
+          finishOperation(operation);
           addAssJsonTrack(plan, track, 0);
           return;
         }
@@ -771,11 +806,12 @@
           ? state.subtitleTracks.find(item => item.id === activeId) : null;
         if (activeMeta && !activeMeta.burn_in_only) {
           const domNodes = $$('track', el.video).filter(n => n.dataset.trackId === activeId);
-          const hasHealthyDom = domNodes.some(n => n.readyState !== 3);
+          const activeOp = session.operations['subtitle:' + activeId];
+          const loading = !!(activeOp && session.current(activeOp) && !activeOp.finished);
+          const hasHealthyDom = domNodes.some(n => n.readyState === 2 || (loading && n.readyState !== 3));
           const hasAss = !!assTracks[activeId] || (!jassubState.failed && !!jassubState.rawByTrack[activeId]);
-          const loading = !!session.operations['subtitle:' + activeId];
           if (!hasHealthyDom && !hasAss && !loading) {
-            // Re-fetch a missing or errored track on toggle instead of staying stuck blank.
+            // Re-fetch a missing, stuck, or errored track on toggle/recovery instead of staying blank.
             domNodes.forEach(n => n.remove());
             if (isAssTrack(activeMeta)) addAssTrack(plan, activeMeta, 0);
             else addSubtitleTrack(plan, activeMeta, 0);

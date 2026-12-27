@@ -760,6 +760,22 @@ class SubtitleService:
             return None
         return shift_vtt(base, offset)
 
+    @staticmethod
+    def _write_cache_text(cache_path: Path, text: str) -> None:
+        """Atomically persist converted subtitle text so concurrent readers never see partial files."""
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".sub-", suffix=cache_path.suffix, dir=cache_path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+                handle.write(text)
+            os.replace(tmp_name, cache_path)
+        except BaseException:
+            try:
+                Path(tmp_name).unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+
     def get_ass_json(self, video_path: Path, track_id: str,
                      video_start_time: float = 0.0) -> str | None:
         """Return serialized structured cue JSON for ASS/SSA tracks, or None."""
@@ -778,8 +794,7 @@ class SubtitleService:
         payload = json.dumps(parse_ass_cues(raw_ass, shift_seconds=shift), ensure_ascii=False)
         if cache_path:
             try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                cache_path.write_text(payload, encoding="utf-8", newline="")
+                self._write_cache_text(cache_path, payload)
                 self._prune_cache()
             except OSError as exc:
                 log.debug("Could not cache subtitle JSON: %s", exc)
@@ -803,8 +818,7 @@ class SubtitleService:
         text = shift_ass(raw_ass, shift) if abs(shift) > 1e-4 else raw_ass
         if cache_path:
             try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                cache_path.write_text(text, encoding="utf-8", newline="")
+                self._write_cache_text(cache_path, text)
                 self._prune_cache()
             except OSError as exc:
                 log.debug("Could not cache ASS subtitle: %s", exc)
@@ -981,10 +995,8 @@ class SubtitleService:
         vtt = self._build_vtt(video_path, track_id, video_start_time=video_start_time)
         if vtt and cache_path:
             try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                # newline="" so the \n written here is not turned into \r\n on
-                # Windows, which read back as an extra blank line.
-                cache_path.write_text(vtt, encoding="utf-8", newline="")
+                # newline="" inside _write_cache_text keeps LF on Windows.
+                self._write_cache_text(cache_path, vtt)
                 self._prune_cache()
             except OSError as exc:
                 log.debug("Could not cache subtitle: %s", exc)

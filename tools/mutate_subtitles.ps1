@@ -11,7 +11,7 @@ $mutations = @(
     @{ file = 'static/subtitles.js';     name = 'silent give-up';             from = "deps.showToast('Could not load ' + track.label + ' subtitles', 4000);"; to = 'void 0;' }
     @{ file = 'static/subtitles.js';     name = 'reuse the dead element';     from = '        element.remove();';                             to = '        void 0;' }
     @{ file = 'static/subtitles.js';     name = 'retry duplicates the track'; from = 'node.dataset.trackId === track.id';                     to = 'false' }
-    @{ file = 'litejelly/subtitles.py';  name = 'cache writer translates'; platform = 'win32'; from = 'cache_path.write_text(vtt, encoding="utf-8", newline="")'; to = 'cache_path.write_text(vtt, encoding="utf-8")' }
+    @{ file = 'litejelly/subtitles.py';  name = 'cache writer translates'; platform = 'win32'; from = 'with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:'; to = 'with os.fdopen(fd, "w", encoding="utf-8") as handle:' }
     @{ file = 'litejelly/subtitles.py';  name = 'vtt endings left alone';   from = "    text = text.replace(`"\r\n`", `"\n`").replace(`"\r`", `"\n`").lstrip(`"\ufeff`")`n    if not text.lstrip()"; to = "    text = text.lstrip(`"\ufeff`")`n    if not text.lstrip()" }
     @{ file = 'litejelly/subtitles.py';  name = 'old conversions reused';   from = 'key = f"v{CACHE_VERSION}|{video_path}|{stat.st_mtime_ns}|{track_id}"'; to = 'key = f"{video_path}|{stat.st_mtime_ns}|{track_id}"' }
     @{ file = 'static/subtitles.js';     name = 'cue pinned to the screen';   from = "el.subtitleLayer.style.setProperty('--subtitle-rest', Math.round(rest) + 'px');"; to = 'void 0;' }

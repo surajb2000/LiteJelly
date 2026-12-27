@@ -1359,6 +1359,99 @@ class PlayerTests(unittest.TestCase):
         expect(self.page.locator("#osd")).not_to_have_class(re.compile(r"\bhidden\b"))
         self.assertEqual(self.page.evaluate("() => window.__pauseCalls"), 0)
 
+    def test_ass_subtitle_starts_without_waiting_for_slow_fonts(self):
+        self.playback_subtitles = [
+            {"id": "ext:0", "label": "English (ASS)", "language": "en",
+             "kind": "external", "codec": "ass", "forced": False, "burn_in_only": False},
+        ]
+        held_font_routes = []
+        self.page.route(
+            "**/api/subtitle/fonts*",
+            lambda route: held_font_routes.append(route),
+        )
+        self.open_player()
+        # Even while /api/subtitle/fonts is blocked (cold font extraction), JASSUB
+        # must start promptly after JASSUB_FONT_WAIT_MS instead of hanging forever.
+        expect(self.page.locator("#subtitle-stage canvas.jassub-canvas")).to_be_attached(timeout=6500)
+        expect(self.page.locator("#subtitle-stage canvas.jassub-canvas")).to_be_visible()
+        self.assertGreaterEqual(len(held_font_routes), 1)
+        for route in held_font_routes:
+            try:
+                route.abort()
+            except Exception:
+                pass
+
+    def test_mislabeled_ass_vtt_falls_back_immediately_and_hls_recovery_attaches_subs(self):
+        self.playback_subtitles = [
+            {"id": "ext:0", "label": "English (ASS)", "language": "en",
+             "kind": "external", "codec": "ass", "forced": False, "burn_in_only": False},
+        ]
+        self.page.route(
+            "**/api/subtitle?*",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="text/vtt; charset=utf-8",
+                body="WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nFallback cue\n",
+            ),
+        )
+        self.open_player()
+        # Must fall back straight to a WebVTT <track> rather than retrying for 46s.
+        expect(self.page.locator("#video-player track[data-track-id='ext:0']")).to_be_attached(timeout=4000)
+        expect(self.page.locator("#subtitle-stage canvas.jassub-canvas")).to_have_count(0)
+
+        # Verify startHlsStream attaches subtitles even when initial=false (HLS recovery path).
+        attached = self.page.evaluate("""async () => {
+            if (!window.LiteJelly || !window.LiteJelly.startHlsStream) {
+                await new Promise((resolve, reject) => {
+                    const s = document.createElement('script');
+                    s.src = '/static/hls-player.js';
+                    s.onload = resolve;
+                    s.onerror = reject;
+                    document.head.appendChild(s);
+                });
+            }
+            let calls = 0;
+            const fakeVideo = document.createElement('video');
+            fakeVideo.canPlayType = () => 'probably';
+            const prevMS = window.MediaSource;
+            window.MediaSource = undefined;
+            const op = { active: true };
+            const plan = { id: 'hls-rec', hls_url: '/api/hls?id=hls-rec', ext_hls_vod: true };
+            try {
+                await window.LiteJelly.startHlsStream({
+                    plan,
+                    target: 0,
+                    initial: false,
+                    forward: false,
+                    operation: op,
+                    state: { playback: plan, transport: 'hls', offset: 0 },
+                    session: { active: true, current: o => o === op, once: () => {} },
+                    video: fakeVideo,
+                    hls: { serial: 0, anchor: 0, minLocalStart: 0, maxLocalEnd: 0, lastData: 0, sessionRecoveries: 0 },
+                    metrics: {},
+                    hlsActive: () => false,
+                    isBuffered: () => false,
+                    nativeHlsSupported: () => true,
+                    teardownHls: () => {},
+                    hlsRequestParams: () => '',
+                    fallbackFromHls: () => {},
+                    recordChunkMetrics: () => {},
+                    resolveLanding: async () => ({ ss: '0', landing: 0, verified: true }),
+                    beginPlayback: () => {},
+                    attachSubtitleTracks: () => { calls += 1; },
+                    showBuffering: () => {},
+                    showToast: () => {},
+                    displayTime: () => 0,
+                    onRealign: () => {},
+                    onHlsLevels: null
+                });
+            } finally {
+                window.MediaSource = prevMS;
+            }
+            return calls;
+        }""")
+        self.assertEqual(attached, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,14 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by bullet items.
 
+## 0.14.3 — 2026-12-27
+- Fixed subtitles sometimes failing to load until a page refresh:
+  - Always attach subtitle tracks on HLS start and recovery (`startHlsStream`), instead of skipping attachment when `initial` is `false`.
+  - Clear finished/exhausted `session.operations['subtitle:...']` entries and check real `<track>` readiness (`readyState === 2` or actively loading) so toggling or re-attaching self-heals failed or reset tracks instead of staying stuck.
+  - Stop cold-cache embedded font extraction (`/api/subtitle/fonts`) from blocking JASSUB ASS subtitle startup indefinitely (`2.5s` wait cap), and reset `jassubState.loading` on cancelled init returns.
+  - Fall back immediately to WebVTT `<track>` when a track labeled ASS returns `text/vtt` / `WEBVTT` instead of retrying for `46s`.
+  - Write cached `.vtt`, `.ass`, and `.json` subtitle conversions atomically via temp file + `os.replace` so concurrent requests never read truncated/empty files.
+
 ## 0.14.2 — 2026-12-26
 - **PDF reader security (`CVE-2024-4367`):** disabled dynamic JS evaluation in `pdf.js` (`isEvalSupported: false`) when opening PDFs.
 - **PDF Webtoon memory virtualization:** replaced eager rendering of every PDF page with `IntersectionObserver`-driven virtualized placeholder slots (`.reader-pdf-slot`) that render pages sequentially on demand, cap live canvases at `10`, and release off-screen canvas backing stores (`width = height = 0`) without jumping scroll height.
