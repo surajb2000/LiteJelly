@@ -10,6 +10,171 @@
   const TRACK_PREF_LIMIT = 60;
   const DEFAULT_SUBTITLE_LANGUAGE = 'en';
   const MAX_SUBTITLE_UPLOAD = 2 * 1024 * 1024;
+  const VTT_COLORS = {
+    white: '#ffffff', yellow: '#facc15', cyan: '#22d3ee', lime: '#4ade80',
+    green: '#4ade80', red: '#f87171', magenta: '#e879f9', blue: '#60a5fa',
+    black: '#000000'
+  };
+  const HTML_ENTITIES = {
+    amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0',
+    lrm: '\u200e', rlm: '\u200f'
+  };
+
+  function decodeVttEntities(text) {
+    if (!text || text.indexOf('&') === -1) return text;
+    return text.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (match, ent) => {
+      if (ent[0] === '#') {
+        const code = (ent[1] === 'x' || ent[1] === 'X')
+          ? parseInt(ent.slice(2), 16)
+          : parseInt(ent.slice(1), 10);
+        if (isFinite(code) && code > 0 && code <= 0x10ffff) {
+          return String.fromCodePoint ? String.fromCodePoint(code) : String.fromCharCode(code);
+        }
+        return match;
+      }
+      const key = ent.toLowerCase();
+      return Object.prototype.hasOwnProperty.call(HTML_ENTITIES, key) ? HTML_ENTITIES[key] : match;
+    });
+  }
+
+  function parseVttTimestamp(raw) {
+    const match = String(raw || '').trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})$/);
+    if (!match) return null;
+    const h = match[1] ? parseInt(match[1], 10) : 0;
+    const m = parseInt(match[2], 10);
+    const s = parseInt(match[3], 10);
+    const msRaw = match[4];
+    const ms = parseInt(msRaw + '000'.slice(msRaw.length), 10);
+    if (!isFinite(h) || !isFinite(m) || !isFinite(s) || !isFinite(ms)) return null;
+    return h * 3600 + m * 60 + s + ms / 1000;
+  }
+
+  function parseVttSpans(rawText) {
+    const spans = [];
+    const stack = [];
+    const source = String(rawText || '');
+    const tokenRe = /<(\/?)([a-zA-Z0-9:.]+)(?:\s+[^>]*)?>|\n/g;
+    let lastIndex = 0;
+
+    function activeStyle() {
+      const style = { i: false, b: false, u: false, s: false, color: '' };
+      for (let i = 0; i < stack.length; i++) {
+        const entry = stack[i];
+        if (entry.tag === 'i') style.i = true;
+        else if (entry.tag === 'b') style.b = true;
+        else if (entry.tag === 'u') style.u = true;
+        else if (entry.tag === 's') style.s = true;
+        else if (entry.color) style.color = entry.color;
+      }
+      return style;
+    }
+
+    function pushText(chunk) {
+      if (!chunk) return;
+      const decoded = decodeVttEntities(chunk);
+      if (!decoded) return;
+      const st = activeStyle();
+      spans.push({ text: decoded, i: st.i, b: st.b, u: st.u, s: st.s, color: st.color });
+    }
+
+    let match;
+    while ((match = tokenRe.exec(source)) !== null) {
+      if (match.index > lastIndex) pushText(source.slice(lastIndex, match.index));
+      lastIndex = tokenRe.lastIndex;
+      if (match[0] === '\n') {
+        spans.push({ br: true, text: '\n' });
+        continue;
+      }
+      const closing = match[1] === '/';
+      const rawTag = match[2] || '';
+      // Skip karaoke timestamp tags like <00:01:02.000>.
+      if (/^\d{2}:\d{2}/.test(rawTag)) continue;
+      const parts = rawTag.split('.');
+      const tag = parts[0].toLowerCase();
+      if (tag === 'br') {
+        spans.push({ br: true, text: '\n' });
+        continue;
+      }
+      if (closing) {
+        for (let k = stack.length - 1; k >= 0; k--) {
+          if (stack[k].tag === tag) {
+            stack.splice(k, 1);
+            break;
+          }
+        }
+        continue;
+      }
+      if (tag === 'i' || tag === 'b' || tag === 'u' || tag === 's') {
+        stack.push({ tag: tag, color: '' });
+      } else if (tag === 'c') {
+        let color = '';
+        for (let c = 1; c < parts.length; c++) {
+          const name = parts[c].toLowerCase();
+          if (Object.prototype.hasOwnProperty.call(VTT_COLORS, name)) {
+            color = VTT_COLORS[name];
+            break;
+          }
+        }
+        stack.push({ tag: tag, color: color });
+      }
+      // Unknown tags (<v Speaker>, <lang en>, etc.) are stripped while preserving inner text.
+    }
+    if (lastIndex < source.length) pushText(source.slice(lastIndex));
+    return spans;
+  }
+
+  function parseVttCues(rawText) {
+    const cues = [];
+    const normalized = String(rawText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const blocks = normalized.split(/\n{2,}/);
+    for (let i = 0; i < blocks.length; i++) {
+      const block = blocks[i];
+      if (!block || !block.trim()) continue;
+      const lines = block.split('\n');
+      const first = lines[0].trim();
+      if (first.indexOf('WEBVTT') === 0 || first.indexOf('NOTE') === 0 ||
+          first === 'STYLE' || first === 'REGION') {
+        continue;
+      }
+      let timingIdx = 0;
+      if (lines[0].indexOf('-->') === -1) {
+        if (lines.length < 2 || lines[1].indexOf('-->') === -1) continue;
+        timingIdx = 1;
+      }
+      const timingLine = lines[timingIdx];
+      const arrow = timingLine.indexOf('-->');
+      if (arrow === -1) continue;
+      const start = parseVttTimestamp(timingLine.slice(0, arrow));
+      const rightPart = timingLine.slice(arrow + 3).trim().split(/\s+/)[0];
+      const end = parseVttTimestamp(rightPart);
+      if (start === null || end === null || end <= start) continue;
+      const bodyText = lines.slice(timingIdx + 1).join('\n').trim();
+      if (!bodyText) continue;
+      const spans = parseVttSpans(bodyText);
+      let plain = '';
+      for (let s = 0; s < spans.length; s++) plain += spans[s].text || '';
+      cues.push({
+        start: start,
+        end: end,
+        text: plain,
+        spans: spans
+      });
+    }
+    return cues;
+  }
+
+  function countAssDialogues(rawText) {
+    if (!rawText) return 0;
+    let count = 0;
+    let idx = 0;
+    while ((idx = rawText.indexOf('\nDialogue:', idx)) !== -1) {
+      count += 1;
+      idx += 10;
+    }
+    if (rawText.indexOf('Dialogue:') === 0) count += 1;
+    return count;
+  }
+
   const SUBTITLE_LANGUAGES = [
     ['en', 'English'], ['hi', 'Hindi'], ['es', 'Spanish'], ['fr', 'French'],
     ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['ru', 'Russian'],
@@ -91,7 +256,11 @@
 
     let rvfcId = null;
     let clockBound = false;
-    const assTracks = {};
+    // Single JS-owned store for all text subtitles (VTT, ASS JSON, and raw ASS for JASSUB).
+    // Keeping cues out of <video><track> prevents video.load() and transport fallbacks from wiping them.
+    const trackStore = Object.create(null);
+    const trackErrors = Object.create(null);
+    const trackLoading = Object.create(null);
     const jassubState = {
       failed: false,
       instance: null,
@@ -99,7 +268,6 @@
       loading: false,
       canvas: null,
       activeTrackId: '',
-      rawByTrack: {},
       fontsPromise: null,
       fonts: [],
       lastAt: null,
@@ -177,21 +345,27 @@
       destroyJassub();
       if (!plan) return;
       state.subtitleTracks.forEach(track => {
-        if (!track.burn_in_only && isAssTrack(track) && !assTracks[track.id]) {
-          addAssJsonTrack(plan, track, 0);
+        if (!track.burn_in_only && isAssTrack(track)) {
+          const entry = trackStore[track.id];
+          if (!entry || entry.kind === 'jassub') {
+            delete trackStore[track.id];
+            addAssJsonTrack(plan, track, 0);
+          }
         }
       });
     }
 
     function syncJassubCanvasVisibility() {
       if (!jassubState.canvas) return;
-      const on = !!(state.activeSubtitle &&
-        !jassubState.failed &&
-        jassubState.rawByTrack[state.activeSubtitle]);
+      const entry = state.activeSubtitle ? trackStore[state.activeSubtitle] : null;
+      const on = !!(entry && !jassubState.failed && entry.kind === 'jassub' && entry.raw);
       jassubState.canvas.hidden = !on;
     }
 
-    function finishOperation(operation) {
+    function finishOperation(operation, trackId) {
+      if (trackId && trackLoading[trackId] === operation) {
+        delete trackLoading[trackId];
+      }
       if (!operation) return;
       operation.finished = true;
       if (session.operations && session.operations[operation.kind] === operation) {
@@ -204,6 +378,11 @@
         fetchJassubFonts(plan),
         new Promise(resolve => { setTimeout(() => resolve([]), JASSUB_FONT_WAIT_MS); })
       ]);
+    }
+
+    function rawAssFor(trackId) {
+      const entry = trackId ? trackStore[trackId] : null;
+      return (entry && entry.kind === 'jassub' && entry.raw) ? entry.raw : '';
     }
 
     function activateJassubTrack(trackId, rawText) {
@@ -236,9 +415,13 @@
             if (session.generation === gen) jassubState.loading = false;
             return null;
           }
-          const activeRaw = jassubState.rawByTrack[state.activeSubtitle] || rawText;
-          const activeId = jassubState.rawByTrack[state.activeSubtitle] ? state.activeSubtitle : trackId;
-          if (!el.subtitleStage) return null;
+          const latestForActive = rawAssFor(state.activeSubtitle);
+          const activeRaw = latestForActive || rawText;
+          const activeId = latestForActive ? state.activeSubtitle : trackId;
+          if (!el.subtitleStage) {
+            jassubState.loading = false;
+            return null;
+          }
           if (!jassubState.canvas) {
             const canvas = document.createElement('canvas');
             canvas.className = 'jassub-canvas';
@@ -268,7 +451,7 @@
               return;
             }
             jassubState.ready = true;
-            const latestRaw = jassubState.rawByTrack[state.activeSubtitle];
+            const latestRaw = rawAssFor(state.activeSubtitle);
             if (latestRaw && state.activeSubtitle !== jassubState.activeTrackId) {
               jassubState.activeTrackId = state.activeSubtitle;
               inst.renderer.setTrack(latestRaw);
@@ -311,8 +494,9 @@
         if (kind.indexOf('subtitle:') === 0) session.cancel(kind);
       });
       $$('track', el.video).forEach(track => track.remove());
-      Object.keys(assTracks).forEach(key => { delete assTracks[key]; });
-      jassubState.rawByTrack = {};
+      Object.keys(trackStore).forEach(key => { delete trackStore[key]; });
+      Object.keys(trackErrors).forEach(key => { delete trackErrors[key]; });
+      Object.keys(trackLoading).forEach(key => { delete trackLoading[key]; });
       jassubState.fontsPromise = null;
       jassubState.fonts = [];
       jassubState.failed = false;
@@ -372,23 +556,6 @@
 
     function subtitleSignature(plan) {
       return plan.id + '\u0001' + state.subtitleTracks.map(track => track.id).join(',');
-    }
-
-    function activeSubtitleTrack() {
-      if (state.activeSubtitle && state.activeSubtitle !== 'off') {
-        const elements = $$('track', el.video);
-        for (let i = 0; i < elements.length; i++) {
-          if (elements[i].dataset.trackId === state.activeSubtitle && elements[i].track) {
-            if (elements[i].track.mode !== 'hidden') elements[i].track.mode = 'hidden';
-            return elements[i].track;
-          }
-        }
-      }
-      const tracks = el.video.textTracks;
-      for (let i = 0; i < tracks.length; i++) {
-        if (tracks[i].mode === 'hidden') return tracks[i];
-      }
-      return null;
     }
 
     function buildCueIndex(cues, isAss) {
@@ -451,6 +618,7 @@
     }
 
     function paintSpanNode(span) {
+      if (span.br) return document.createElement('br');
       let node = document.createTextNode(span.text || '');
       if (span.i) {
         const em = document.createElement('i');
@@ -481,10 +649,9 @@
       return node;
     }
 
-    function buildAssCueNode(cue) {
+    function buildCueNodeFromSpans(spans) {
       const line = document.createElement('div');
       line.className = 'subtitle-cue';
-      const spans = cue.spans || [];
       for (let i = 0; i < spans.length; i++) {
         line.appendChild(paintSpanNode(spans[i]));
       }
@@ -494,7 +661,7 @@
     function paintCues(cues, isAss) {
       let key = isAss ? 'ass:' : 'vtt:';
       for (let i = 0; i < cues.length; i++) {
-        const start = isAss ? cues[i].start : cues[i].startTime;
+        const start = typeof cues[i].start === 'number' ? cues[i].start : cues[i].startTime;
         const align = isAss ? (cues[i].align || 2) : 2;
         const posKey = isAss && cues[i].pos ? cues[i].pos.join(',') : '';
         key += start + '\u0001' + align + '\u0001' + posKey + '\u0001' + cues[i].text + '\u0002';
@@ -509,18 +676,23 @@
       for (let i = 0; i < cues.length; i++) {
         const cue = cues[i];
         if (!isAss) {
-          const line = document.createElement('div');
-          line.className = 'subtitle-cue';
-          if (typeof cue.getCueAsHTML === 'function') {
-            line.appendChild(cue.getCueAsHTML());
+          let line;
+          if (cue.spans && cue.spans.length) {
+            line = buildCueNodeFromSpans(cue.spans);
           } else {
-            line.textContent = cue.text;
+            line = document.createElement('div');
+            line.className = 'subtitle-cue';
+            if (typeof cue.getCueAsHTML === 'function') {
+              line.appendChild(cue.getCueAsHTML());
+            } else {
+              line.textContent = cue.text;
+            }
           }
           bottomFrag.appendChild(line);
           continue;
         }
 
-        const node = buildAssCueNode(cue);
+        const node = buildCueNodeFromSpans(cue.spans || []);
         if (cue.pos && stageFrag) {
           node.classList.add('subtitle-cue-pos');
           node.style.left = cue.pos[0] + '%';
@@ -550,9 +722,9 @@
       const baseTime = (typeof mediaTime === 'number' && isFinite(mediaTime))
         ? mediaTime : deps.displayTime();
       const at = baseTime - state.subtitleOffset / 1000;
-      const rawAss = !jassubState.failed && state.activeSubtitle &&
-        jassubState.rawByTrack[state.activeSubtitle];
-      if (rawAss) {
+      const entry = state.activeSubtitle && state.activeSubtitle !== 'off'
+        ? trackStore[state.activeSubtitle] : null;
+      if (entry && entry.kind === 'jassub' && !jassubState.failed && entry.raw) {
         if (state.lastCueKey !== '') {
           state.lastCueKey = '';
           el.subtitleLayer.replaceChildren();
@@ -562,9 +734,8 @@
         return;
       }
 
-      const ass = state.activeSubtitle && assTracks[state.activeSubtitle];
-      if (ass && ass.cues) {
-        if (!ass.cues.length) {
+      if (entry && entry.cues) {
+        if (!entry.cues.length) {
           if (state.lastCueKey !== '') {
             state.lastCueKey = '';
             el.subtitleLayer.replaceChildren();
@@ -572,21 +743,16 @@
           }
           return;
         }
-        paintCues(cuesAt(ass.cues, at, true), true);
+        const isAss = entry.kind === 'ass-json';
+        paintCues(cuesAt(entry.cues, at, true), isAss);
         return;
       }
 
-      const track = activeSubtitleTrack();
-      const cues = track && track.cues;
-      if (!cues || !cues.length) {
-        if (state.lastCueKey !== '') {
-          state.lastCueKey = '';
-          el.subtitleLayer.replaceChildren();
-          clearStageDom();
-        }
-        return;
+      if (state.lastCueKey !== '') {
+        state.lastCueKey = '';
+        el.subtitleLayer.replaceChildren();
+        clearStageDom();
       }
-      paintCues(cuesAt(cues, at, false), false);
     }
 
     function realign(currentTime) {
@@ -632,28 +798,11 @@
     }
 
     function applyActiveSubtitle() {
-      const elements = $$('track', el.video);
-      const textTracks = el.video.textTracks;
-      const usingJassub = !!(state.activeSubtitle && !jassubState.failed &&
-        jassubState.rawByTrack[state.activeSubtitle]);
-      const usingAss = usingJassub || !!(state.activeSubtitle && assTracks[state.activeSubtitle]);
-      let chosenTrack = null;
-      for (let i = 0; i < elements.length; i++) {
-        const elem = elements[i];
-        const track = elem.track || textTracks[i];
-        if (!track) continue;
-        const match = !usingAss && elem.dataset.trackId === state.activeSubtitle;
-        track.mode = match ? 'hidden' : 'disabled';
-        if (match) chosenTrack = track;
-      }
-      for (let i = 0; i < textTracks.length; i++) {
-        if (textTracks[i] !== chosenTrack && textTracks[i].mode !== 'disabled') {
-          textTracks[i].mode = 'disabled';
-        }
-      }
+      const rawAss = rawAssFor(state.activeSubtitle);
+      const usingJassub = !!(state.activeSubtitle && !jassubState.failed && rawAss);
       syncJassubCanvasVisibility();
       if (usingJassub) {
-        activateJassubTrack(state.activeSubtitle, jassubState.rawByTrack[state.activeSubtitle]);
+        activateJassubTrack(state.activeSubtitle, rawAss);
       } else if (jassubState.instance && jassubState.ready && jassubState.activeTrackId) {
         jassubState.activeTrackId = '';
         jassubState.lastAt = null;
@@ -663,29 +812,33 @@
       renderSubtitleFrame(undefined, true);
     }
 
-    function addSubtitleTrack(plan, track, attempt, healed) {
+    async function addSubtitleTrack(plan, track, attempt) {
       const operation = session.next('subtitle:' + track.id);
-      const element = document.createElement('track');
-      element.kind = 'subtitles';
-      element.label = track.label;
-      if (track.language) element.srclang = track.language;
-      element.src = API.subtitle + '?id=' + encodeURIComponent(plan.id) +
+      trackLoading[track.id] = operation;
+      delete trackErrors[track.id];
+      const url = API.subtitle + '?id=' + encodeURIComponent(plan.id) +
         '&track=' + encodeURIComponent(track.id) +
         (attempt ? '&retry=' + attempt : '');
-      element.dataset.trackId = track.id;
-      if (healed) element.dataset.healed = '1';
-      element.addEventListener('load', () => {
-        if (session.current(operation)) {
-          finishOperation(operation);
-          applyActiveSubtitle();
-        }
-      });
-      element.addEventListener('error', () => {
+      try {
+        const response = await fetch(url, {
+          credentials: 'same-origin',
+          headers: { Accept: 'text/vtt, text/plain;q=0.9, */*;q=0.5' },
+          signal: operation.signal
+        });
+        if (!session.current(operation)) return;
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const text = await response.text();
+        if (!session.current(operation)) return;
+        const cues = parseVttCues(text);
+        finishOperation(operation, track.id);
+        trackStore[track.id] = { kind: 'vtt', cues: cues, loaded: true };
+        applyActiveSubtitle();
+      } catch (err) {
         if (!session.current(operation)) return;
         const signature = state.subtitleSignature;
-        element.remove();
         if (attempt >= SUBTITLE_RETRIES.length) {
-          finishOperation(operation);
+          finishOperation(operation, track.id);
+          trackErrors[track.id] = (err && err.message) ? err.message : 'Load failed';
           if (state.activeSubtitle === track.id) {
             deps.showToast('Could not load ' + track.label + ' subtitles', 4000);
           }
@@ -693,19 +846,17 @@
         }
         const retry = setTimeout(() => {
           if (!session.current(operation) || state.subtitleSignature !== signature) return;
-          const already = $$('track', el.video)
-            .some(node => node.dataset.trackId === track.id);
-          if (already) return;
+          if (trackStore[track.id]) return;
           addSubtitleTrack(plan, track, attempt + 1);
-          applyActiveSubtitle();
         }, SUBTITLE_RETRIES[attempt]);
         operation.cleanups.push(() => clearTimeout(retry));
-      });
-      el.video.appendChild(element);
+      }
     }
 
     async function addAssJsonTrack(plan, track, attempt) {
       const operation = session.next('subtitle:' + track.id);
+      trackLoading[track.id] = operation;
+      delete trackErrors[track.id];
       const url = API.subtitle + '?id=' + encodeURIComponent(plan.id) +
         '&track=' + encodeURIComponent(track.id) + '&format=json' +
         (attempt ? '&retry=' + attempt : '');
@@ -720,8 +871,8 @@
         const data = await response.json();
         if (!session.current(operation)) return;
         if (data && Array.isArray(data.cues)) {
-          finishOperation(operation);
-          assTracks[track.id] = { cues: data.cues };
+          finishOperation(operation, track.id);
+          trackStore[track.id] = { kind: 'ass-json', cues: data.cues, loaded: true };
           applyActiveSubtitle();
           return;
         }
@@ -730,14 +881,14 @@
         if (!session.current(operation)) return;
         const signature = state.subtitleSignature;
         if (attempt >= SUBTITLE_RETRIES.length) {
-          finishOperation(operation);
-          // Fall back to standard WebVTT <track> if structured JSON failed.
+          finishOperation(operation, track.id);
+          // Fall back to fetched WebVTT cues if structured JSON failed.
           addSubtitleTrack(plan, track, 0);
           return;
         }
         const retry = setTimeout(() => {
           if (!session.current(operation) || state.subtitleSignature !== signature) return;
-          if (assTracks[track.id]) return;
+          if (trackStore[track.id]) return;
           addAssJsonTrack(plan, track, attempt + 1);
         }, SUBTITLE_RETRIES[attempt]);
         operation.cleanups.push(() => clearTimeout(retry));
@@ -749,6 +900,8 @@
         return addAssJsonTrack(plan, track, attempt);
       }
       const operation = session.next('subtitle:' + track.id);
+      trackLoading[track.id] = operation;
+      delete trackErrors[track.id];
       const url = API.subtitle + '?id=' + encodeURIComponent(plan.id) +
         '&track=' + encodeURIComponent(track.id) + '&format=ass' +
         (attempt ? '&retry=' + attempt : '');
@@ -767,13 +920,21 @@
         if (!session.current(operation)) return;
         if (contentType.indexOf('text/vtt') !== -1 ||
             (raw && raw.replace(/^\uFEFF/, '').trimStart().indexOf('WEBVTT') === 0)) {
-          finishOperation(operation);
-          addSubtitleTrack(plan, track, 0);
+          // Reuse this already-downloaded WebVTT payload without an extra request.
+          const cues = parseVttCues(raw);
+          finishOperation(operation, track.id);
+          trackStore[track.id] = { kind: 'vtt', cues: cues, loaded: true };
+          applyActiveSubtitle();
           return;
         }
         if (raw && (raw.indexOf('[Events]') !== -1 || raw.indexOf('Dialogue:') !== -1)) {
-          finishOperation(operation);
-          jassubState.rawByTrack[track.id] = raw;
+          finishOperation(operation, track.id);
+          trackStore[track.id] = {
+            kind: 'jassub',
+            raw: raw,
+            dialogueCount: countAssDialogues(raw),
+            loaded: true
+          };
           applyActiveSubtitle();
           return;
         }
@@ -782,13 +943,13 @@
         if (!session.current(operation)) return;
         const signature = state.subtitleSignature;
         if (attempt >= SUBTITLE_RETRIES.length) {
-          finishOperation(operation);
+          finishOperation(operation, track.id);
           addAssJsonTrack(plan, track, 0);
           return;
         }
         const retry = setTimeout(() => {
           if (!session.current(operation) || state.subtitleSignature !== signature) return;
-          if (jassubState.rawByTrack[track.id]) return;
+          if (trackStore[track.id]) return;
           addAssTrack(plan, track, attempt + 1);
         }, SUBTITLE_RETRIES[attempt]);
         operation.cleanups.push(() => clearTimeout(retry));
@@ -799,27 +960,23 @@
       const plan = state.playback;
       if (!plan) return;
 
-      if (state.subtitleSignature === subtitleSignature(plan) &&
-          ($$('track', el.video).length || Object.keys(assTracks).length ||
-           Object.keys(jassubState.rawByTrack).length)) {
+      if (state.subtitleSignature === subtitleSignature(plan)) {
         const activeId = state.activeSubtitle;
         const activeMeta = activeId && activeId !== 'off'
           ? state.subtitleTracks.find(item => item.id === activeId) : null;
         if (activeMeta && !activeMeta.burn_in_only) {
-          const domNodes = $$('track', el.video).filter(n => n.dataset.trackId === activeId);
-          const activeOp = session.operations['subtitle:' + activeId];
+          const entry = trackStore[activeId];
+          const usable = entry && (entry.kind !== 'jassub' || !jassubState.failed);
+          const activeOp = trackLoading[activeId];
           const loading = !!(activeOp && session.current(activeOp) && !activeOp.finished);
-          const hasAss = !!assTracks[activeId] || (!jassubState.failed && !!jassubState.rawByTrack[activeId]);
-          const hasHealthyDom = !force && domNodes.some(n =>
-            (n.readyState === 2 && ((n.track && n.track.cues && n.track.cues.length > 0) || n.dataset.healed === '1')) ||
-            (loading && n.readyState !== 3)
-          );
-          if (!hasHealthyDom && !hasAss && (!loading || force)) {
-            // Re-fetch a missing, wiped, stuck, or errored track on fallback/toggle instead of staying blank.
-            const wasLoadedEmpty = domNodes.some(n => n.readyState === 2 && (!n.track || !n.track.cues || !n.track.cues.length));
-            domNodes.forEach(n => n.remove());
+          if ((!usable || force) && (!loading || force)) {
+            if (force && entry && entry.loaded) {
+              // Data plane is decoupled from <video>; only re-render/re-apply on transport fallback.
+              applyActiveSubtitle();
+              return;
+            }
             if (isAssTrack(activeMeta)) addAssTrack(plan, activeMeta, 0);
-            else addSubtitleTrack(plan, activeMeta, 0, wasLoadedEmpty);
+            else addSubtitleTrack(plan, activeMeta, 0);
           }
         }
         applyActiveSubtitle();
@@ -1267,6 +1424,43 @@
       selectSubtitle(preferredSubtitle(state.subtitleTracks), true);
     }
 
+    function getDiagnostics(nowSec) {
+      const activeId = state.activeSubtitle;
+      const meta = activeId && activeId !== 'off'
+        ? state.subtitleTracks.find(item => item.id === activeId) : null;
+      const entry = activeId && activeId !== 'off' ? trackStore[activeId] : null;
+      const op = activeId ? trackLoading[activeId] : null;
+      const loading = !!(op && session.current(op) && !op.finished);
+      const subClock = Math.max(0, (nowSec || 0) - (state.subtitleOffset || 0) / 1000);
+      let cueCount = null;
+      let currentCue = null;
+      let nextCueStart = null;
+      if (entry && entry.kind === 'jassub') {
+        cueCount = typeof entry.dialogueCount === 'number' ? entry.dialogueCount : null;
+      } else if (entry && Array.isArray(entry.cues)) {
+        cueCount = entry.cues.length;
+        for (let i = 0; i < entry.cues.length; i++) {
+          const c = entry.cues[i];
+          if (c.start <= subClock && c.end > subClock) {
+            if (!currentCue) currentCue = { start: c.start, end: c.end };
+          } else if (c.start > subClock && (nextCueStart === null || c.start < nextCueStart)) {
+            nextCueStart = c.start;
+          }
+        }
+      }
+      return {
+        label: meta ? meta.label : (activeId === 'off' ? 'Off' : 'On'),
+        kind: entry ? entry.kind : '',
+        loaded: !!entry,
+        loading: loading,
+        error: activeId ? (trackErrors[activeId] || '') : '',
+        cueCount: cueCount,
+        clockSec: subClock,
+        currentCue: currentCue,
+        nextCueStart: nextCueStart
+      };
+    }
+
     return {
       clearTracks: clearSubtitleTracks,
       startTicker: startSubtitleTicker,
@@ -1276,6 +1470,7 @@
       renderFrame: renderSubtitleFrame,
       realign: realign,
       paintCues: paintCues,
+      getDiagnostics: getDiagnostics,
       trackPref: trackPref,
       writeTrackPref: writeTrackPref,
       forgetTrackPref: forgetTrackPref,

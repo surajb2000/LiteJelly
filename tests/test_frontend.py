@@ -411,7 +411,22 @@ def strip_js_keep_strings(source: str) -> str:
     while i < n:
         char = source[i]
         nxt = source[i + 1] if i + 1 < n else ""
-        if char == "/" and nxt == "/":
+        if char in ("'", '"'):
+            quote = char
+            out.append(char)
+            i += 1
+            while i < n:
+                ch = source[i]
+                out.append(ch)
+                if ch == "\\" and i + 1 < n:
+                    out.append(source[i + 1])
+                    i += 2
+                    continue
+                if ch == quote:
+                    i += 1
+                    break
+                i += 1
+        elif char == "/" and nxt == "/":
             while i < n and source[i] != "\n":
                 i += 1
         elif char == "/" and nxt == "*":

@@ -164,7 +164,7 @@ class TimelineTests(unittest.TestCase):
     def test_cues_are_fetched_in_the_files_own_timeline(self):
         # An offset in the URL is what tied the cue list to one restart and
         # forced a refetch on the next.
-        attach = body(self.subs, "function addSubtitleTrack", "el.video.appendChild")
+        attach = body(self.subs, "function addSubtitleTrack", "function addAssJsonTrack")
         self.assertIn("API.subtitle", attach)
         self.assertNotIn("offset=", attach)
 
@@ -199,7 +199,7 @@ class FailureTests(unittest.TestCase):
 
     def test_a_failed_track_is_retried(self):
         add = body(self.code, "function addSubtitleTrack", "function attachSubtitleTracks")
-        self.assertIn("addEventListener('error'", add)
+        self.assertIn("catch (err)", add)
         self.assertIn("SUBTITLE_RETRIES[attempt]", add)
         self.assertIn("addSubtitleTrack(plan, track, attempt + 1)", add)
 
@@ -208,17 +208,18 @@ class FailureTests(unittest.TestCase):
         self.assertIn("attempt >= SUBTITLE_RETRIES.length", add)
         self.assertIn("showToast", add)
 
-    def test_a_dead_track_element_is_replaced_not_reused(self):
-        # Re-enabling a track that failed loads nothing; only a new element
-        # fetches again.
-        add = body(self.code, "function addSubtitleTrack", "function attachSubtitleTracks")
-        self.assertIn("element.remove()", add)
+    def test_a_failed_track_clears_loading_state_for_retry(self):
+        # A finished/exhausted operation must be released so toggling or
+        # re-attaching retries instead of staying stuck in a loading state.
+        add = body(self.code, "function addSubtitleTrack", "function addAssJsonTrack")
+        exhausted = body(add, "if (attempt >= SUBTITLE_RETRIES.length)", "return;")
+        self.assertIn("finishOperation(operation, track.id)", exhausted)
 
-    def test_the_retry_does_not_leave_two_copies(self):
+    def test_the_retry_does_not_overwrite_loaded_cues(self):
         # A rebuild can land while the retry is waiting; without this guard
-        # the browser ended up with two track elements for one track.
-        add = body(self.code, "function addSubtitleTrack", "function attachSubtitleTracks")
-        self.assertIn("node.dataset.trackId === track.id", add)
+        # a delayed retry would duplicate work over already loaded cues.
+        add = body(self.code, "function addSubtitleTrack", "function addAssJsonTrack")
+        self.assertIn("if (trackStore[track.id]) return;", add)
 
 
 class AssAndSyncTests(unittest.TestCase):

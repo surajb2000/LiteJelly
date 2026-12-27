@@ -63,11 +63,14 @@
     return { dropped: 0, total: 0 };
   }
 
-  function activeSubtitleDetails(video, state, nowSec) {
+  function activeSubtitleDetails(video, state, nowSec, getSubtitleDiagnostics) {
     if (state.burnSubtitle) {
       const burned = state.subtitleTracks.find(item => item.id === state.burnSubtitle);
       return {
         label: (burned ? burned.label : 'Embedded') + ' (burned in)',
+        kind: 'burn-in',
+        loading: false,
+        error: '',
         cueCount: null,
         activeCues: 0,
         domActiveCues: 0,
@@ -79,6 +82,9 @@
     if (!state.activeSubtitle || state.activeSubtitle === 'off') {
       return {
         label: 'Off',
+        kind: '',
+        loading: false,
+        error: '',
         cueCount: null,
         activeCues: 0,
         domActiveCues: 0,
@@ -87,49 +93,40 @@
         nextCueStart: null
       };
     }
-    const chosen = state.subtitleTracks.find(item => item.id === state.activeSubtitle);
-    const tracks = video && video.textTracks;
-    let cueCount = 0;
-    let activeCues = 0;
-    let domActiveCues = 0;
-    let currentCue = null;
-    let nextCueStart = null;
-    const subClock = Math.max(0, nowSec - (state.subtitleOffset || 0) / 1000);
-    if (tracks) {
-      for (let i = 0; i < tracks.length; i++) {
-        if (tracks[i].mode !== 'hidden') continue;
-        const cues = tracks[i].cues;
-        const domActive = tracks[i].activeCues;
-        domActiveCues = domActive ? domActive.length : 0;
-        cueCount = cues ? cues.length : 0;
-        if (cues) {
-          for (let j = 0; j < cues.length; j++) {
-            const cue = cues[j];
-            if (cue.startTime <= subClock && cue.endTime > subClock) {
-              activeCues += 1;
-              if (!currentCue) currentCue = { start: cue.startTime, end: cue.endTime };
-            } else if (cue.startTime > subClock &&
-              (nextCueStart === null || cue.startTime < nextCueStart)) {
-              nextCueStart = cue.startTime;
-            }
-          }
-        }
-        break;
+    if (typeof getSubtitleDiagnostics === 'function') {
+      const diag = getSubtitleDiagnostics(nowSec);
+      if (diag) {
+        return {
+          label: diag.label,
+          kind: diag.kind || '',
+          loading: !!diag.loading,
+          error: diag.error || '',
+          cueCount: diag.cueCount,
+          activeCues: diag.currentCue ? 1 : 0,
+          domActiveCues: diag.currentCue ? 1 : 0,
+          clockSec: diag.clockSec,
+          currentCue: diag.currentCue,
+          nextCueStart: diag.nextCueStart
+        };
       }
     }
+    const chosen = state.subtitleTracks.find(item => item.id === state.activeSubtitle);
     return {
       label: chosen ? chosen.label : 'On',
-      cueCount: cueCount,
-      activeCues: activeCues,
-      domActiveCues: domActiveCues,
-      clockSec: subClock,
-      currentCue: currentCue,
-      nextCueStart: nextCueStart
+      kind: '',
+      loading: false,
+      error: '',
+      cueCount: null,
+      activeCues: 0,
+      domActiveCues: 0,
+      clockSec: Math.max(0, nowSec - (state.subtitleOffset || 0) / 1000),
+      currentCue: null,
+      nextCueStart: null
     };
   }
 
   function createPlayerStats(deps) {
-    const { el, state, transport, $, displayTime, displayDuration, formatTime, showToast } = deps;
+    const { el, state, transport, $, displayTime, displayDuration, formatTime, showToast, getSubtitleDiagnostics } = deps;
     let enabled = false;
     let timer = null;
 
@@ -448,10 +445,15 @@
       }
       addRow(grid, 'Audio', audioText);
 
-      const subInfo = activeSubtitleDetails(video, state, nowSec);
+      const subInfo = activeSubtitleDetails(video, state, nowSec, getSubtitleDiagnostics);
       let subText = subInfo.label;
+      if (subInfo.kind) subText += ' [' + subInfo.kind + ']';
       if (state.burnSubtitle) {
         subText += ' · burned @ ' + formatPreciseClock(nowSec, formatTime);
+      } else if (subInfo.error) {
+        subText += ' · error: ' + subInfo.error;
+      } else if (subInfo.loading) {
+        subText += ' · loading…';
       } else if (subInfo.clockSec !== null) {
         subText += ' · lookup ' + formatPreciseClock(subInfo.clockSec, formatTime) +
           ' (' + formatOffsetMs(state.subtitleOffset) + ')';

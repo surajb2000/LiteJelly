@@ -1682,6 +1682,7 @@
    const operation = playerSession.next('plan');
    mseTeardown();
    clearSubtitleTracks();
+   stopSubtitleTicker();
    el.video.pause();
    el.video.removeAttribute('src');
    cancelUpNext();
@@ -4291,11 +4292,15 @@
    });
   }
 
+ function getSubtitleDiagnostics(nowSec) {
+   return (subtitles && subtitles.getDiagnostics) ? subtitles.getDiagnostics(nowSec) : null;
+  }
+
  // The stats overlay is diagnostics-only, so its code loads on first use.
  function loadStats(then) {
    const s = document.createElement('script'); s.src = '/static/player-stats.js';
    s.onload = () => {
-    playerStats = window.LiteJelly.createPlayerStats({ el, state, transport, $, displayTime, displayDuration, formatTime, showToast });
+    playerStats = window.LiteJelly.createPlayerStats({ el, state, transport, $, displayTime, displayDuration, formatTime, showToast, getSubtitleDiagnostics });
     if (then) then(); else playerStats.syncVisibility();
    };
    document.head.appendChild(s);

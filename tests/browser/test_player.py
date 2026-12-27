@@ -1391,13 +1391,20 @@ class PlayerTests(unittest.TestCase):
             lambda route: route.fulfill(
                 status=200,
                 content_type="text/vtt; charset=utf-8",
-                body="WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nFallback cue\n",
+                body="WEBVTT\n\n00:00:00.000 --> 00:05:00.000\nFallback cue\n",
             ),
         )
         self.open_player()
-        # Must fall back straight to a WebVTT <track> rather than retrying for 46s.
-        expect(self.page.locator("#video-player track[data-track-id='ext:0']")).to_be_attached(timeout=4000)
+        # Must parse and reuse the already-downloaded WebVTT directly into JS memory
+        # with zero DOM <track> elements and zero 46s retry delay.
+        expect(self.page.locator("#subtitle-layer .subtitle-cue")).to_contain_text("Fallback cue", timeout=4000)
+        expect(self.page.locator("#video-player track")).to_have_count(0)
         expect(self.page.locator("#subtitle-stage canvas.jassub-canvas")).to_have_count(0)
+
+        # Calling video.load() (as happens on transport fallback) must NOT wipe cues.
+        self.page.evaluate("document.getElementById('video-player').load()")
+        self.page.wait_for_timeout(150)
+        expect(self.page.locator("#subtitle-layer .subtitle-cue")).to_contain_text("Fallback cue")
 
         # Verify startHlsStream attaches subtitles even when initial=false (HLS recovery path).
         attached = self.page.evaluate("""async () => {
@@ -1646,6 +1653,52 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(result["transport"], "classic")
         self.assertEqual(result["lastLandingTarget"], 1943.0)
         self.assertIn(True, result["attachCalls"])
+
+    def test_vtt_parser_handles_formatting_xss_video_load_and_stats(self):
+        vtt_body = (
+            "\ufeffWEBVTT\r\n\r\n"
+            "NOTE comment block\r\n\r\n"
+            "STYLE\r\n::cue { color: white; }\r\n\r\n"
+            "cue-1\r\n"
+            "00:00.000 --> 05:00.000 align:center\r\n"
+            "<v Speaker><i>Hello</i> &amp; <c.yellow><b>world</b></c>\r\n"
+            "<img src=x onerror=window.__xss=1>Line two\r\n\r\n"
+            "00:06:00.000 --> 00:06:10.000\r\n"
+            "Second cue\r\n"
+        )
+        self.playback_subtitles = [
+            {"id": "ext:0", "label": "English", "language": "en",
+             "kind": "external", "codec": "webvtt", "forced": False, "burn_in_only": False},
+        ]
+        self.page.route(
+            "**/api/subtitle?*",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="text/vtt; charset=utf-8",
+                body=vtt_body,
+            ),
+        )
+        self.open_player()
+        cue = self.page.locator("#subtitle-layer .subtitle-cue").first
+        expect(cue).to_contain_text("Hello & world", timeout=4000)
+        expect(cue).to_contain_text("Line two")
+        expect(cue.locator("i")).to_have_text("Hello")
+        expect(cue.locator("b")).to_have_text("world")
+        expect(cue.locator("br")).to_have_count(1)
+        expect(self.page.locator("#subtitle-layer img")).to_have_count(0)
+        self.assertIsNone(self.page.evaluate("window.__xss"))
+        expect(self.page.locator("#video-player track")).to_have_count(0)
+
+        # Calling video.load() must NOT lose cues.
+        self.page.evaluate("document.getElementById('video-player').load()")
+        self.page.wait_for_timeout(150)
+        expect(cue).to_contain_text("Hello & world")
+
+        # Stats overlay must read real JS-store cue count and format.
+        self.page.click("#btn-options")
+        self.page.click("#btn-stats")
+        expect(self.page.locator("#stats-grid")).to_contain_text("[vtt]", timeout=4000)
+        expect(self.page.locator("#stats-grid")).to_contain_text("(2 cues)")
 
 
 if __name__ == "__main__":

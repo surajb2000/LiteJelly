@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.0 — 2026-12-27
+- [Improvement] Subtitles are now kept reliably in memory instead of tied to the video element, so switching streams, seeking, or recovering from a connection hiccup never wipes or hides your subtitles.
+- [Improvement] The player Stats panel now displays the real subtitle format, loading state, errors, and total line count for every subtitle type.
+- [Bug] Fixed styled subtitles that actually contained standard web subtitles downloading the same file twice.
+- [Bug] Fixed a background timer leak when switching rapidly between episodes.
+
 ## 0.14.5 — 2026-12-27
 - [Bug] Fixed 5.1 surround-sound videos falling back to classic streaming because the audio channel layout was missing.
 - [Bug] Fixed stream fallback restarting videos from the beginning instead of keeping your resume point.
