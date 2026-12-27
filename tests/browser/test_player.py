@@ -1561,6 +1561,92 @@ class PlayerTests(unittest.TestCase):
         wrong_audio = [u for u in stream_reqs if "audio=0" in u]
         self.assertEqual(wrong_audio, [], f"Started stream on wrong audio track: {stream_reqs}")
 
+    def test_mse_fallback_preserves_resume_and_reattaches_subs(self):
+        self.open_player()
+        result = self.page.evaluate("""async () => {
+            if (!window.LiteJelly || !window.LiteJelly.createTransport) {
+                await new Promise((resolve, reject) => {
+                    const s = document.createElement('script');
+                    s.src = '/static/transport.js';
+                    s.onload = resolve;
+                    s.onerror = reject;
+                    document.head.appendChild(s);
+                });
+            }
+            const video = document.createElement('video');
+            const plan = {
+                id: 'vid-51',
+                mode: 'remux',
+                mime: 'video/mp4; codecs="hvc1.2.4.L120.B0, mp4a.40.2"',
+                url: '/media/transcode?id=vid-51',
+                hls_url: '',
+                native_seek: false,
+                exact_seek: true,
+                duration: 2400
+            };
+            const state = { playback: plan, transport: 'mse', offset: 0, mseFailures: 0, hlsFailures: 0 };
+            const session = {
+                active: true,
+                target: 1943.0,
+                next: () => ({ cleanups: [] }),
+                cancel: () => {},
+                current: () => true,
+                once: () => {}
+            };
+            const attachCalls = [];
+            let lastLandingTarget = null;
+            const prevMS = window.MediaSource;
+            const prevCreateObj = URL.createObjectURL;
+            const prevRevokeObj = URL.revokeObjectURL;
+            let bufListeners = {};
+            class FakeSourceBuffer {
+                addEventListener(ev, fn) { bufListeners[ev] = fn; }
+                removeEventListener() {}
+            }
+            class FakeMediaSource {
+                constructor() { this.readyState = 'open'; this.duration = 0; }
+                static isTypeSupported() { return true; }
+                addEventListener(ev, fn) { if (ev === 'sourceopen') setTimeout(fn, 0); }
+                addSourceBuffer() { throw new Error('force SourceBuffer error'); }
+            }
+            window.MediaSource = FakeMediaSource;
+            URL.createObjectURL = () => 'blob:fake';
+            URL.revokeObjectURL = () => {};
+            try {
+                const t = window.LiteJelly.createTransport({
+                    video,
+                    state,
+                    session,
+                    osdBadge: null,
+                    displayTime: () => 0, // Video element has not started yet (readyState 0).
+                    displayDuration: () => 2400,
+                    resolveLanding: async (p, target) => {
+                        lastLandingTarget = target;
+                        return { ss: String(target), landing: target, verified: true };
+                    },
+                    beginPlayback: () => {},
+                    attachSubtitleTracks: force => { attachCalls.push(!!force); },
+                    describePipeline: () => '',
+                    onRealign: () => {},
+                    showBuffering: () => {},
+                    showToast: () => {}
+                });
+                await t.load(1943.0, true, false);
+                await new Promise(r => setTimeout(r, 30));
+                // Trigger fallback when video.currentTime is 0 and session.target is 1943.0.
+                t.handleError(4);
+                await new Promise(r => setTimeout(r, 30));
+                return { transport: state.transport, lastLandingTarget, attachCalls };
+            } finally {
+                window.MediaSource = prevMS;
+                URL.createObjectURL = prevCreateObj;
+                URL.revokeObjectURL = prevRevokeObj;
+            }
+        }""")
+        self.assertEqual(result["transport"], "classic")
+        self.assertEqual(result["lastLandingTarget"], 1943.0)
+        self.assertIn(True, result["attachCalls"])
+
 
 if __name__ == "__main__":
     unittest.main()

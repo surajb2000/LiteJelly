@@ -663,7 +663,7 @@
       renderSubtitleFrame(undefined, true);
     }
 
-    function addSubtitleTrack(plan, track, attempt) {
+    function addSubtitleTrack(plan, track, attempt, healed) {
       const operation = session.next('subtitle:' + track.id);
       const element = document.createElement('track');
       element.kind = 'subtitles';
@@ -673,6 +673,7 @@
         '&track=' + encodeURIComponent(track.id) +
         (attempt ? '&retry=' + attempt : '');
       element.dataset.trackId = track.id;
+      if (healed) element.dataset.healed = '1';
       element.addEventListener('load', () => {
         if (session.current(operation)) {
           finishOperation(operation);
@@ -794,7 +795,7 @@
       }
     }
 
-    function attachSubtitleTracks() {
+    function attachSubtitleTracks(force) {
       const plan = state.playback;
       if (!plan) return;
 
@@ -808,13 +809,17 @@
           const domNodes = $$('track', el.video).filter(n => n.dataset.trackId === activeId);
           const activeOp = session.operations['subtitle:' + activeId];
           const loading = !!(activeOp && session.current(activeOp) && !activeOp.finished);
-          const hasHealthyDom = domNodes.some(n => n.readyState === 2 || (loading && n.readyState !== 3));
           const hasAss = !!assTracks[activeId] || (!jassubState.failed && !!jassubState.rawByTrack[activeId]);
-          if (!hasHealthyDom && !hasAss && !loading) {
-            // Re-fetch a missing, stuck, or errored track on toggle/recovery instead of staying blank.
+          const hasHealthyDom = !force && domNodes.some(n =>
+            (n.readyState === 2 && ((n.track && n.track.cues && n.track.cues.length > 0) || n.dataset.healed === '1')) ||
+            (loading && n.readyState !== 3)
+          );
+          if (!hasHealthyDom && !hasAss && (!loading || force)) {
+            // Re-fetch a missing, wiped, stuck, or errored track on fallback/toggle instead of staying blank.
+            const wasLoadedEmpty = domNodes.some(n => n.readyState === 2 && (!n.track || !n.track.cues || !n.track.cues.length));
             domNodes.forEach(n => n.remove());
             if (isAssTrack(activeMeta)) addAssTrack(plan, activeMeta, 0);
-            else addSubtitleTrack(plan, activeMeta, 0);
+            else addSubtitleTrack(plan, activeMeta, 0, wasLoadedEmpty);
           }
         }
         applyActiveSubtitle();

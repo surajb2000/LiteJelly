@@ -418,13 +418,24 @@
       hls.plan = null;
     }
 
+    function safeResumeTime() {
+      if (video.readyState > 0 && video.currentTime > 0) return deps.displayTime();
+      return (session.target && session.target > 0) ? session.target : deps.displayTime();
+    }
+
     function teardown() {
       teardownHls();
       releaseHls();
-      session.cancel('stream');
       mse.serial++;
-      if (mse.reader) { try { mse.reader.cancel(); } catch (err) { /* already closed */ } }
+      const reader = mse.reader;
       mse.reader = null;
+      if (reader) {
+        try {
+          const cancelled = reader.cancel();
+          if (cancelled && typeof cancelled.catch === 'function') cancelled.catch(() => {});
+        } catch (err) { /* already closed */ }
+      }
+      session.cancel('stream');
       mse.queue = [];
       if (mse.buffer) {
         mse.buffer.removeEventListener('updateend', flush);
@@ -458,10 +469,10 @@
         } else if (ranges.start(0) < now - 5) {
           buffer.remove(0, now - 5);
         } else {
-          fallback('buffer quota exhausted', deps.displayTime());
+          fallback('buffer quota exhausted', safeResumeTime());
         }
       } catch (err) {
-        fallback('eviction failed: ' + (err && err.name), deps.displayTime());
+        fallback('eviction failed: ' + (err && err.name), safeResumeTime());
       }
     }
 
@@ -488,7 +499,7 @@
           evict(now);
           return;
         }
-        fallback('append failed: ' + (err && err.name), deps.displayTime());
+        fallback('append failed: ' + (err && err.name), safeResumeTime());
       }
     }
 
@@ -663,7 +674,10 @@
         return;
       }
       if (serial !== mse.serial) {
-        try { response.body.cancel(); } catch (err) { /* ignore */ }
+        try {
+          const cancelled = response.body.cancel();
+          if (cancelled && typeof cancelled.catch === 'function') cancelled.catch(() => {});
+        } catch (err) { /* ignore */ }
         return;
       }
       const reader = response.body.getReader();
@@ -751,7 +765,7 @@
     }
 
     function onBufferError() {
-      fallback('SourceBuffer error', deps.displayTime());
+      fallback('SourceBuffer error', safeResumeTime());
     }
 
     function watchStall() {
@@ -823,11 +837,11 @@
       const operation = session.next('source');
       if (supported(plan)) {
         state.transport = 'mse';
-        loadMse(resumeAt, true, false, operation).then(() => syncBadgeTooltip(plan));
+        loadMse(resumeAt, true, false, operation, true).then(() => syncBadgeTooltip(plan));
       } else {
         state.transport = 'classic';
         deps.showToast('Switched to classic streaming', 3000);
-        loadClassic(resumeAt, false, operation).then(() => syncBadgeTooltip(plan));
+        loadClassic(resumeAt, false, operation, true).then(() => syncBadgeTooltip(plan));
       }
     }
 
@@ -884,12 +898,13 @@
         showBuffering: deps.showBuffering,
         showToast: deps.showToast,
         displayTime: deps.displayTime,
+        safeResumeTime: safeResumeTime,
         onRealign: deps.onRealign,
         onHlsLevels: deps.onHlsLevels
       });
     }
 
-    async function loadClassic(target, forward, operation) {
+    async function loadClassic(target, forward, operation, reattachSubs) {
       const plan = state.playback;
       const point = await deps.resolveLanding(plan, target, forward, operation.signal);
       if (!session.current(operation) || state.playback !== plan) return;
@@ -898,11 +913,11 @@
       metrics.appliedOffset = point.landing;
       video.src = streamUrl(plan, point.ss);
       deps.beginPlayback(video, operation);
-      deps.attachSubtitleTracks();
+      deps.attachSubtitleTracks(!!reattachSubs);
       if (deps.onRealign) deps.onRealign();
     }
 
-    async function loadMse(target, initial, forward, operation) {
+    async function loadMse(target, initial, forward, operation, reattachSubs) {
       const plan = state.playback;
       state.offset = 0;
       if (!initial && active()) {
@@ -920,7 +935,7 @@
       if (!session.current(operation) || state.playback !== plan) return;
       openMse(plan, point, target);
       deps.beginPlayback(video, operation);
-      deps.attachSubtitleTracks();
+      deps.attachSubtitleTracks(!!reattachSubs);
     }
 
     function fallback(reason, resumeAt) {
@@ -935,7 +950,7 @@
       if (!plan) return;
       session.target = resumeAt;
       const operation = session.next('source');
-      loadClassic(resumeAt, false, operation).then(() => syncBadgeTooltip(plan));
+      loadClassic(resumeAt, false, operation, true).then(() => syncBadgeTooltip(plan));
     }
 
     async function load(time, initial, forward) {
@@ -992,11 +1007,11 @@
 
     function handleError(errorCode) {
       if (state.transport === 'hls') {
-        fallbackFromHls('media error ' + errorCode, deps.displayTime());
+        fallbackFromHls('media error ' + errorCode, safeResumeTime());
         return true;
       }
       if (state.transport !== 'mse') return false;
-      fallback('media error ' + errorCode, deps.displayTime());
+      fallback('media error ' + errorCode, safeResumeTime());
       return true;
     }
 

@@ -2437,8 +2437,8 @@
    if (subtitles) subtitles.placeLayer();
   }
 
- function attachSubtitleTracks() {
-   if (subtitles) subtitles.attachTracks();
+ function attachSubtitleTracks(force) {
+   if (subtitles) subtitles.attachTracks(force);
   }
 
  function renderSubtitleFrame() {

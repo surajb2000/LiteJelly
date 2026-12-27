@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.14.5 — 2026-12-27
+- [Bug] Fixed 5.1 surround-sound videos falling back to classic streaming because the audio channel layout was missing.
+- [Bug] Fixed stream fallback restarting videos from the beginning instead of keeping your resume point.
+- [Bug] Fixed subtitles disappearing after a stream fallback even though the track was selected.
+- [Bug] Fixed a background abort error when switching away from a buffered stream.
+
 ## 0.14.4 — 2026-12-27
 - [Bug] Fixed episodes sometimes repeating the first 1–2 seconds multiple times when opening or clicking Play Next.
 - [Bug] Switching to your saved audio language now happens before playback starts instead of restarting right after the episode begins.

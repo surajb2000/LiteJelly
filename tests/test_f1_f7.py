@@ -93,6 +93,7 @@ class F1CapabilitiesTests(unittest.TestCase):
         )
         self.assertNotIn("-ac", surround_51)
         self.assertIn("384k", surround_51)
+        self.assertIn("aformat=channel_layouts=5.1", surround_51[surround_51.index("-af") + 1])
 
         surround_71 = _stream_audio_args(
             plan, settings, False, 0.0, "off", preserve_channels=True, source_channels=8,
@@ -100,6 +101,30 @@ class F1CapabilitiesTests(unittest.TestCase):
         ac_idx = surround_71.index("-ac")
         self.assertEqual(surround_71[ac_idx + 1], "6")
         self.assertIn("384k", surround_71)
+        self.assertIn("aformat=channel_layouts=5.1", surround_71[surround_71.index("-af") + 1])
+
+        import shutil
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+            with tempfile.TemporaryDirectory() as tmp:
+                src = Path(tmp) / "src.mkv"
+                out = Path(tmp) / "out.mp4"
+                subprocess.run([
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                    "-c:a", "eac3", "-ac", "6", "-b:a", "192k", str(src),
+                ], check=True)
+                subprocess.run([
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
+                    "-i", str(src), *surround_51, "-movflags", "empty_moov+frag_keyframe", str(out),
+                ], check=True)
+                probe = subprocess.run([
+                    "ffprobe", "-v", "error", "-show_entries", "stream=channels,channel_layout",
+                    "-of", "csv=p=0", str(out),
+                ], capture_output=True, text=True, check=True)
+                self.assertEqual(probe.stdout.strip(), "6,5.1")
 
     def test_st2_scan_coalescing_and_st3_ext_proxy_cap(self):
         import threading

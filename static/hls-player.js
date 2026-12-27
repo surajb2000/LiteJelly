@@ -153,6 +153,7 @@
         showBuffering: ctx.showBuffering,
         showToast: ctx.showToast,
         displayTime: ctx.displayTime,
+        safeResumeTime: ctx.safeResumeTime,
         onRealign: ctx.onRealign,
         onHlsLevels: ctx.onHlsLevels
       });
@@ -266,13 +267,14 @@
           }
           return;
         }
+        const resumeAt = typeof ctx.safeResumeTime === 'function' ? ctx.safeResumeTime() : ctx.displayTime();
         if (status === 410) {
-          recoverHls(ctx.displayTime(), 'HLS session ended early');
+          recoverHls(resumeAt, 'HLS session ended early');
           return;
         }
         if (data.details === 'bufferIncompatibleCodecsError' ||
             data.details === 'manifestIncompatibleCodecsError') {
-          ctx.fallbackFromHls('HLS ' + data.details, ctx.displayTime());
+          ctx.fallbackFromHls('HLS ' + data.details, resumeAt);
           return;
         }
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
@@ -293,7 +295,7 @@
           inst.startLoad();
           return;
         }
-        recoverHls(ctx.displayTime(), 'HLS ' + (data.details || 'error'));
+        recoverHls(resumeAt, 'HLS ' + (data.details || 'error'));
       });
 
       inst.loadSource(sessData.playlist_url);

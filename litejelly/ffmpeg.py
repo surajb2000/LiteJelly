@@ -974,6 +974,10 @@ def _stream_audio_args(plan: PlaybackPlan, settings, burning: bool,
     # Copied video keeps source timestamps while the audio is rebuilt,
     # so pad/trim the audio to stay locked to the video clock.
     filters = []
+    if preserve_channels and source_channels >= 6:
+        # Without an explicit layout, ffmpeg tags 6-channel AAC as channel_layout=unknown
+        # in fMP4 init segments, which can trigger MSE/HLS bufferAppendingError.
+        filters.append("aformat=channel_layouts=5.1")
     if audio_delay_ms > MIN_AUDIO_DELAY_MS:
         if not burning:
             filters.append("aresample=async=1")
