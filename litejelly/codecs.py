@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 # Codecs every mainstream browser can decode natively.
 DIRECT_VIDEO_CODECS = {"h264", "vp8", "vp9", "av1"}
 DIRECT_AUDIO_CODECS = {"aac", "mp3", "opus", "vorbis"}
-KNOWN_CLIENT_CAPS = frozenset({"hevc", "h10", "hdr", "ac3", "eac3", "s51"})
+KNOWN_CLIENT_CAPS = frozenset({"hevc", "hevc10", "h10", "hdr", "ac3", "eac3", "s51"})
 # Containers a browser will accept from a plain byte-range stream.
 DIRECT_CONTAINERS = {"mp4", "m4v", "webm"}
 
@@ -274,6 +274,14 @@ class MediaInfo:
         low_prof = self.profile.lower()
         low_pix = self.pix_fmt.lower()
         return "high 10" in low_prof or "high 4:2:2" in low_prof or "10" in low_pix or "12" in low_pix
+
+    @property
+    def is_10bit_hevc(self) -> bool:
+        if self.video_codec != "hevc":
+            return False
+        low_prof = self.profile.lower()
+        low_pix = self.pix_fmt.lower()
+        return "main 10" in low_prof or "10" in low_pix or "12" in low_pix
 
     def audio(self, index: int | None = None) -> AudioStream | None:
         """The requested track, or the one ffmpeg would pick on its own."""

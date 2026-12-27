@@ -71,6 +71,8 @@ def _audio_tracks(info: MediaInfo) -> list[dict]:
 
 def caps_from_query(query: dict) -> frozenset[str]:
     """Parse validated client capability flags from query parameters."""
+    if query.get("compat", [""])[0] == "1":
+        return frozenset()
     return parse_client_caps(query.get("caps", [""])[0])
 
 
@@ -81,12 +83,17 @@ def _selection(tools: FFmpegTools, config: Config, path: Path, query: dict
     quality = resolve_quality(query.get("quality", [""])[0])
     audio_index = _audio_index(info, query)
     audio_mode = _audio_mode(query)
-    caps = caps_from_query(query)
-    plan = tools.plan_playback(
-        info, config.allow_hevc_direct, quality, audio_index, audio_mode,
-        _audio_delay_ms(info, None, query), caps=caps,
-        auto_deinterlace=bool(getattr(config, "auto_deinterlace", False)),
-    )
+    compat = query.get("compat", [""])[0] == "1"
+    caps = frozenset() if compat else caps_from_query(query)
+    if compat and tools.available:
+        plan = PlaybackPlan("transcode", "encode", "encode",
+                            "Compatibility mode (H.264 + AAC)", False)
+    else:
+        plan = tools.plan_playback(
+            info, config.allow_hevc_direct, quality, audio_index, audio_mode,
+            _audio_delay_ms(info, None, query), caps=caps,
+            auto_deinterlace=bool(getattr(config, "auto_deinterlace", False)),
+        )
     return info, quality, audio_index, audio_mode, plan
 
 
@@ -105,6 +112,8 @@ def build_payload(tools: FFmpegTools, config: Config, video: Video, path: Path,
         params["audio"] = audio_index
     if audio_mode != "off":
         params["level"] = audio_mode
+    if query.get("compat", [""])[0] == "1":
+        params["compat"] = "1"
     caps = caps_from_query(query)
     if caps:
         params["caps"] = ",".join(sorted(caps))

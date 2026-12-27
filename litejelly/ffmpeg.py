@@ -516,8 +516,11 @@ class FFmpegTools:
         video_ok = info.video_codec in DIRECT_VIDEO_CODECS and (
             not info.is_10bit_h264 or "h10" in caps
         )
-        if not video_ok and info.video_codec == "hevc" and (allow_hevc_direct or "hevc" in caps):
-            video_ok = True
+        if not video_ok and info.video_codec == "hevc":
+            if info.is_10bit_hevc:
+                video_ok = allow_hevc_direct or "hevc10" in caps
+            else:
+                video_ok = allow_hevc_direct or "hevc" in caps or "hevc10" in caps
         # Don't direct-play/remux HDR video to an SDR client when we can tone-map it (XC2).
         hdr_needs_tonemap = False
         if video_ok and info.is_hdr and "hdr" not in caps:
@@ -557,7 +560,8 @@ class FFmpegTools:
             "Tone-mapped HDR to SDR" if hdr_needs_tonemap
             else ("Deinterlaced video" if deint_needs_encode
                   else ("Transcoded from 10-bit h264" if info.is_10bit_h264
-                        else f"Transcoded from {info.video_codec or 'unknown'}")),
+                        else ("Transcoded from 10-bit hevc" if info.is_10bit_hevc
+                              else f"Transcoded from {info.video_codec or 'unknown'}"))),
             False,
         )
 

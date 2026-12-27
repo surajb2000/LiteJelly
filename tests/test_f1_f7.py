@@ -21,9 +21,58 @@ class F1CapabilitiesTests(unittest.TestCase):
         return t
 
     def test_parse_client_caps_allowlists_and_normalizes(self):
-        caps = parse_client_caps("HEVC, h10, evil_flag, ac3, s51, hdr")
-        self.assertEqual(caps, frozenset({"hevc", "h10", "ac3", "s51", "hdr"}))
+        caps = parse_client_caps("HEVC, hevc10, h10, evil_flag, ac3, s51, hdr")
+        self.assertEqual(caps, frozenset({"hevc", "hevc10", "h10", "ac3", "s51", "hdr"}))
         self.assertEqual(parse_client_caps(""), frozenset())
+
+    def test_hevc_10bit_requires_hevc10_cap_not_8bit_hevc(self):
+        tools = self._tools()
+        hevc10 = MediaInfo(
+            probed=True, container="mkv", video_codec="hevc",
+            profile="Main 10", pix_fmt="yuv420p10le", audio_codec="aac",
+            audios=[AudioStream(index=1, codec="aac", channels=2, default=True)],
+        )
+        # 8-bit HEVC cap alone MUST NOT remux/copy 10-bit HEVC Main 10.
+        plan_8bit = tools.plan_playback(hevc10, caps=frozenset({"hevc"}))
+        self.assertEqual(plan_8bit.mode, "transcode")
+        self.assertIn("10-bit hevc", plan_8bit.reason)
+        # With explicit hevc10 cap, remux copy is allowed.
+        plan_10bit = tools.plan_playback(hevc10, caps=frozenset({"hevc", "hevc10"}))
+        self.assertEqual(plan_10bit.mode, "remux")
+        self.assertEqual(plan_10bit.video_action, "copy")
+        # 8-bit HEVC continues to work with either hevc or hevc10.
+        hevc8 = MediaInfo(
+            probed=True, container="mkv", video_codec="hevc",
+            profile="Main", pix_fmt="yuv420p", audio_codec="aac",
+            audios=[AudioStream(index=1, codec="aac", channels=2, default=True)],
+        )
+        self.assertEqual(tools.plan_playback(hevc8, caps=frozenset({"hevc"})).mode, "remux")
+
+    def test_compat_query_forces_h264_aac_transcode_and_propagates_param(self):
+        from litejelly import playback
+        from litejelly.config import Config
+        from litejelly.library import Video
+        tools = self._tools()
+        hevc = MediaInfo(
+            probed=True, container="mkv", video_codec="hevc",
+            profile="Main 10", pix_fmt="yuv420p10le", audio_codec="aac",
+            width=1920, height=1080, duration=60.0,
+            audios=[AudioStream(index=0, codec="aac", channels=2, default=True)],
+        )
+        tools.probe = lambda _path: hevc
+        cfg = Config()
+        cfg.allow_hevc_direct = True
+        video = types.SimpleNamespace(
+            id="v1", title="Test", name="Test", filename="test.mkv",
+            size=100, modified=0.0, extension="mkv", category="movies",
+        )
+        query = {"caps": ["hevc,hevc10"], "compat": ["1"]}
+        payload = playback.build_payload(tools, cfg, video, Path("test.mkv"), query)
+        self.assertEqual(payload["mode"], "transcode")
+        self.assertEqual(payload["video_action"], "encode")
+        self.assertEqual(payload["audio_action"], "encode")
+        self.assertIn("compat=1", payload["url"])
+        self.assertIn("compat=1", payload["hls_url"])
 
     def test_hevc_10bit_and_ac3_direct_play_when_client_declares_caps(self):
         tools = self._tools()

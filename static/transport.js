@@ -303,7 +303,7 @@
       instance: null, serial: 0, anchor: 0, minLocalStart: 0, maxLocalEnd: 0,
       lastData: 0, sessionRecoveries: 0, busyRetries: 0, recoverFn: null, native: false, plan: null
     };
-    const failureState = { videoId: '', hls: 0, mse: 0 };
+    const failureState = { videoId: '', hls: 0, mse: 0, transcodeRetryId: '' };
     const clock = {
       anchor: 0, bias: 0, lastCommittedMediaTime: 0,
       videoStartPts: null, audioStartPts: null, avDeltaMs: null
@@ -341,8 +341,19 @@
     function resetFailures() {
       failureState.hls = 0;
       failureState.mse = 0;
+      failureState.transcodeRetryId = '';
       state.hlsFailures = 0;
       state.mseFailures = 0;
+    }
+
+    const CODEC_ERROR_RE = /bufferAppendingError|bufferIncompatibleCodecsError|manifestIncompatibleCodecsError|SourceBuffer error|append failed|fragParsingError|MediaSource refused/i;
+
+    function shouldTranscodeFallback(plan, reason, opts) {
+      if (!plan || plan.ext_hls_vod || plan.native_seek) return false;
+      if (typeof deps.onCodecFallback !== 'function') return false;
+      if (plan.mode !== 'remux' && plan.video_action !== 'copy') return false;
+      if (failureState.transcodeRetryId === plan.id) return false;
+      return !!((opts && opts.codecError) || CODEC_ERROR_RE.test(String(reason || '')));
     }
 
     function syncFailureScope(videoId) {
@@ -924,10 +935,20 @@
       }
     }
 
-    function fallbackFromHls(reason, resumeAt) {
+    function fallbackFromHls(reason, resumeAt, opts) {
       if (state.transport !== 'hls') return;
       const plan = state.playback;
       const target = (typeof resumeAt === 'number' && resumeAt > 0) ? resumeAt : resumeTime();
+      if (shouldTranscodeFallback(plan, reason, opts)) {
+        failureState.transcodeRetryId = plan.id;
+        metrics.lastFallback = 'transcode: ' + (reason || 'codec error');
+        transition(STATES.FALLING_BACK, 'codec fallback -> transcode: ' + (reason || 'codec error'));
+        teardownHls();
+        releaseHls();
+        session.target = target;
+        deps.onCodecFallback(target, reason);
+        return;
+      }
       recordFailure('hls');
       metrics.lastFallback = reason || 'hls fallback';
       transition(STATES.FALLING_BACK, reason || 'hls fallback');
@@ -1049,10 +1070,19 @@
       deps.attachSubtitleTracks(!!reattachSubs);
     }
 
-    function fallback(reason, resumeAt) {
+    function fallback(reason, resumeAt, opts) {
       if (state.transport !== 'mse') return;
       const plan = state.playback;
       const target = (typeof resumeAt === 'number' && resumeAt > 0) ? resumeAt : resumeTime();
+      if (shouldTranscodeFallback(plan, reason, opts)) {
+        failureState.transcodeRetryId = plan.id;
+        metrics.lastFallback = 'transcode: ' + (reason || 'codec error');
+        transition(STATES.FALLING_BACK, 'codec fallback -> transcode: ' + (reason || 'codec error'));
+        teardown();
+        session.target = target;
+        deps.onCodecFallback(target, reason);
+        return;
+      }
       recordFailure('mse');
       metrics.lastFallback = reason || 'fallback';
       transition(STATES.FALLING_BACK, reason || 'mse fallback');

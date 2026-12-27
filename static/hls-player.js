@@ -25,6 +25,13 @@
       '&anchor=' + encodeURIComponent(anchor.toFixed(3));
   }
 
+  const CODEC_ERROR_DETAILS = {
+    bufferIncompatibleCodecsError: true,
+    manifestIncompatibleCodecsError: true,
+    bufferAppendingError: true,
+    fragParsingError: true
+  };
+
   function createHlsSourceAdapter(plan, ctx) {
     const isExternal = !!plan.ext_hls_vod;
     return {
@@ -306,9 +313,8 @@
           recoverHls(resumeAt, 'HLS session ended early');
           return;
         }
-        if (data.details === 'bufferIncompatibleCodecsError' ||
-            data.details === 'manifestIncompatibleCodecsError') {
-          ctx.fallbackFromHls('HLS ' + data.details, resumeAt);
+        if (CODEC_ERROR_DETAILS[data.details]) {
+          ctx.fallbackFromHls('HLS ' + data.details, resumeAt, { codecError: true });
           return;
         }
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {

@@ -1842,6 +1842,98 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(result["busyAttempts"], 2)
         self.assertEqual(result["busyRetriesAfterOk"], 0)
 
+    def test_phase3_codec_error_falls_back_to_transcode_once_and_probes_hevc10(self):
+        self.open_player()
+        result = self.page.evaluate("""async () => {
+            const loadScript = src => new Promise((resolve, reject) => {
+                const s = document.createElement('script');
+                s.src = src;
+                s.onload = resolve;
+                s.onerror = reject;
+                document.head.appendChild(s);
+            });
+            if (!window.LiteJelly || !window.LiteJelly.createTransport) await loadScript('/static/transport.js');
+            if (!window.LiteJelly || !window.LiteJelly.startHlsStream) await loadScript('/static/hls-player.js');
+            const video = document.createElement('video');
+            Object.defineProperty(video, 'readyState', { value: 0, configurable: true });
+            Object.defineProperty(video, 'currentTime', { value: 0, writable: true, configurable: true });
+            const remuxPlan = {
+                id: 'vid-hevc10', mode: 'remux', video_action: 'copy',
+                mime: 'video/mp4; codecs="hvc1.2.4.L120.B0, mp4a.40.2"',
+                url: '/media/transcode?id=vid-hevc10',
+                hls_url: '/media/hls/session?id=vid-hevc10',
+                native_seek: false, exact_seek: true, duration: 1200
+            };
+            const state = { playback: remuxPlan, transport: 'hls', offset: 0, restartAt: null, pendingSeek: null, hlsFailures: 0, mseFailures: 0 };
+            const session = {
+                active: true, target: 315.0,
+                next: kind => ({ kind, cleanups: [] }),
+                cancel: () => {}, current: () => true, once: () => {}
+            };
+            const codecFallbacks = [];
+            const prevHls = window.Hls;
+            const prevMS = window.MediaSource;
+            const prevFetch = window.fetch;
+            const prevCreateObj = URL.createObjectURL;
+            const prevRevokeObj = URL.revokeObjectURL;
+            const handlers = {};
+            const fakeHls = function () {};
+            fakeHls.isSupported = () => true;
+            fakeHls.Events = { MANIFEST_PARSED: 'MANIFEST_PARSED', LEVEL_UPDATED: 'LEVEL_UPDATED', FRAG_LOADED: 'FRAG_LOADED', ERROR: 'ERROR' };
+            fakeHls.ErrorTypes = { MEDIA_ERROR: 'mediaError', NETWORK_ERROR: 'networkError' };
+            fakeHls.prototype.on = function (ev, fn) { handlers[ev] = fn; };
+            fakeHls.prototype.loadSource = function () {};
+            fakeHls.prototype.attachMedia = function () {};
+            fakeHls.prototype.destroy = function () {};
+            window.Hls = fakeHls;
+            window.MediaSource = class {
+                static isTypeSupported() { return true; }
+                constructor() { this.readyState = 'open'; }
+                addEventListener() {}
+            };
+            URL.createObjectURL = () => 'blob:fake';
+            URL.revokeObjectURL = () => {};
+            window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, playlist_url: '/hls/x.m3u8', anchor: 0 }) });
+            try {
+                const t = window.LiteJelly.createTransport({
+                    video, state, session, osdBadge: null,
+                    displayTime: () => 0, displayDuration: () => 1200,
+                    resolveLanding: async (p, target) => ({ ss: String(target), landing: target, verified: true }),
+                    beginPlayback: () => {}, attachSubtitleTracks: () => {},
+                    describePipeline: () => '', onRealign: () => {},
+                    onCodecFallback: (at, reason) => { codecFallbacks.push({ at, reason }); },
+                    showBuffering: () => {}, showToast: () => {}
+                });
+                await t.load(315.0, true, false);
+                // Fatal bufferAppendingError on remux MUST escape straight to transcode with resumeTime intact.
+                handlers.ERROR({}, { fatal: true, type: 'mediaError', details: 'bufferAppendingError' });
+                const firstCount = codecFallbacks.length;
+                // Second codec error on the same video MUST NOT loop onCodecFallback.
+                state.transport = 'hls';
+                await t.load(315.0, false, false);
+                handlers.ERROR({}, { fatal: true, type: 'mediaError', details: 'bufferAppendingError' });
+                const secondCount = codecFallbacks.length;
+                // Transcode plan error must NOT call onCodecFallback.
+                const tcPlan = Object.assign({}, remuxPlan, { id: 'vid-tc', mode: 'transcode', video_action: 'encode' });
+                state.playback = tcPlan;
+                state.transport = 'hls';
+                await t.load(10.0, true, false);
+                handlers.ERROR({}, { fatal: true, type: 'mediaError', details: 'bufferAppendingError' });
+                return { codecFallbacks, firstCount, secondCount, afterTranscodeErr: codecFallbacks.length, lastTransport: state.transport };
+            } finally {
+                window.Hls = prevHls;
+                window.MediaSource = prevMS;
+                window.fetch = prevFetch;
+                URL.createObjectURL = prevCreateObj;
+                URL.revokeObjectURL = prevRevokeObj;
+            }
+        }""")
+        self.assertEqual(result["firstCount"], 1)
+        self.assertEqual(result["codecFallbacks"][0]["at"], 315.0)
+        self.assertIn("bufferAppendingError", result["codecFallbacks"][0]["reason"])
+        self.assertEqual(result["secondCount"], 1)
+        self.assertEqual(result["afterTranscodeErr"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

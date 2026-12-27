@@ -1651,6 +1651,7 @@
    if (level && level !== 'off') query += '&level=' + encodeURIComponent(level);
    const subtitle = extra && 'sub' in extra ? extra.sub : state.burnSubtitle;
    if (subtitle) query += '&sub=' + encodeURIComponent(subtitle);
+   if (extra && extra.compat) query += '&compat=1';
    const c = capsParam();
    if (c) query += '&caps=' + encodeURIComponent(c);
    return query;
@@ -1661,7 +1662,7 @@
    capsLoaded = 1;
    capsP = new Promise(r => { const s = document.createElement('script'); s.src = '/static/capabilities.js'; s.async = 1; s.onload = () => { const p = window.LiteJelly && window.LiteJelly.capsReady; if (p && p.then) p.then(r, r); else r(); }; s.onerror = r; document.head.appendChild(s); });
   }
-  try { const v = sessionStorage.getItem('litejelly_caps_v1') || ''; return v === 'none' ? '' : v; } catch (e) { return ''; }
+  try { const v = sessionStorage.getItem('litejelly_caps_v2') || ''; return v === 'none' ? '' : v; } catch (e) { return ''; }
  }
  if (window.requestIdleCallback) window.requestIdleCallback(capsParam); else setTimeout(capsParam, 400);
 
@@ -4391,6 +4392,10 @@
    describePipeline: describePipeline,
    onRealign: () => { if (subtitles && subtitles.realign) subtitles.realign(); },
    onHlsLevels: onHlsLevels,
+   onCodecFallback: (resumeAt) => {
+    showToast('Switching to compatible video mode\u2026', 3000);
+    restartStream({ compat: 1 }, resumeAt).catch(() => {});
+   },
    showBuffering: on => el.buffering.classList.toggle('hidden', !on),
    showToast: showToast
    });

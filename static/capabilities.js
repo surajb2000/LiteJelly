@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var CACHE_KEY = 'litejelly_caps_v1';
+  var CACHE_KEY = 'litejelly_caps_v2';
   var NONE_SENTINEL = 'none';
   var cachedRaw = null;
   var inflight = null;
@@ -59,6 +59,15 @@
     var video = document.createElement('video');
     var caps = [];
     if (canVideo(video, 'video/mp4; codecs="hvc1.1.6.L120.B0"')) { caps.push('hevc'); }
+    // Probe 10-bit HEVC Main 10 separately (including muxed AAC when MediaSource is present),
+    // because many browsers advertise 8-bit Main while rejecting Main 10 chunks in MSE/HLS.
+    var hevc10Mime = 'video/mp4; codecs="hvc1.2.4.L120.B0"';
+    var hevc10Muxed = 'video/mp4; codecs="hvc1.2.4.L120.B0, mp4a.40.2"';
+    var hevc10Ok = canVideo(video, hevc10Mime);
+    if (hevc10Ok && window.MediaSource && typeof MediaSource.isTypeSupported === 'function') {
+      try { hevc10Ok = MediaSource.isTypeSupported(hevc10Muxed); } catch (e) { hevc10Ok = false; }
+    }
+    if (hevc10Ok) { caps.push('hevc10'); }
     if (canVideo(video, 'video/mp4; codecs="avc1.6e0028"')) { caps.push('h10'); }
     try {
       if (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches) {
