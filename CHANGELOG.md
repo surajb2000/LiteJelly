@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.5 — 2026-12-27
+- [Improvement] When a direct-play video hits a decode or format error, LiteJelly now switches to compatible H.264/AAC streaming at your current resolution instead of dropping to 720p.
+- [Improvement] Consolidated internal stream recovery and failure tracking into a single owner for simpler, more predictable playback behavior.
+
 ## 0.15.4 — 2026-12-27
 - [Improvement] Redesigned the player Stats panel to be wider, cleaner, and strictly single-line with no text wrapping (hover any row to see the full details).
 - [Improvement] The Stats panel now clearly shows the subtitle format (such as ASS, SRT, WebVTT, or PGS), whether it is embedded or external, and the active renderer, along with separate State, Video, Audio, Buffer, Stream, Health, and Events rows.

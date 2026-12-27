@@ -128,9 +128,7 @@
     const hls = ctx.hls;
     const metrics = ctx.metrics;
     const adapter = createHlsSourceAdapter(plan, ctx);
-    const getResumeTime = typeof ctx.resumeTime === 'function'
-      ? ctx.resumeTime
-      : (typeof ctx.safeResumeTime === 'function' ? ctx.safeResumeTime : ctx.displayTime);
+    const getResumeTime = typeof ctx.resumeTime === 'function' ? ctx.resumeTime : ctx.displayTime;
 
     if (!initial && !ctx.forceRestart && ctx.hlsActive()) {
       if (adapter.seekLocal(target, hls, metrics, video)) return;
@@ -222,7 +220,6 @@
         showBuffering: ctx.showBuffering,
         showToast: ctx.showToast,
         displayTime: ctx.displayTime,
-        safeResumeTime: getResumeTime,
         resumeTime: getResumeTime,
         onTransition: ctx.onTransition,
         onRealign: ctx.onRealign,

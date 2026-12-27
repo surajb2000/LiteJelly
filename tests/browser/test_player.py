@@ -1591,7 +1591,7 @@ class PlayerTests(unittest.TestCase):
                 exact_seek: true,
                 duration: 2400
             };
-            const state = { playback: plan, transport: 'mse', offset: 0, mseFailures: 0, hlsFailures: 0 };
+            const state = { playback: plan, transport: 'mse', offset: 0 };
             const session = {
                 active: true,
                 target: 1943.0,
@@ -1734,7 +1734,7 @@ class PlayerTests(unittest.TestCase):
                 url: '/media/transcode?id=ep-b', hls_url: '/media/hls/session?id=ep-b',
                 native_seek: false, exact_seek: true, duration: 1200
             };
-            const state = { playback: planA, transport: 'hls', offset: 0, restartAt: null, pendingSeek: null, hlsFailures: 0, mseFailures: 0 };
+            const state = { playback: planA, transport: 'hls', offset: 0, restartAt: null, pendingSeek: null };
             const opCancelLog = [];
             const session = {
                 active: true,
@@ -1791,18 +1791,20 @@ class PlayerTests(unittest.TestCase):
                     showToast: () => {}
                 });
                 await t.load(420.0, true, false);
-                const afterEpAFail = { hls: state.hlsFailures, mse: state.mseFailures, transport: state.transport, resume: t.resumeTime() };
-                // Simulate second HLS failure on ep-a so it would have poisoned tab-global state.
-                state.hlsFailures = 2;
-                state.mseFailures = 2;
+                const fcA = t.getFailureCounts();
+                const afterEpAFail = { hls: fcA.hls, mse: fcA.mse, transport: state.transport, resume: t.resumeTime() };
+                // Trigger a second failure on ep-a through the real path.
+                state.transport = 'hls';
+                t.handleError(4);
                 // Now switch to ep-b: per-video budget MUST reset and pick HLS again.
                 state.playback = planB;
                 session.target = 10.0;
                 await t.load(10.0, true, false);
                 const diagB = t.getDiagnostics();
+                const fcB = t.getFailureCounts();
                 const afterEpB = {
-                    hls: state.hlsFailures,
-                    mse: state.mseFailures,
+                    hls: fcB.hls,
+                    mse: fcB.mse,
                     transport: state.transport,
                     phase: diagB.phase,
                     transitions: diagB.transitions.map(x => x.to)
@@ -1871,7 +1873,7 @@ class PlayerTests(unittest.TestCase):
                 hls_url: '/media/hls/session?id=vid-hevc10',
                 native_seek: false, exact_seek: true, duration: 1200
             };
-            const state = { playback: remuxPlan, transport: 'hls', offset: 0, restartAt: null, pendingSeek: null, hlsFailures: 0, mseFailures: 0 };
+            const state = { playback: remuxPlan, transport: 'hls', offset: 0, restartAt: null, pendingSeek: null };
             const session = {
                 active: true, target: 315.0,
                 next: kind => ({ kind, cleanups: [] }),
@@ -2002,7 +2004,7 @@ class PlayerTests(unittest.TestCase):
                 const refreshed = hlsState.lastData > 1000;
 
                 // Trigger a fatal fallback through createTransport and verify PII-free reportDiag payload.
-                const tState = { playback: plan, transport: 'hls', offset: 0, restartAt: null, pendingSeek: null, hlsFailures: 0, mseFailures: 0 };
+                const tState = { playback: plan, transport: 'hls', offset: 0, restartAt: null, pendingSeek: null };
                 const tSession = { active: true, target: 245.5, next: k => ({ kind: k, cleanups: [] }), cancel: () => {}, current: () => true, once: () => {} };
                 const t = window.LiteJelly.createTransport({
                     video, state: tState, session: tSession, osdBadge: null,

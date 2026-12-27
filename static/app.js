@@ -166,8 +166,6 @@
    pendingSeek: null,
    pendingForward: false,
    transport: 'direct',      // 'direct' | 'hls' | 'mse' | 'classic' for the current playback
-   hlsFailures: 0,
-   mseFailures: 0,
    osdTimer: null,
    pausedIdleTimer: null,
    stallTimer: null,
@@ -1680,7 +1678,6 @@
    loadVideoTiming(videoId);
    state.burnSubtitle = '';
    state.autoplayBlocked = false;
-   if (state.directFallbackId !== videoId) state.directFallbackId = '';
    const operation = playerSession.next('plan');
    mseTeardown();
    clearSubtitleTracks();
@@ -2168,11 +2165,6 @@
    } catch (err) { /* caller checks point.verified before stamping MSE */ }
   }
    return { landing: landing, ss: ss, verified: verified };
-  }
-
- function streamUrl(plan, ss) {
-   const separator = plan.url.indexOf('?') === -1 ? '?' : '&';
-   return plan.url + separator + 'ss=' + ss;
   }
 
  function syncPlayPauseIcon() {
@@ -3247,10 +3239,9 @@
  function toggleTransport() {
    const next = transportPreference() === 'classic' ? 'auto' : 'classic';
    try { localStorage.setItem('litejelly_transport', next); } catch (err) { /* private mode */ }
-   if (next === 'auto') {
-   if (transport && transport.resetFailures) transport.resetFailures();
-   else { state.hlsFailures = 0; state.mseFailures = 0; }
-  }
+   if (next === 'auto' && transport && transport.resetFailures) {
+    transport.resetFailures();
+   }
    updateTransportLabel();
    showToast(next === 'classic' ? 'Classic streaming' : 'Buffered streaming when possible', 2000);
    const plan = state.playback;
@@ -4268,10 +4259,10 @@
    if (!video.error || !state.playback) return;
    if (transport && transport.handleError(video.error.code)) return;
    if (state.ffmpegAvailable && state.playback.mode === 'direct' && !state.playback.is_extension
-       && state.directFallbackId !== state.playback.id && (video.error.code === 3 || video.error.code === 4)) {
-    state.directFallbackId = state.playback.id;
-    showToast('Retrying with compatibility mode\u2026', 3000);
-    selectQuality('720p');
+       && (video.error.code === 3 || video.error.code === 4)
+       && (!transport || transport.claimCompatRetry(state.playback.id))) {
+    showToast('Switching to compatible video mode\u2026', 3000);
+    restartStream({ compat: 1 }, displayTime()).catch(() => {});
     return;
    }
    const messages = {

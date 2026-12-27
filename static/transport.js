@@ -342,8 +342,16 @@
       failureState.hls = 0;
       failureState.mse = 0;
       failureState.transcodeRetryId = '';
-      state.hlsFailures = 0;
-      state.mseFailures = 0;
+    }
+
+    function claimCompatRetry(videoId) {
+      if (!videoId || failureState.transcodeRetryId === videoId) return false;
+      failureState.transcodeRetryId = videoId;
+      return true;
+    }
+
+    function getFailureCounts() {
+      return { hls: failureState.hls, mse: failureState.mse };
     }
 
     const CODEC_ERROR_RE = /bufferAppendingError|bufferIncompatibleCodecsError|manifestIncompatibleCodecsError|SourceBuffer error|append failed|fragParsingError|MediaSource refused/i;
@@ -365,13 +373,8 @@
     }
 
     function recordFailure(kind) {
-      if (kind === 'hls') {
-        failureState.hls = (failureState.hls || 0) + 1;
-        state.hlsFailures = (state.hlsFailures || 0) + 1;
-      } else if (kind === 'mse') {
-        failureState.mse = (failureState.mse || 0) + 1;
-        state.mseFailures = (state.mseFailures || 0) + 1;
-      }
+      if (kind === 'hls') failureState.hls = (failureState.hls || 0) + 1;
+      else if (kind === 'mse') failureState.mse = (failureState.mse || 0) + 1;
     }
 
     function resetClockMetrics(resetCommitted) {
@@ -440,7 +443,7 @@
 
     function supported(plan) {
       if (!plan || !plan.mime || plan.native_seek) return false;
-      if (state.mseFailures >= 2 || preference() === 'classic') return false;
+      if (failureState.mse >= 2 || preference() === 'classic') return false;
       if (!window.MediaSource || typeof MediaSource.isTypeSupported !== 'function') return false;
       if (!window.fetch || !window.ReadableStream || !window.URL || !URL.createObjectURL) return false;
       try { return MediaSource.isTypeSupported(plan.mime); } catch (err) { return false; }
@@ -454,7 +457,7 @@
 
     function hlsSupported(plan) {
       if (!plan || !plan.hls_url || plan.native_seek) return false;
-      if ((state.hlsFailures || 0) >= 2 || preference() === 'classic') return false;
+      if (failureState.hls >= 2 || preference() === 'classic') return false;
       return !!((window.MediaSource && window.fetch) || nativeHlsSupported());
     }
 
@@ -526,10 +529,6 @@
       return Math.max(0, deps.displayTime() || 0);
     }
 
-    function safeResumeTime() {
-      return resumeTime();
-    }
-
     function teardown() {
       teardownHls();
       releaseHls();
@@ -571,10 +570,10 @@
         } else if (ranges.start(0) < now - 5) {
           buffer.remove(0, now - 5);
         } else {
-          fallback('buffer quota exhausted', safeResumeTime());
+          fallback('buffer quota exhausted', resumeTime());
         }
       } catch (err) {
-        fallback('eviction failed: ' + (err && err.name), safeResumeTime());
+        fallback('eviction failed: ' + (err && err.name), resumeTime());
       }
     }
 
@@ -601,7 +600,7 @@
           evict(now);
           return;
         }
-        fallback('append failed: ' + (err && err.name), safeResumeTime());
+        fallback('append failed: ' + (err && err.name), resumeTime());
       }
     }
 
@@ -880,7 +879,7 @@
     }
 
     function onBufferError() {
-      fallback('SourceBuffer error', safeResumeTime());
+      fallback('SourceBuffer error', resumeTime());
     }
 
     function watchStall() {
@@ -1048,7 +1047,6 @@
         showBuffering: deps.showBuffering,
         showToast: deps.showToast,
         displayTime: deps.displayTime,
-        safeResumeTime: resumeTime,
         resumeTime: resumeTime,
         onTransition: transition,
         onRealign: deps.onRealign,
@@ -1177,11 +1175,11 @@
 
     function handleError(errorCode) {
       if (state.transport === 'hls') {
-        fallbackFromHls('media error ' + errorCode, safeResumeTime());
+        fallbackFromHls('media error ' + errorCode, resumeTime());
         return true;
       }
       if (state.transport !== 'mse') return false;
-      fallback('media error ' + errorCode, safeResumeTime());
+      fallback('media error ' + errorCode, resumeTime());
       return true;
     }
 
@@ -1273,6 +1271,8 @@
       load: load,
       resumeTime: resumeTime,
       resetFailures: resetFailures,
+      claimCompatRetry: claimCompatRetry,
+      getFailureCounts: getFailureCounts,
       setHlsLevel: setHlsLevel,
       effectiveTime: effectiveTime,
       handleEarlyEnd: handleEarlyEnd,
