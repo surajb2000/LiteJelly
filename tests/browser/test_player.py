@@ -2039,12 +2039,19 @@ class PlayerTests(unittest.TestCase):
         self.open_player()
         self.page.click("#btn-options")
         expect(self.page.locator("#options-menu")).to_be_visible()
-        # One-click speed selection via glide pill.
+        # Tooltip bubble stays hidden until hovering for the delay window.
+        expect(self.page.locator("#lj-tooltip")).to_be_hidden()
         self.page.locator("#opt-speed .opt-pill[data-value='1.5']").hover()
-        expect(self.page.locator("#options-info")).to_contain_text("1.5×")
+        expect(self.page.locator("#lj-tooltip")).to_be_visible(timeout=1500)
+        expect(self.page.locator("#lj-tooltip")).to_contain_text("1.5×")
         self.page.locator("#opt-speed .opt-pill[data-value='1.5']").click()
+        expect(self.page.locator("#lj-tooltip")).to_be_hidden()
         expect(self.page.locator("#opt-speed .opt-pill[data-value='1.5']")).to_have_attribute("aria-checked", "true")
         self.assertEqual(self.page.evaluate("document.getElementById('video-player').playbackRate"), 1.5)
+        # Shortcut keycap badge appears inside the bubble for Stats.
+        self.page.locator("#btn-stats").hover()
+        expect(self.page.locator("#lj-tooltip")).to_be_visible(timeout=1500)
+        expect(self.page.locator("#lj-tooltip .lj-tooltip-key")).to_have_text("I")
         # Picture framing pill switches object-fit directly.
         self.page.locator("#opt-aspect .opt-pill[data-value='cover']").click()
         expect(self.page.locator("#opt-aspect .opt-pill[data-value='cover']")).to_have_attribute("aria-checked", "true")

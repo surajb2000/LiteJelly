@@ -3690,7 +3690,7 @@
    el.optAspect = $('#opt-aspect');
    el.optLevel = $('#opt-level');
    el.optTransport = $('#opt-transport');
-   el.optionsInfo = $('#options-info');
+   el.ljTooltip = $('#lj-tooltip');
    el.btnStats = $('#btn-stats');
    el.playerStats = $('#player-stats');
    el.statsVerdict = $('#stats-verdict');
@@ -3742,16 +3742,86 @@
    });
   }
 
+ let tooltipTimer = null;
+ let tooltipTarget = null;
+ const TOOLTIP_DELAY_MS = 350;
+
+ function hideTooltip() {
+   clearTimeout(tooltipTimer);
+   tooltipTimer = null;
+   tooltipTarget = null;
+   if (!el.ljTooltip) return;
+   el.ljTooltip.classList.remove('is-visible');
+   el.ljTooltip.classList.add('hidden');
+   el.ljTooltip.setAttribute('aria-hidden', 'true');
+  }
+
+ function positionTooltip(anchor) {
+   const tip = el.ljTooltip;
+   if (!tip || !anchor) return;
+   const rect = anchor.getBoundingClientRect();
+   const tipRect = tip.getBoundingClientRect();
+   const pad = 8;
+   let left = rect.left + rect.width / 2 - tipRect.width / 2;
+   left = Math.max(pad, Math.min(left, window.innerWidth - tipRect.width - pad));
+   let top = rect.top - tipRect.height - pad;
+   if (top < pad) top = rect.bottom + pad;
+   tip.style.left = Math.round(left) + 'px';
+   tip.style.top = Math.round(top) + 'px';
+  }
+
+ function scheduleTooltip(anchor) {
+   const desc = anchor && anchor.dataset ? anchor.dataset.desc : '';
+   if (!desc || !el.ljTooltip) { hideTooltip(); return; }
+   if (tooltipTarget === anchor) return;
+   hideTooltip();
+   tooltipTarget = anchor;
+   tooltipTimer = setTimeout(() => {
+    if (!tooltipTarget || !document.contains(tooltipTarget) || !el.ljTooltip) return;
+    if (el.optionsMenu && el.optionsMenu.classList.contains('hidden')) { hideTooltip(); return; }
+    el.ljTooltip.replaceChildren();
+    el.ljTooltip.appendChild(document.createTextNode(desc));
+    const key = anchor.dataset.key;
+    if (key) {
+     const kbd = document.createElement('span');
+     kbd.className = 'lj-tooltip-key';
+     kbd.textContent = key;
+     el.ljTooltip.appendChild(kbd);
+    }
+    el.ljTooltip.classList.remove('hidden');
+    el.ljTooltip.setAttribute('aria-hidden', 'false');
+    positionTooltip(anchor);
+    requestAnimationFrame(() => {
+     if (tooltipTarget === anchor && el.ljTooltip) el.ljTooltip.classList.add('is-visible');
+    });
+   }, TOOLTIP_DELAY_MS);
+  }
+
  function bindOptionsInfo() {
-   if (!el.optionsMenu || !el.optionsInfo) return;
-   const fallback = 'Hover or focus an option to see what it does.';
-   const show = target => {
-    const src = target && target.closest ? target.closest('[data-desc]') : null;
-    el.optionsInfo.textContent = (src && src.dataset.desc) || fallback;
-   };
-   el.optionsMenu.addEventListener('mouseover', event => show(event.target));
-   el.optionsMenu.addEventListener('focusin', event => show(event.target));
-   el.optionsMenu.addEventListener('mouseleave', () => { el.optionsInfo.textContent = fallback; });
+   if (!el.optionsMenu || !el.ljTooltip) return;
+   const findTarget = node => (node && node.closest ? node.closest('[data-desc]') : null);
+   el.optionsMenu.addEventListener('mouseover', event => {
+    const src = findTarget(event.target);
+    if (src) scheduleTooltip(src);
+    else hideTooltip();
+   });
+   el.optionsMenu.addEventListener('mouseout', event => {
+    const next = findTarget(event.relatedTarget);
+    if (!next || !el.optionsMenu.contains(next)) hideTooltip();
+   });
+   el.optionsMenu.addEventListener('focusin', event => {
+    const src = findTarget(event.target);
+    if (src) scheduleTooltip(src);
+   });
+   el.optionsMenu.addEventListener('focusout', event => {
+    const next = findTarget(event.relatedTarget);
+    if (!next || !el.optionsMenu.contains(next)) hideTooltip();
+   });
+   el.optionsMenu.addEventListener('click', hideTooltip);
+   el.optionsMenu.addEventListener('scroll', hideTooltip, { passive: true });
+   el.optionsMenu.addEventListener('keydown', event => {
+    if (event.key === 'Escape') hideTooltip();
+   });
   }
 
  function refreshPillGliders(instant) {
@@ -4453,7 +4523,7 @@
    menus = window.LiteJelly.createMenuController({
    hostEl: el.player,
    showOSD: showOSD,
-   onCloseAll: closeSubtitleSearch
+   onCloseAll: () => { hideTooltip(); closeSubtitleSearch(); }
    });
    menus.register('subtitle', {
    menu: el.subtitleMenu, button: el.btnSubtitles,

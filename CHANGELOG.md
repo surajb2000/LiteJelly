@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.8 — 2026-12-27
+- [Improvement] Replaced the always-visible help line in the player Advanced menu with a floating hover tooltip bubble (appearing after a brief pause, with keyboard shortcut badges for Timing and Stats).
+
 ## 0.15.7 — 2026-12-27
 - [Bug] Fixed the Stats panel reporting an inflated audio/video offset on B-frame streams by accounting for MP4 edit lists (now showing the true decoded sync offset).
 - [Improvement] Removed remaining duplicate color-parsing and theme fallback code in favor of the shared UI helpers.
