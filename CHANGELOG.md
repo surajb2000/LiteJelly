@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.9 — 2026-12-27
+- [Feature] Expanded the player Advanced Streaming mode pill to Auto, HLS, MSE, and Classic so you can pick a specific delivery mode (with automatic fallback if a file does not support it).
+
 ## 0.15.8 — 2026-12-27
 - [Improvement] Replaced the always-visible help line in the player Advanced menu with a floating hover tooltip bubble (appearing after a brief pause, with keyboard shortcut badges for Timing and Stats).
 

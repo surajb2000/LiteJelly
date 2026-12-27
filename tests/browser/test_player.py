@@ -2056,6 +2056,60 @@ class PlayerTests(unittest.TestCase):
         self.page.locator("#opt-aspect .opt-pill[data-value='cover']").click()
         expect(self.page.locator("#opt-aspect .opt-pill[data-value='cover']")).to_have_attribute("aria-checked", "true")
         self.assertEqual(self.page.evaluate("document.getElementById('video-player').style.objectFit"), "cover")
+        # Streaming mode pill exposes Auto | HLS | MSE | Classic and persists selection.
+        self.page.locator("#opt-transport .opt-pill[data-value='mse']").click()
+        expect(self.page.locator("#opt-transport .opt-pill[data-value='mse']")).to_have_attribute("aria-checked", "true")
+        self.assertEqual(self.page.evaluate("localStorage.getItem('litejelly_transport')"), "mse")
+        self.page.locator("#opt-transport .opt-pill[data-value='hls']").click()
+        expect(self.page.locator("#opt-transport .opt-pill[data-value='hls']")).to_have_attribute("aria-checked", "true")
+        self.assertEqual(self.page.evaluate("localStorage.getItem('litejelly_transport')"), "hls")
+        # Verify transport.load() honors explicit 'mse' preference even when hls_url exists.
+        chosen = self.page.evaluate("""async () => {
+            if (!window.LiteJelly || !window.LiteJelly.createTransport) {
+                await new Promise((resolve, reject) => {
+                    const s = document.createElement('script');
+                    s.src = '/static/transport.js';
+                    s.onload = resolve;
+                    s.onerror = reject;
+                    document.head.appendChild(s);
+                });
+            }
+            const prevMS = window.MediaSource;
+            const prevCreateObj = URL.createObjectURL;
+            const prevRevokeObj = URL.revokeObjectURL;
+            window.MediaSource = class {
+                static isTypeSupported() { return true; }
+                constructor() { this.readyState = 'open'; }
+                addEventListener() {}
+            };
+            URL.createObjectURL = () => 'blob:fake';
+            URL.revokeObjectURL = () => {};
+            try {
+                localStorage.setItem('litejelly_transport', 'mse');
+                const plan = { id: 'mode-test', mode: 'remux', mime: 'video/mp4; codecs="avc1.4d401f, mp4a.40.2"', url: '/media/transcode?id=mode-test', hls_url: '/media/hls/session?id=mode-test', native_seek: false, exact_seek: true, duration: 120 };
+                const st = { playback: plan, transport: 'direct', offset: 0, restartAt: null, pendingSeek: null };
+                const sess = { active: true, target: 0, next: k => ({ kind: k, cleanups: [] }), cancel: () => {}, current: () => true, once: () => {} };
+                const t = window.LiteJelly.createTransport({
+                    video: document.createElement('video'), state: st, session: sess, osdBadge: null,
+                    displayTime: () => 0, displayDuration: () => 120,
+                    resolveLanding: async () => ({ ss: '0', landing: 0, verified: true }),
+                    beginPlayback: () => {}, attachSubtitleTracks: () => {},
+                    describePipeline: () => '', onRealign: () => {}, showBuffering: () => {}, showToast: () => {}
+                });
+                await t.load(0, true, false);
+                const mseChoice = st.transport;
+                localStorage.setItem('litejelly_transport', 'classic');
+                await t.load(0, true, false);
+                return { mseChoice, classicChoice: st.transport };
+            } finally {
+                localStorage.removeItem('litejelly_transport');
+                window.MediaSource = prevMS;
+                URL.createObjectURL = prevCreateObj;
+                URL.revokeObjectURL = prevRevokeObj;
+            }
+        }""")
+        self.assertEqual(chosen["mseChoice"], "mse")
+        self.assertEqual(chosen["classicChoice"], "classic")
         # Timing & Stats labels match the option label font scale cleanly.
         fonts = self.page.evaluate("""() => ({
             optLabel: getComputedStyle(document.querySelector('#options-menu .opt-label')).fontSize,

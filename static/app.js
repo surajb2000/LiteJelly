@@ -3243,26 +3243,35 @@
    showToast(state.aspect === 'contain' ? 'Fit screen' : 'Zoom to fill', 1500);
   }
 
+ const TRANSPORT_MODES = ['auto', 'hls', 'mse', 'classic'];
+ const TRANSPORT_LABELS = {
+   auto: 'Auto streaming (HLS \u2192 MSE \u2192 Classic)',
+   hls: 'HLS segmented streaming',
+   mse: 'MSE buffered streaming',
+   classic: 'Classic streaming'
+ };
+
  function updateTransportLabel() {
-   syncOptionPillGroup(el.optTransport, transportPreference() === 'classic' ? 'classic' : 'auto', false);
+   syncOptionPillGroup(el.optTransport, transportPreference(), false);
   }
 
  function setTransport(mode) {
-   const next = mode === 'classic' ? 'classic' : 'auto';
+   const next = TRANSPORT_MODES.indexOf(mode) !== -1 ? mode : 'auto';
    if (transportPreference() === next) return;
    try { localStorage.setItem('litejelly_transport', next); } catch (err) { /* private mode */ }
-   if (next === 'auto' && transport && transport.resetFailures) {
+   if (next !== 'classic' && transport && transport.resetFailures) {
     transport.resetFailures();
    }
    updateTransportLabel();
-   showToast(next === 'classic' ? 'Classic streaming' : 'Buffered streaming when possible', 2000);
+   showToast(TRANSPORT_LABELS[next] || 'Streaming updated', 2000);
    const plan = state.playback;
    if (plan && !plan.native_seek) startPlayback(plan, displayTime());
   }
 
  // Rescue switch for a device whose MediaSource misbehaves; Auto is the norm.
  function toggleTransport() {
-   setTransport(transportPreference() === 'classic' ? 'auto' : 'classic');
+   const idx = TRANSPORT_MODES.indexOf(transportPreference());
+   setTransport(TRANSPORT_MODES[(idx + 1) % TRANSPORT_MODES.length]);
   }
 
  // --- Keyboard / D-pad -------------------------------------------------
@@ -3732,7 +3741,7 @@
    syncOptionPillGroup(el.optSpeed, String(SPEEDS[state.speedIndex] || 1), instant);
    syncOptionPillGroup(el.optAspect, state.aspect || 'contain', instant);
    syncOptionPillGroup(el.optLevel, state.audioLevel || 'off', instant);
-   syncOptionPillGroup(el.optTransport, transportPreference() === 'classic' ? 'classic' : 'auto', instant);
+   syncOptionPillGroup(el.optTransport, transportPreference(), instant);
   }
 
  function bindOptionGroup(group, handler) {

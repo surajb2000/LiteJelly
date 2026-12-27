@@ -641,7 +641,7 @@ body.playing #topbar .main-nav{display:none;}
 [data-profile="tv"] .osd-bottom{padding:0 var(--safe-x) var(--safe-x);}
 [data-profile="tv"] .progress-bar{height:10px;}
 [data-profile="tv"] .progress-wrap{height:26px;}
-#options-menu{right:var(--safe-x);bottom:120px;min-width:340px;max-width:calc(100vw - var(--space-8));}
+#options-menu{right:var(--safe-x);bottom:120px;min-width:356px;max-width:calc(100vw - var(--space-8));}
 .opt-group{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:6px var(--space-3);}
 .opt-label{font-family:var(--font-stack);font-size:0.9rem;font-weight:500;color:var(--text-primary);white-space:nowrap;}
 .opt-pills{position:relative;display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:var(--radius-pill);background:var(--surface-low);border:1px solid var(--card-border);}

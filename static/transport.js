@@ -57,9 +57,13 @@
 
   window.addEventListener('pagehide', releaseHls);
 
+  const VALID_TRANSPORT_PREFS = { auto: true, hls: true, mse: true, classic: true };
+
   function preference() {
-    try { return localStorage.getItem('litejelly_transport') || 'auto'; }
-    catch (err) { return 'auto'; }
+    try {
+      const raw = String(localStorage.getItem('litejelly_transport') || 'auto').toLowerCase();
+      return VALID_TRANSPORT_PREFS[raw] ? raw : 'auto';
+    } catch (err) { return 'auto'; }
   }
 
   function streamUrl(plan, ss) {
@@ -1191,8 +1195,31 @@
         if (initial) {
           teardown();
           resetReconnect();
-          if (hlsSupported(plan)) state.transport = 'hls';
-          else state.transport = supported(plan) ? 'mse' : 'classic';
+          const pref = preference();
+          if (pref === 'classic') {
+            state.transport = 'classic';
+          } else if (pref === 'mse') {
+            if (supported(plan)) state.transport = 'mse';
+            else if (hlsSupported(plan)) {
+              state.transport = 'hls';
+              if (deps.showToast) deps.showToast('MSE unavailable for this file; using HLS', 2500);
+            } else {
+              state.transport = 'classic';
+              if (deps.showToast) deps.showToast('MSE unavailable for this file; using classic streaming', 2500);
+            }
+          } else if (pref === 'hls') {
+            if (hlsSupported(plan)) state.transport = 'hls';
+            else if (supported(plan)) {
+              state.transport = 'mse';
+              if (deps.showToast) deps.showToast('HLS unavailable for this file; using MSE', 2500);
+            } else {
+              state.transport = 'classic';
+              if (deps.showToast) deps.showToast('HLS unavailable for this file; using classic streaming', 2500);
+            }
+          } else {
+            if (hlsSupported(plan)) state.transport = 'hls';
+            else state.transport = supported(plan) ? 'mse' : 'classic';
+          }
         }
         if (state.transport === 'hls') await loadHls(target, initial, forward, operation);
         else if (state.transport === 'mse') await loadMse(target, initial, forward, operation);
