@@ -3014,7 +3014,7 @@
 
  function schedulePausedIdle() {
    clearPausedIdleTimer();
-   if (state.view !== 'PLAYER' || !el.video || !el.video.paused || !state.playback || state.scrubbing) return;
+   if (state.view !== 'PLAYER' || !el.video || !el.video.paused || !state.playback || state.scrubbing || searchPanelOpen()) return;
    state.pausedIdleTimer = setTimeout(showPausedIdleOverlay, PAUSED_IDLE_TIMEOUT);
   }
 
@@ -3025,15 +3025,16 @@
    el.subtitleLayer.classList.add('raised');
    clearTimeout(state.osdTimer);
    if (el.video && el.video.paused) schedulePausedIdle();
-   if (sticky) return;
+   if (sticky || searchPanelOpen()) return;
    state.osdTimer = setTimeout(() => {
-   if (!el.video.paused && !menusOpen() && !state.scrubbing) {
+   if (!el.video.paused && !menusOpen() && !searchPanelOpen() && !state.scrubbing) {
     hideOSD();
    }
    }, OSD_TIMEOUT);
   }
 
  function hideOSD() {
+   if (searchPanelOpen()) return;
    clearTimeout(state.osdTimer);
    state.osdTimer = null;
    state.lastPointerMove = 0;
@@ -3753,6 +3754,7 @@
 
  let tooltipTimer = null;
  let tooltipTarget = null;
+ let suppressFocusTooltip = false;
  const TOOLTIP_DELAY_MS = 350;
 
  function hideTooltip() {
@@ -3806,10 +3808,16 @@
    }, TOOLTIP_DELAY_MS);
   }
 
+ function isFocusVisible(node) {
+   if (!node || typeof node.matches !== 'function') return true;
+   try { return node.matches(':focus-visible'); } catch (err) { return true; }
+  }
+
  function bindOptionsInfo() {
    if (!el.optionsMenu || !el.ljTooltip) return;
    const findTarget = node => (node && node.closest ? node.closest('[data-desc]') : null);
    el.optionsMenu.addEventListener('mouseover', event => {
+    suppressFocusTooltip = false;
     const src = findTarget(event.target);
     if (src) scheduleTooltip(src);
     else hideTooltip();
@@ -3819,8 +3827,9 @@
     if (!next || !el.optionsMenu.contains(next)) hideTooltip();
    });
    el.optionsMenu.addEventListener('focusin', event => {
+    if (suppressFocusTooltip) return;
     const src = findTarget(event.target);
-    if (src) scheduleTooltip(src);
+    if (src && isFocusVisible(src)) scheduleTooltip(src);
    });
    el.optionsMenu.addEventListener('focusout', event => {
     const next = findTarget(event.relatedTarget);
@@ -3829,6 +3838,7 @@
    el.optionsMenu.addEventListener('click', hideTooltip);
    el.optionsMenu.addEventListener('scroll', hideTooltip, { passive: true });
    el.optionsMenu.addEventListener('keydown', event => {
+    suppressFocusTooltip = false;
     if (event.key === 'Escape') hideTooltip();
    });
   }
@@ -4553,7 +4563,12 @@
    });
    menus.register('options', {
    menu: el.optionsMenu, button: el.btnOptions,
-   render: () => requestAnimationFrame(() => syncOptionsMenu(true)),
+   firstFocusSelector: '.opt-pill, .popup-item',
+   render: () => {
+    suppressFocusTooltip = true;
+    hideTooltip();
+    requestAnimationFrame(() => syncOptionsMenu(true));
+   },
    stickyOSD: false
    });
    menus.register('timing', {

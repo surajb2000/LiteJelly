@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.11 — 2026-12-28
+- [Bug] Fixed the player controls and mouse cursor auto-hiding while scrolling through OpenSubtitles search results.
+- [Bug] Fixed the Advanced menu tooltip bubble popping up automatically right after opening the menu instead of waiting for you to hover or navigate with the keyboard.
+
 ## 0.15.10 — 2026-12-27
 - [Feature] OpenSubtitles search now highlights exact file-hash matches first, shows each subtitle's framerate (FPS), and warns when a subtitle's FPS does not match your video file.
 

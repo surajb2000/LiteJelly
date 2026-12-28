@@ -2039,7 +2039,8 @@ class PlayerTests(unittest.TestCase):
         self.open_player()
         self.page.click("#btn-options")
         expect(self.page.locator("#options-menu")).to_be_visible()
-        # Tooltip bubble stays hidden until hovering for the delay window.
+        # Programmatic focus on menu open must NOT auto-open the tooltip bubble.
+        self.page.wait_for_timeout(550)
         expect(self.page.locator("#lj-tooltip")).to_be_hidden()
         self.page.locator("#opt-speed .opt-pill[data-value='1.5']").hover()
         expect(self.page.locator("#lj-tooltip")).to_be_visible(timeout=1500)
@@ -2162,6 +2163,11 @@ class PlayerTests(unittest.TestCase):
         expect(self.page.locator("#search-status")).to_contain_text("video 23.976 fps")
         expect(self.page.locator(".search-result-badge")).to_have_text("Exact match")
         expect(self.page.locator(".search-result-warn")).to_contain_text("FPS mismatch (video 23.976)")
+        # Player OSD/cursor must NOT auto-hide while OpenSubtitles search overlay is open.
+        self.page.locator("#player").dispatch_event("mouseleave")
+        self.page.wait_for_timeout(200)
+        expect(self.page.locator("#osd")).not_to_have_class(re.compile(r"\bhidden\b"))
+        expect(self.page.locator("#player")).not_to_have_class(re.compile(r"\bidle\b"))
 
 
 if __name__ == "__main__":
