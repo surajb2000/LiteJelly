@@ -1272,7 +1272,37 @@
         count ? 'Subtitles, ' + count + ' available' : 'No subtitles available');
     }
 
+    function matchPreviousSubtitle(tracks, prevTrack) {
+      if (!prevTrack) return '';
+      const usable = tracks.filter(track => !track.burn_in_only);
+      if (!usable.length) return 'off';
+      const prevLang = (prevTrack.language || '').toLowerCase();
+      const prevLabel = (prevTrack.label || '').toLowerCase();
+      if (prevLabel) {
+        const exact = usable.find(track =>
+          (track.label || '').toLowerCase() === prevLabel &&
+          (!prevLang || (track.language || '').toLowerCase() === prevLang));
+        if (exact) return exact.id;
+      }
+      if (prevLang && prevLang !== 'und') {
+        const sameLang = usable.filter(track => (track.language || '').toLowerCase() === prevLang);
+        const exactForced = sameLang.filter(track => !!track.forced === !!prevTrack.forced);
+        const notForced = sameLang.filter(track => !track.forced);
+        const choice = exactForced[0] || notForced[0] || sameLang[0];
+        if (choice) return choice.id;
+      }
+      if (prevLabel) {
+        const byLabel = usable.find(track => (track.label || '').toLowerCase() === prevLabel);
+        if (byLabel) return byLabel.id;
+      }
+      return '';
+    }
+
     function buildSubtitleMenu(plan, autoSelect) {
+      const prevTracks = Array.isArray(state.subtitleTracks) ? state.subtitleTracks : [];
+      const prevActiveId = state.activeSubtitle;
+      const prevActive = prevActiveId && prevActiveId !== 'off'
+        ? prevTracks.find(track => track.id === prevActiveId) : null;
       state.subtitleTracks = Array.isArray(plan.subtitles) ? plan.subtitles : [];
       if (state.subtitleSignature && state.subtitleSignature !== subtitleSignature(plan)) {
         clearSubtitleTracks();
@@ -1280,6 +1310,10 @@
 
       if (autoSelect) {
         state.activeSubtitle = preferredSubtitle(state.subtitleTracks);
+      } else if (prevActiveId && prevActiveId !== 'off' &&
+                 !state.subtitleTracks.some(track => track.id === prevActiveId)) {
+        state.activeSubtitle = matchPreviousSubtitle(state.subtitleTracks, prevActive) ||
+          preferredSubtitle(state.subtitleTracks);
       }
 
       syncSubtitleButton();

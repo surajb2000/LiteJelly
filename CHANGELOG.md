@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.13 — 2026-12-28
+- [Bug] Fixed subtitles disappearing after switching extension stream servers — the player now automatically switches to the matching subtitle track on the new server (and keeps subtitles turned off if you had them off).
+
 ## 0.15.12 — 2026-12-28
 - [Feature] WebVTT and SRT subtitles now support screen positioning (line, position, alignment, regions, and `{\an1}`–`{\an9}` overrides), `<font color>` colors, background highlight colors, and basic `STYLE` color classes using the same layout engine as ASS subtitles.
 

@@ -2206,6 +2206,84 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(hl_cue.evaluate("el => [el.style.color, el.style.backgroundColor]"),
                          ["rgb(250, 204, 21)", "rgb(96, 165, 250)"])
 
+    def test_switching_extension_server_rebinds_subtitles_and_preserves_off(self):
+        from urllib.parse import parse_qs, urlparse
+
+        def make_ext_plan(server_id, label, subs):
+            plan = playback_plan({})
+            plan.update({
+                "id": "ext:demo:ep1", "title": "Demo Ep 1", "is_extension": True,
+                "url": ORIGIN + "/media/demo-" + server_id + ".mp4",
+                "native_seek": True, "exact_seek": True, "resume": {"position": 0},
+                "server": server_id, "server_label": label,
+                "servers": [{"id": "srv-a", "label": "Server A"}, {"id": "srv-b", "label": "Server B"}],
+                "qualities": [{"id": "Auto", "label": "Auto", "height": 1080}],
+                "quality": "Auto", "audio_type": "", "audio_versions": [],
+                "subtitles": subs,
+            })
+            return plan
+
+        plans = {
+            "srv-a": make_ext_plan("srv-a", "Server A", [
+                {"id": "extsub:0:0", "label": "English", "language": "en",
+                 "format": "vtt", "codec": "vtt", "is_ass": False, "burn_in_only": False},
+                {"id": "extsub:0:1", "label": "Spanish", "language": "es",
+                 "format": "vtt", "codec": "vtt", "is_ass": False, "burn_in_only": False},
+            ]),
+            "srv-b": make_ext_plan("srv-b", "Server B", [
+                {"id": "extsub:1:0", "label": "English", "language": "en",
+                 "format": "vtt", "codec": "vtt", "is_ass": False, "burn_in_only": False},
+                {"id": "extsub:1:1", "label": "Portuguese", "language": "pt",
+                 "format": "vtt", "codec": "vtt", "is_ass": False, "burn_in_only": False},
+                {"id": "extsub:1:2", "label": "Spanish", "language": "es",
+                 "format": "vtt", "codec": "vtt", "is_ass": False, "burn_in_only": False},
+            ]),
+        }
+        vtt_by_track = {
+            "extsub:0:0": "WEBVTT\n\n00:00.000 --> 05:00.000\nServer A English\n",
+            "extsub:0:1": "WEBVTT\n\n00:00.000 --> 05:00.000\nServer A Spanish\n",
+            "extsub:1:0": "WEBVTT\n\n00:00.000 --> 05:00.000\nServer B English\n",
+            "extsub:1:1": "WEBVTT\n\n00:00.000 --> 05:00.000\nServer B Portuguese\n",
+            "extsub:1:2": "WEBVTT\n\n00:00.000 --> 05:00.000\nServer B Spanish\n",
+        }
+        self.page.route("**/api/extensions/preferences*", lambda route: route.fulfill(json={"ok": True}))
+        self.page.route(
+            "**/api/playback?*",
+            lambda route: route.fulfill(
+                json=plans.get(parse_qs(urlparse(route.request.url).query).get("server", ["srv-a"])[0], plans["srv-a"])
+            ),
+        )
+        self.page.route(
+            "**/api/subtitle?*",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="text/vtt; charset=utf-8",
+                body=vtt_by_track[parse_qs(urlparse(route.request.url).query).get("track", [""])[0]],
+            ),
+        )
+        self.page.goto(ORIGIN + "/?watch=ext%3Ademo%3Aep1")
+        expect(self.page.locator("#subtitle-layer .subtitle-cue")).to_contain_text("Server A English", timeout=4000)
+
+        # User picks Spanish on Server A (extsub:0:1).
+        self.page.locator("#btn-subtitles").dispatch_event("click")
+        self.page.locator("#subtitle-menu button[data-track-id='extsub:0:1']").dispatch_event("click")
+        expect(self.page.locator("#subtitle-layer .subtitle-cue")).to_contain_text("Server A Spanish", timeout=4000)
+
+        # Switching to Server B re-binds to Spanish on Server B (extsub:1:2) instead of staying blank.
+        self.page.locator("#btn-server").dispatch_event("click")
+        self.page.locator("#server-menu button[data-server-id='srv-b']").dispatch_event("click")
+        expect(self.page.locator("#subtitle-layer .subtitle-cue")).to_contain_text("Server B Spanish", timeout=4000)
+        self.assertEqual(self.page.evaluate("window.fixturePlayer.state.activeSubtitle"), "extsub:1:2")
+
+        # Turning subtitles Off and switching back to Server A must keep them Off.
+        self.page.locator("#btn-subtitles").dispatch_event("click")
+        self.page.locator("#subtitle-menu button[data-track-id='off']").dispatch_event("click")
+        self.assertEqual(self.page.evaluate("window.fixturePlayer.state.activeSubtitle"), "off")
+        self.page.locator("#btn-server").dispatch_event("click")
+        self.page.locator("#server-menu button[data-server-id='srv-a']").dispatch_event("click")
+        self.page.wait_for_function("window.fixturePlayer.state.server === 'srv-a'")
+        self.assertEqual(self.page.evaluate("window.fixturePlayer.state.activeSubtitle"), "off")
+
 
 if __name__ == "__main__":
     unittest.main()
