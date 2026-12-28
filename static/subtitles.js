@@ -15,6 +15,108 @@
     green: '#4ade80', red: '#f87171', magenta: '#e879f9', blue: '#60a5fa',
     black: '#000000'
   };
+
+  function safeSubtitleColor(raw) {
+    const val = String(raw || '').trim().toLowerCase();
+    if (!val) return '';
+    if (Object.prototype.hasOwnProperty.call(VTT_COLORS, val)) return VTT_COLORS[val];
+    if (/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(val)) return val;
+    return '';
+  }
+
+  function parseVttStyleMap(blocks) {
+    const styles = Object.create(null);
+    for (let i = 0; i < blocks.length; i++) {
+      const text = blocks[i].trim();
+      if (text.indexOf('STYLE') !== 0) continue;
+      const body = text.slice(5);
+      const ruleRe = /::cue\(\.([a-zA-Z0-9_-]+)\)\s*\{([^}]*)\}/g;
+      let m;
+      while ((m = ruleRe.exec(body)) !== null) {
+        const cls = m[1].toLowerCase();
+        const decls = m[2];
+        const colorM = decls.match(/(?:^|;)\s*color\s*:\s*([^;]+)/i);
+        const bgM = decls.match(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/i);
+        const color = colorM ? safeSubtitleColor(colorM[1]) : '';
+        const bg = bgM ? safeSubtitleColor(bgM[1]) : '';
+        if (color || bg) styles[cls] = { color: color, bg: bg };
+      }
+    }
+    return styles;
+  }
+
+  function parseVttRegions(blocks) {
+    const regions = Object.create(null);
+    for (let i = 0; i < blocks.length; i++) {
+      const text = blocks[i].trim();
+      if (text.indexOf('REGION') !== 0) continue;
+      const idM = text.match(/(?:^|\n)\s*id:([^\s]+)/i);
+      if (!idM) continue;
+      const vpM = text.match(/(?:^|\n)\s*viewportanchor:(\d+(?:\.\d+)?)%,(\d+(?:\.\d+)?)%/i);
+      if (vpM) {
+        regions[idM[1]] = [
+          Math.max(0, Math.min(100, parseFloat(vpM[1]))),
+          Math.max(0, Math.min(100, parseFloat(vpM[2])))
+        ];
+      }
+    }
+    return regions;
+  }
+
+  function parseVttCueSettings(rawSettings, regions) {
+    const out = { align: 2, pos: null };
+    if (!rawSettings) return out;
+    const tokens = rawSettings.trim().split(/\s+/);
+    let col = 2; // 1=left, 2=center, 3=right
+    let row = 0; // 0=bottom, 1=middle, 2=top
+    let posPct = null;
+    let linePct = null;
+    let regionPos = null;
+    for (let i = 0; i < tokens.length; i++) {
+      const sep = tokens[i].indexOf(':');
+      if (sep === -1) continue;
+      const k = tokens[i].slice(0, sep).toLowerCase();
+      const v = tokens[i].slice(sep + 1).toLowerCase();
+      if (k === 'align') {
+        if (v === 'start' || v === 'left') col = 1;
+        else if (v === 'end' || v === 'right') col = 3;
+        else col = 2;
+      } else if (k === 'position') {
+        const num = parseFloat(v.split(',')[0]);
+        if (isFinite(num)) posPct = Math.max(0, Math.min(100, num));
+      } else if (k === 'line') {
+        const rawLine = v.split(',')[0];
+        const num = parseFloat(rawLine);
+        if (isFinite(num)) {
+          if (rawLine.indexOf('%') !== -1) {
+            linePct = Math.max(0, Math.min(100, num));
+            if (linePct <= 25) row = 2;
+            else if (linePct <= 65) row = 1;
+            else row = 0;
+          } else if (num >= 0 && num <= 5) {
+            row = 2;
+          } else if (num > 5) {
+            row = 1;
+          } else {
+            row = 0;
+          }
+        }
+      } else if (k === 'region' && regions) {
+        const rawRegion = tokens[i].slice(sep + 1);
+        if (regions[rawRegion]) regionPos = regions[rawRegion];
+      }
+    }
+    if (linePct !== null && posPct !== null) {
+      out.pos = [posPct, linePct];
+    } else if (regionPos && linePct === null && posPct === null) {
+      out.pos = regionPos;
+    } else if (posPct !== null && (posPct <= 35 || posPct >= 65) && linePct === null && row === 0) {
+      out.pos = [posPct, 88];
+    }
+    // Map (row, col) to ASS numpad alignment 1..9 so WebVTT/SRT reuse #subtitle-stage regions.
+    out.align = row * 3 + col;
+    return out;
+  }
   const HTML_ENTITIES = {
     amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0',
     lrm: '\u200e', rlm: '\u200f'
@@ -49,22 +151,23 @@
     return h * 3600 + m * 60 + s + ms / 1000;
   }
 
-  function parseVttSpans(rawText) {
+  function parseVttSpans(rawText, styleMap) {
     const spans = [];
     const stack = [];
     const source = String(rawText || '');
-    const tokenRe = /<(\/?)([a-zA-Z0-9:.]+)(?:\s+[^>]*)?>|\n/g;
+    const tokenRe = /<(\/?)([a-zA-Z0-9_.:-]+)(?:\s+([^>]*))?>|\n/g;
     let lastIndex = 0;
 
     function activeStyle() {
-      const style = { i: false, b: false, u: false, s: false, color: '' };
+      const style = { i: false, b: false, u: false, s: false, color: '', bg: '' };
       for (let i = 0; i < stack.length; i++) {
         const entry = stack[i];
         if (entry.tag === 'i') style.i = true;
         else if (entry.tag === 'b') style.b = true;
         else if (entry.tag === 'u') style.u = true;
         else if (entry.tag === 's') style.s = true;
-        else if (entry.color) style.color = entry.color;
+        if (entry.color) style.color = entry.color;
+        if (entry.bg) style.bg = entry.bg;
       }
       return style;
     }
@@ -74,7 +177,7 @@
       const decoded = decodeVttEntities(chunk);
       if (!decoded) return;
       const st = activeStyle();
-      spans.push({ text: decoded, i: st.i, b: st.b, u: st.u, s: st.s, color: st.color });
+      spans.push({ text: decoded, i: st.i, b: st.b, u: st.u, s: st.s, color: st.color, bg: st.bg });
     }
 
     let match;
@@ -87,6 +190,7 @@
       }
       const closing = match[1] === '/';
       const rawTag = match[2] || '';
+      const attrs = match[3] || '';
       // Skip karaoke timestamp tags like <00:01:02.000>.
       if (/^\d{2}:\d{2}/.test(rawTag)) continue;
       const parts = rawTag.split('.');
@@ -105,17 +209,29 @@
         continue;
       }
       if (tag === 'i' || tag === 'b' || tag === 'u' || tag === 's') {
-        stack.push({ tag: tag, color: '' });
+        stack.push({ tag: tag, color: '', bg: '' });
+      } else if (tag === 'font') {
+        const cm = attrs.match(/\bcolor\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i);
+        const col = cm ? safeSubtitleColor(cm[1] || cm[2] || cm[3]) : '';
+        stack.push({ tag: tag, color: col, bg: '' });
       } else if (tag === 'c') {
         let color = '';
+        let bg = '';
         for (let c = 1; c < parts.length; c++) {
           const name = parts[c].toLowerCase();
-          if (Object.prototype.hasOwnProperty.call(VTT_COLORS, name)) {
-            color = VTT_COLORS[name];
-            break;
+          if (name.indexOf('bg_') === 0) {
+            const bgCol = safeSubtitleColor(name.slice(3));
+            if (bgCol) bg = bgCol;
+          } else {
+            const fgCol = safeSubtitleColor(name);
+            if (fgCol) color = fgCol;
+            else if (styleMap && styleMap[name]) {
+              if (styleMap[name].color) color = styleMap[name].color;
+              if (styleMap[name].bg) bg = styleMap[name].bg;
+            }
           }
         }
-        stack.push({ tag: tag, color: color });
+        stack.push({ tag: tag, color: color, bg: bg });
       }
       // Unknown tags (<v Speaker>, <lang en>, etc.) are stripped while preserving inner text.
     }
@@ -127,6 +243,8 @@
     const cues = [];
     const normalized = String(rawText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     const blocks = normalized.split(/\n{2,}/);
+    const styleMap = parseVttStyleMap(blocks);
+    const regions = parseVttRegions(blocks);
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i];
       if (!block || !block.trim()) continue;
@@ -145,19 +263,32 @@
       const arrow = timingLine.indexOf('-->');
       if (arrow === -1) continue;
       const start = parseVttTimestamp(timingLine.slice(0, arrow));
-      const rightPart = timingLine.slice(arrow + 3).trim().split(/\s+/)[0];
+      const rightAll = timingLine.slice(arrow + 3).trim();
+      const firstSpace = rightAll.search(/\s/);
+      const rightPart = firstSpace === -1 ? rightAll : rightAll.slice(0, firstSpace);
+      const rawSettings = firstSpace === -1 ? '' : rightAll.slice(firstSpace + 1);
       const end = parseVttTimestamp(rightPart);
       if (start === null || end === null || end <= start) continue;
-      const bodyText = lines.slice(timingIdx + 1).join('\n').trim();
+      let bodyText = lines.slice(timingIdx + 1).join('\n').trim();
       if (!bodyText) continue;
-      const spans = parseVttSpans(bodyText);
+      const placed = parseVttCueSettings(rawSettings, regions);
+      // Support SRT/VTT {\an1}..{\an9} alignment overrides using the shared stage regions.
+      const anMatch = bodyText.match(/\{\\an([1-9])\}/);
+      if (anMatch) {
+        placed.align = parseInt(anMatch[1], 10);
+        bodyText = bodyText.replace(/\{\\an[1-9]\}/g, '').trim();
+        if (!bodyText) continue;
+      }
+      const spans = parseVttSpans(bodyText, styleMap);
       let plain = '';
       for (let s = 0; s < spans.length; s++) plain += spans[s].text || '';
       cues.push({
         start: start,
         end: end,
         text: plain,
-        spans: spans
+        spans: spans,
+        align: placed.align,
+        pos: placed.pos
       });
     }
     return cues;
@@ -640,9 +771,14 @@
         s.appendChild(node);
         node = s;
       }
-      if (span.color) {
+      if (span.color || span.bg) {
         const wrap = document.createElement('span');
-        wrap.style.color = span.color;
+        if (span.color) wrap.style.color = span.color;
+        if (span.bg) {
+          wrap.style.backgroundColor = span.bg;
+          wrap.style.padding = '0 0.2em';
+          wrap.style.borderRadius = '2px';
+        }
         wrap.appendChild(node);
         node = wrap;
       }
@@ -662,8 +798,8 @@
       let key = isAss ? 'ass:' : 'vtt:';
       for (let i = 0; i < cues.length; i++) {
         const start = typeof cues[i].start === 'number' ? cues[i].start : cues[i].startTime;
-        const align = isAss ? (cues[i].align || 2) : 2;
-        const posKey = isAss && cues[i].pos ? cues[i].pos.join(',') : '';
+        const align = cues[i].align || 2;
+        const posKey = cues[i].pos ? cues[i].pos.join(',') : '';
         key += start + '\u0001' + align + '\u0001' + posKey + '\u0001' + cues[i].text + '\u0002';
       }
       if (key === state.lastCueKey) return;
@@ -675,24 +811,18 @@
 
       for (let i = 0; i < cues.length; i++) {
         const cue = cues[i];
-        if (!isAss) {
-          let line;
-          if (cue.spans && cue.spans.length) {
-            line = buildCueNodeFromSpans(cue.spans);
+        let node;
+        if (cue.spans && cue.spans.length) {
+          node = buildCueNodeFromSpans(cue.spans);
+        } else {
+          node = document.createElement('div');
+          node.className = 'subtitle-cue';
+          if (typeof cue.getCueAsHTML === 'function') {
+            node.appendChild(cue.getCueAsHTML());
           } else {
-            line = document.createElement('div');
-            line.className = 'subtitle-cue';
-            if (typeof cue.getCueAsHTML === 'function') {
-              line.appendChild(cue.getCueAsHTML());
-            } else {
-              line.textContent = cue.text;
-            }
+            node.textContent = cue.text;
           }
-          bottomFrag.appendChild(line);
-          continue;
         }
-
-        const node = buildCueNodeFromSpans(cue.spans || []);
         if (cue.pos && stageFrag) {
           node.classList.add('subtitle-cue-pos');
           node.style.left = cue.pos[0] + '%';

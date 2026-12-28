@@ -2169,6 +2169,43 @@ class PlayerTests(unittest.TestCase):
         expect(self.page.locator("#osd")).not_to_have_class(re.compile(r"\bhidden\b"))
         expect(self.page.locator("#player")).not_to_have_class(re.compile(r"\bidle\b"))
 
+    def test_vtt_and_srt_reuse_stage_positioning_and_colors(self):
+        vtt_body = (
+            "WEBVTT\n\n"
+            "STYLE\n::cue(.accent) { color: #00ff88; background-color: #112233; }\n\n"
+            "00:00.000 --> 05:00.000 line:10% position:30% align:start\n"
+            "<c.accent>Positioned</c>\n\n"
+            "00:00.000 --> 05:00.000\n"
+            "{\\an8}<font color=\"#ffaa00\">Top SRT sign</font>\n\n"
+            "00:00.000 --> 05:00.000\n"
+            "<c.yellow.bg_blue>Highlighted</c>\n"
+        )
+        self.playback_subtitles = [
+            {"id": "ext:0", "label": "English", "language": "en",
+             "kind": "external", "codec": "webvtt", "forced": False, "burn_in_only": False},
+        ]
+        self.page.route(
+            "**/api/subtitle?*",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="text/vtt; charset=utf-8",
+                body=vtt_body,
+            ),
+        )
+        self.open_player()
+        pos_cue = self.page.locator("#subtitle-stage .subtitle-cue-pos")
+        expect(pos_cue).to_contain_text("Positioned", timeout=4000)
+        self.assertEqual(pos_cue.evaluate("el => [el.style.left, el.style.top]"), ["30%", "10%"])
+        self.assertEqual(pos_cue.locator("span").first.evaluate("el => [el.style.color, el.style.backgroundColor]"),
+                         ["rgb(0, 255, 136)", "rgb(17, 34, 51)"])
+        top_cue = self.page.locator("#subtitle-stage .subtitle-region.an-8 .subtitle-cue")
+        expect(top_cue).to_contain_text("Top SRT sign")
+        self.assertEqual(top_cue.locator("span").first.evaluate("el => el.style.color"), "rgb(255, 170, 0)")
+        hl_cue = self.page.locator("#subtitle-layer .subtitle-cue span").first
+        expect(hl_cue).to_contain_text("Highlighted")
+        self.assertEqual(hl_cue.evaluate("el => [el.style.color, el.style.backgroundColor]"),
+                         ["rgb(250, 204, 21)", "rgb(96, 165, 250)"])
+
 
 if __name__ == "__main__":
     unittest.main()
