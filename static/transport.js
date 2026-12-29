@@ -708,8 +708,10 @@
       const duration = deps.displayDuration();
       let range = bufferedRangeAt(video.currentTime);
       let end = range ? range.end : 0;
-      if (!duration || (range && end >= duration - 2) ||
-          (!range && deps.displayTime() >= duration - 2)) {
+      const hasMedia = !!(range && end > 0);
+      if ((duration && ((range && end >= duration - 2) ||
+          (!range && deps.displayTime() >= duration - 2))) ||
+          (!duration && hasMedia)) {
         try { mse.source.endOfStream(); } catch (err) { /* already ended */ }
         return;
       }
@@ -1230,20 +1232,44 @@
 
     function handleEarlyEnd(plan) {
       const duration = deps.displayDuration();
-      if (plan.native_seek || state.transport === 'hls' || !duration || deps.displayTime() >= duration - 5) return false;
-      deps.showBuffering(false);
-      const idleState = state.restartAt === null && state.pendingSeek === null && !session.planning();
-      if (state.transport === 'classic' && idleState) {
-        if (streamMayReconnect()) {
-          metrics.reconnects++;
-          metrics.lastReconnectAt = Date.now();
-          deps.showBuffering(true);
-          loadClassic(deps.displayTime(), false, session.next('source'));
-        } else {
-          deps.showToast('The server keeps closing the stream', 5000);
-        }
+      const at = deps.displayTime();
+      // Never treat an ended event as completion if playback errored, failed,
+      // is recovering/falling back, or never established a valid duration.
+      if (video.error || phase === STATES.FAILED || phase === STATES.FALLING_BACK ||
+          phase === STATES.RECOVERING) {
+        deps.showBuffering(false);
+        return true;
       }
-      return true;
+      const stopMsg = plan && plan.is_extension
+        ? 'Playback stopped early \u2014 try again or pick another server'
+        : 'Playback stopped early \u2014 try again';
+      if (!isFinite(duration) || duration <= 0) {
+        deps.showBuffering(false);
+        transition(STATES.FAILED, 'playback ended with unknown duration');
+        deps.showToast(stopMsg, 5000);
+        return true;
+      }
+      if (at <= 0 || at < duration - 5) {
+        deps.showBuffering(false);
+        const idleState = state.restartAt === null && state.pendingSeek === null && !session.planning();
+        if (state.transport === 'classic' && idleState) {
+          if (streamMayReconnect()) {
+            metrics.reconnects++;
+            metrics.lastReconnectAt = Date.now();
+            deps.showBuffering(true);
+            loadClassic(at, false, session.next('source'));
+          } else {
+            deps.showToast('The server keeps closing the stream', 5000);
+          }
+        } else if (state.transport === 'hls' && idleState && hls.recoverFn && streamMayReconnect()) {
+          hls.recoverFn(at, 'HLS ended early');
+        } else if (idleState) {
+          transition(STATES.FAILED, 'playback ended early');
+          deps.showToast(stopMsg, 5000);
+        }
+        return true;
+      }
+      return false;
     }
 
     function handleError(errorCode) {

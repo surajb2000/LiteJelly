@@ -479,6 +479,7 @@ class PlayerTests(unittest.TestCase):
         self.use_two_profiles(stored=2)
         self.open_player()
         self.assertEqual(self.profiles_named("/api/playback")[:1], ["2"])
+        self.page.evaluate("window.fixtureMedia.time = 599")
         with self.page.expect_request("**/api/progress") as posted:
             self.page.locator("#video-player").dispatch_event("ended")
         self.assertEqual(json.loads(posted.value.post_data).get("profile"), 2)
@@ -2283,6 +2284,90 @@ class PlayerTests(unittest.TestCase):
         self.page.locator("#server-menu button[data-server-id='srv-a']").dispatch_event("click")
         self.page.wait_for_function("window.fixturePlayer.state.server === 'srv-a'")
         self.assertEqual(self.page.evaluate("window.fixturePlayer.state.activeSubtitle"), "off")
+
+    def test_early_or_failed_end_never_advances_or_marks_finished(self):
+        from urllib.parse import parse_qs, urlparse
+
+        ep1 = playback_plan({})
+        ep1.update({
+            "id": "ext:demo:ep1", "title": "Demo Ep 1", "is_extension": True,
+            "url": ORIGIN + "/media/demo-ep1.mp4", "duration": 600,
+            "native_seek": True, "exact_seek": True, "resume": {"position": 0},
+            "next_id": "ext:demo:ep2", "next_title": "Demo Ep 2",
+        })
+        ep2 = playback_plan({})
+        ep2.update({
+            "id": "ext:demo:ep2", "title": "Demo Ep 2", "is_extension": True,
+            "url": ORIGIN + "/media/demo-ep2.mp4", "duration": 600,
+            "native_seek": True, "exact_seek": True, "resume": {"position": 0},
+            "next_id": "",
+        })
+        playback_calls = []
+        progress_calls = []
+
+        def handle_playback(route):
+            vid = parse_qs(urlparse(route.request.url).query).get("id", [""])[0]
+            playback_calls.append(vid)
+            route.fulfill(json=ep2 if vid == "ext:demo:ep2" else ep1)
+
+        def handle_progress(route):
+            progress_calls.append(json.loads(route.request.post_data or "{}"))
+            route.fulfill(json={"ok": True})
+
+        self.page.route("**/api/playback?*", handle_playback)
+        self.page.route("**/api/progress", handle_progress)
+        self.page.goto(ORIGIN + "/?watch=ext%3Ademo%3Aep1")
+        self.page.wait_for_function("window.fixturePlayer.state.playback && window.fixturePlayer.state.playback.id === 'ext:demo:ep1'")
+        playback_calls.clear()
+        progress_calls.clear()
+
+        # 1. Failed/zero-duration ended event at t=0 must NOT mark finished or advance.
+        self.page.evaluate("""() => {
+            window.fixturePlayer.state.playback.duration = 0;
+            window.fixtureMedia.time = 0;
+            const v = document.getElementById('video-player');
+            Object.defineProperty(v, 'duration', { configurable: true, get: () => 0 });
+            v.dispatchEvent(new Event('ended'));
+        }""")
+        expect(self.page.locator("#toast")).to_contain_text("stopped early")
+        self.assertEqual(self.page.evaluate("window.fixturePlayer.state.playback.id"), "ext:demo:ep1")
+        self.assertEqual(playback_calls, [])
+        self.assertFalse(any(p.get("finished") for p in progress_calls))
+
+        # 2. Mid-episode ended event (180s / 600s) must NOT mark finished or advance.
+        self.page.evaluate("""() => {
+            window.fixturePlayer.state.playback.duration = 600;
+            window.fixtureMedia.time = 180;
+            const v = document.getElementById('video-player');
+            Object.defineProperty(v, 'duration', { configurable: true, get: () => 600 });
+            v.dispatchEvent(new Event('ended'));
+        }""")
+        self.assertEqual(self.page.evaluate("window.fixturePlayer.state.playback.id"), "ext:demo:ep1")
+        self.assertEqual(playback_calls, [])
+        self.assertFalse(any(p.get("finished") for p in progress_calls))
+
+        # 3. Genuine ended event near end (599s / 600s) with video.error set must NOT advance.
+        self.page.evaluate("""() => {
+            window.fixtureMedia.time = 599;
+            const v = document.getElementById('video-player');
+            Object.defineProperty(v, 'error', { configurable: true, get: () => ({ code: 3 }) });
+            v.dispatchEvent(new Event('ended'));
+        }""")
+        self.assertEqual(self.page.evaluate("window.fixturePlayer.state.playback.id"), "ext:demo:ep1")
+        self.assertEqual(playback_calls, [])
+        self.assertFalse(any(p.get("finished") for p in progress_calls))
+
+        # 4. After playback resumes cleanly and reaches the real end (599s / 600s),
+        # it marks finished and advances to ep2.
+        self.page.evaluate("""() => {
+            const v = document.getElementById('video-player');
+            Object.defineProperty(v, 'error', { configurable: true, get: () => null });
+            v.dispatchEvent(new Event('playing'));
+            window.fixtureMedia.time = 599;
+            v.dispatchEvent(new Event('ended'));
+        }""")
+        self.page.wait_for_function("window.fixturePlayer.state.playback && window.fixturePlayer.state.playback.id === 'ext:demo:ep2'")
+        self.assertTrue(any(p.get("id") == "ext:demo:ep1" and p.get("finished") is True for p in progress_calls))
 
 
 if __name__ == "__main__":

@@ -4376,9 +4376,11 @@
    });
 
    video.addEventListener('ended', () => {
-   if (!state.playback) return;
+   if (!state.playback || video.error) return;
    if (transport && transport.handleEarlyEnd(state.playback)) return;
    const duration = displayDuration();
+   const endedAt = displayTime();
+   if (!isFinite(duration) || duration <= 0 || endedAt <= 0 || endedAt < duration - 5) return;
    const id = state.playback.id;
    const nextId = state.playback.next_id;
    postJSON(API.progress, viewerPayload({ id: id, position: 0, duration: duration,
