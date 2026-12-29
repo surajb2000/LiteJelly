@@ -2100,6 +2100,7 @@
    renderQualityMenu();
    syncAudioButton(plan);
    syncEpisodeButtons(plan);
+   syncDialogueRow(plan);
    renderSegmentMarkers(plan);
    scheduleSkipRetry(plan, 0);
 
@@ -2835,7 +2836,13 @@
    syncOptionPillGroup(el.optLevel, state.audioLevel, false);
   }
 
+ function syncDialogueRow(plan) {
+   const row = el.optLevel && el.optLevel.closest('.opt-group');
+   if (row) row.classList.toggle('hidden', isExt(plan));
+  }
+
  async function setLevel(levelId) {
+   if (isExt(state.playback)) return;
    const next = LEVELS.find(item => item.id === levelId) || LEVELS[0];
    if (state.audioLevel === next.id) return;
    state.audioLevel = next.id;
@@ -3739,6 +3746,7 @@
   }
 
  function syncOptionsMenu(instant) {
+   syncDialogueRow(state.playback);
    syncOptionPillGroup(el.optSpeed, String(SPEEDS[state.speedIndex] || 1), instant);
    syncOptionPillGroup(el.optAspect, state.aspect || 'contain', instant);
    syncOptionPillGroup(el.optLevel, state.audioLevel || 'off', instant);

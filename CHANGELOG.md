@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.15 — 2026-12-29
+- [Improvement] Hid the Dialogue (Boost/Night) option during extension playback since audio leveling only applies to local files, preventing unnecessary stream restarts.
+
 ## 0.15.14 — 2026-12-29
 - [Bug] Fixed episodes unexpectedly marking themselves watched and jumping to the next episode when playback failed to start or stopped early — the player now attempts to recover where supported or shows an error message instead.
 

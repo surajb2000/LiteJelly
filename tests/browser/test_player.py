@@ -2369,6 +2369,32 @@ class PlayerTests(unittest.TestCase):
         self.page.wait_for_function("window.fixturePlayer.state.playback && window.fixturePlayer.state.playback.id === 'ext:demo:ep2'")
         self.assertTrue(any(p.get("id") == "ext:demo:ep1" and p.get("finished") is True for p in progress_calls))
 
+    def test_dialogue_levelling_hidden_for_extensions_and_shown_for_local(self):
+        ext_plan = playback_plan({})
+        ext_plan.update({
+            "id": "ext:demo:ep1", "title": "Demo Ep 1", "is_extension": True,
+            "url": ORIGIN + "/media/demo-ep1.mp4", "duration": 600,
+            "native_seek": True, "exact_seek": True, "resume": {"position": 0},
+        })
+        self.page.route("**/api/playback?*", lambda route: route.fulfill(
+            json=ext_plan if "ext%3A" in route.request.url or "ext:" in route.request.url else playback_plan({}),
+        ))
+        self.page.goto(ORIGIN + "/?watch=ext%3Ademo%3Aep1")
+        self.page.wait_for_function("window.fixturePlayer.state.playback && window.fixturePlayer.state.playback.id === 'ext:demo:ep1'")
+        self.page.locator("#btn-options").dispatch_event("click")
+        dialogue_row = self.page.locator("#opt-level").locator("xpath=ancestor::div[contains(@class,'opt-group')][1]")
+        expect(dialogue_row).to_have_class(re.compile(r"\bhidden\b"))
+
+        # Clicking a Boost pill directly must not restart the extension stream.
+        before = self.page.evaluate("window.fixtureMedia.loads.length")
+        self.page.locator("#opt-level .opt-pill[data-value='boost']").dispatch_event("click")
+        self.assertEqual(self.page.evaluate("window.fixtureMedia.loads.length"), before)
+
+        # Returning to a local film makes Dialogue visible again.
+        self.open_player()
+        self.page.locator("#btn-options").dispatch_event("click")
+        expect(dialogue_row).not_to_have_class(re.compile(r"\bhidden\b"))
+
 
 if __name__ == "__main__":
     unittest.main()
