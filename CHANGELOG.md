@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.16 — 2026-12-29
+- [Bug] Fixed episodes with post-credits scenes showing the Up Next card instead of Skip Credits during the ending credits — Skip Credits now stays available so you can jump straight to the post-credits scene, and Up Next appears near the true end of the episode.
+
 ## 0.15.15 — 2026-12-29
 - [Improvement] Hid the Dialogue (Boost/Night) option during extension playback since audio leveling only applies to local files, preventing unnecessary stream restarts.
 

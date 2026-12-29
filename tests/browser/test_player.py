@@ -2395,6 +2395,57 @@ class PlayerTests(unittest.TestCase):
         self.page.locator("#btn-options").dispatch_event("click")
         expect(dialogue_row).not_to_have_class(re.compile(r"\bhidden\b"))
 
+    def test_credits_with_post_credit_scene_show_skip_credits_instead_of_up_next(self):
+        ep1 = playback_plan({})
+        ep1.update({
+            "id": "ep-post", "title": "Anime Ep 1", "duration": 1474,
+            "native_seek": True, "exact_seek": True, "resume": {"position": 1200},
+            "next_id": "ep-next", "next_title": "Anime Ep 2",
+            "skip_segments": [
+                {"kind": "credits", "start": 1185, "end": 1275, "label": "Skip credits"},
+            ],
+        })
+        self.library_videos = [
+            {"id": "ep-post", "title": "Anime Ep 1", "name": "Anime Ep 1",
+             "filename": "anime1.mp4", "category": "anime", "extension": "mp4",
+             "size": 1024, "modified_ts": 1, "modified": "2026-01-01T00:00:00Z", "genres": []},
+            {"id": "ep-next", "title": "Anime Ep 2", "name": "Anime Ep 2",
+             "filename": "anime2.mp4", "category": "anime", "extension": "mp4",
+             "size": 1024, "modified_ts": 2, "modified": "2026-01-02T00:00:00Z", "genres": []},
+        ]
+        self.page.route("**/api/playback?*", lambda route: route.fulfill(json=ep1))
+        self.page.goto(ORIGIN + "/?watch=ep-post")
+        self.page.wait_for_function("window.fixturePlayer.state.playback && window.fixturePlayer.state.playback.id === 'ep-post'")
+
+        # During credits (20:00 = 1200s) with 3m19s of post-credits remaining:
+        # show Skip credits and keep Up Next hidden.
+        self.page.evaluate("""() => {
+            window.fixtureMedia.time = 1200;
+            document.getElementById('video-player').dispatchEvent(new Event('timeupdate'));
+        }""")
+        expect(self.page.locator("#skip-segment")).to_be_visible()
+        expect(self.page.locator("#skip-segment")).to_have_text("Skip credits")
+        expect(self.page.locator("#up-next")).to_be_hidden()
+
+        # Near the real end (24:10 = 1450s), Up Next appears normally.
+        self.page.evaluate("""() => {
+            window.fixtureMedia.time = 1450;
+            document.getElementById('video-player').dispatchEvent(new Event('timeupdate'));
+        }""")
+        expect(self.page.locator("#up-next")).to_be_visible()
+        expect(self.page.locator("#skip-segment")).to_be_hidden()
+
+        # Without post-credits (credits run to 1474s), Up Next still appears at credits start.
+        self.page.evaluate("""() => {
+            const p = window.fixturePlayer.state.playback;
+            p.skip_segments = [{ kind: 'credits', start: 1380, end: 1474, label: 'Skip credits' }];
+            document.getElementById('up-next-cancel').dispatchEvent(new Event('click'));
+            window.fixturePlayer.state.upNextDismissed = false;
+            window.fixtureMedia.time = 1390;
+            document.getElementById('video-player').dispatchEvent(new Event('timeupdate'));
+        }""")
+        expect(self.page.locator("#up-next")).to_be_visible()
+
 
 if __name__ == "__main__":
     unittest.main()

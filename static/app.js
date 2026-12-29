@@ -1882,14 +1882,21 @@
    /* Up next appears before the episode ends, not after it.
    *
    * Waiting for 'ended' meant the picture went black first, which reads as
-   * the app having stopped. Where the credits are known the card comes up
-   * with them; otherwise it uses a fixed lead. The episode keeps playing
-   * underneath either way.
+   * the app having stopped. Where the credits run to the end of the episode
+   * the card comes up with them; when post-credits scenes follow, keep Skip
+   * Credits visible during the credits and hold Up Next until the tail.
    */
+ const POST_CREDITS_THRESHOLD = 15;
+
  function upNextLeadIn(duration) {
-   const credits = ((state.playback && state.playback.skip_segments) || [])
-   .find(segment => segment.kind === 'credits');
-   if (credits && credits.start > 0 && credits.start < duration) {
+   const creditsList = ((state.playback && state.playback.skip_segments) || [])
+   .filter(segment => segment.kind === 'credits' && segment.start > 0 && segment.start < duration);
+   const credits = creditsList.length ? creditsList[creditsList.length - 1] : null;
+   if (credits) {
+   const tail = credits.end > credits.start ? duration - credits.end : 0;
+   if (tail > POST_CREDITS_THRESHOLD) {
+    return Math.min(UP_NEXT_LEAD, tail);
+   }
    return duration - credits.start;
   }
    return UP_NEXT_LEAD;
