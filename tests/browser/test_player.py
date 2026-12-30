@@ -2383,17 +2383,21 @@ class PlayerTests(unittest.TestCase):
         self.page.wait_for_function("window.fixturePlayer.state.playback && window.fixturePlayer.state.playback.id === 'ext:demo:ep1'")
         self.page.locator("#btn-options").dispatch_event("click")
         dialogue_row = self.page.locator("#opt-level").locator("xpath=ancestor::div[contains(@class,'opt-group')][1]")
+        transport_row = self.page.locator("#opt-transport").locator("xpath=ancestor::div[contains(@class,'opt-group')][1]")
         expect(dialogue_row).to_have_class(re.compile(r"\bhidden\b"))
+        expect(transport_row).to_have_class(re.compile(r"\bhidden\b"))
 
-        # Clicking a Boost pill directly must not restart the extension stream.
+        # Clicking Boost or Classic pills directly must not restart the extension stream.
         before = self.page.evaluate("window.fixtureMedia.loads.length")
         self.page.locator("#opt-level .opt-pill[data-value='boost']").dispatch_event("click")
+        self.page.locator("#opt-transport .opt-pill[data-value='classic']").dispatch_event("click")
         self.assertEqual(self.page.evaluate("window.fixtureMedia.loads.length"), before)
 
-        # Returning to a local film makes Dialogue visible again.
+        # Returning to a local film makes Dialogue and Streaming visible again.
         self.open_player()
         self.page.locator("#btn-options").dispatch_event("click")
         expect(dialogue_row).not_to_have_class(re.compile(r"\bhidden\b"))
+        expect(transport_row).not_to_have_class(re.compile(r"\bhidden\b"))
 
     def test_credits_with_post_credit_scene_show_skip_credits_instead_of_up_next(self):
         ep1 = playback_plan({})

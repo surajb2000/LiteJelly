@@ -2107,7 +2107,7 @@
    renderQualityMenu();
    syncAudioButton(plan);
    syncEpisodeButtons(plan);
-   syncDialogueRow(plan);
+   syncExtOptionRows(plan);
    renderSegmentMarkers(plan);
    scheduleSkipRetry(plan, 0);
 
@@ -2843,9 +2843,12 @@
    syncOptionPillGroup(el.optLevel, state.audioLevel, false);
   }
 
- function syncDialogueRow(plan) {
-   const row = el.optLevel && el.optLevel.closest('.opt-group');
-   if (row) row.classList.toggle('hidden', isExt(plan));
+ function syncExtOptionRows(plan) {
+   const ext = isExt(plan);
+   const levelRow = el.optLevel && el.optLevel.closest('.opt-group');
+   if (levelRow) levelRow.classList.toggle('hidden', ext);
+   const transportRow = el.optTransport && el.optTransport.closest('.opt-group');
+   if (transportRow) transportRow.classList.toggle('hidden', ext);
   }
 
  async function setLevel(levelId) {
@@ -3271,6 +3274,7 @@
   }
 
  function setTransport(mode) {
+   if (isExt(state.playback)) return;
    const next = TRANSPORT_MODES.indexOf(mode) !== -1 ? mode : 'auto';
    if (transportPreference() === next) return;
    try { localStorage.setItem('litejelly_transport', next); } catch (err) { /* private mode */ }
@@ -3753,7 +3757,7 @@
   }
 
  function syncOptionsMenu(instant) {
-   syncDialogueRow(state.playback);
+   syncExtOptionRows(state.playback);
    syncOptionPillGroup(el.optSpeed, String(SPEEDS[state.speedIndex] || 1), instant);
    syncOptionPillGroup(el.optAspect, state.aspect || 'contain', instant);
    syncOptionPillGroup(el.optLevel, state.audioLevel || 'off', instant);

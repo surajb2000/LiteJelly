@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.17 — 2026-12-30
+- [Improvement] Hid the Streaming mode (Auto/HLS/MSE/Classic) option during extension playback since extension streams manage their own delivery format, matching the Dialogue option cleanup.
+
 ## 0.15.16 — 2026-12-29
 - [Bug] Fixed episodes with post-credits scenes showing the Up Next card instead of Skip Credits during the ending credits — Skip Credits now stays available so you can jump straight to the post-credits scene, and Up Next appears near the true end of the episode.
 
