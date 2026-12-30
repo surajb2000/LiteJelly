@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import os
+import re
 import sqlite3
 import tempfile
 import threading
@@ -68,6 +69,25 @@ from .store_migrations import (
     prepare_profiles,
     restrict_to_owner,
 )
+
+
+BACKUP_SECRET_CATEGORIES = frozenset({"sessions", "passwords", "trackers", "ext_secrets"})
+_BACKUP_SECRET_KEY_RE = re.compile(
+    r"(password|passwd|secret|token|api[_-]?key|cookie|credential|private[_-]?key|^auth$)",
+    re.IGNORECASE,
+)
+
+
+def _strip_secret_keys(obj):
+    if isinstance(obj, dict):
+        return {
+            k: _strip_secret_keys(v)
+            for k, v in obj.items()
+            if not _BACKUP_SECRET_KEY_RE.search(str(k))
+        }
+    if isinstance(obj, list):
+        return [_strip_secret_keys(item) for item in obj]
+    return obj
 
 
 class ProgressStore:
@@ -298,8 +318,15 @@ class ProgressStore:
                     rows,
                 )
 
-    def backup_bytes(self) -> bytes:
-        """Return a consistent snapshot of the SQLite database (including WAL)."""
+    def backup_bytes(self, *, include_secrets: set[str] | frozenset[str] = frozenset()) -> bytes:
+        """Return a consistent snapshot of the SQLite database (including WAL).
+
+        Redacts all sensitive categories by default (``sessions``, ``passwords``,
+        ``trackers``, ``ext_secrets``) strictly on the temporary copy and runs
+        ``VACUUM`` so removed values cannot be recovered from freelist pages.
+        """
+        keep = frozenset(include_secrets) & BACKUP_SECRET_CATEGORIES
+        strip = BACKUP_SECRET_CATEGORIES - keep
         fd, name = tempfile.mkstemp(suffix=".db.bak")
         os.close(fd)
         tmp = Path(name)
@@ -309,6 +336,36 @@ class ProgressStore:
                 dst = sqlite3.connect(str(tmp))
                 try:
                     self._conn.backup(dst)
+                    if strip:
+                        tables = {
+                            row[0] for row in dst.execute(
+                                "SELECT name FROM sqlite_master WHERE type='table'"
+                            ).fetchall()
+                        }
+                        if "sessions" in strip and "user_sessions" in tables:
+                            dst.execute("DELETE FROM user_sessions")
+                        if "passwords" in strip and "users" in tables:
+                            dst.execute("UPDATE users SET password_hash = '!redacted'")
+                        if "trackers" in strip:
+                            if "tracker_accounts" in tables:
+                                dst.execute("DELETE FROM tracker_accounts")
+                            if "tracker_app_configs" in tables:
+                                dst.execute("DELETE FROM tracker_app_configs")
+                        if "ext_secrets" in strip and "ext_installed" in tables:
+                            rows = dst.execute("SELECT id, settings_json FROM ext_installed").fetchall()
+                            for ext_id, raw_json in rows:
+                                try:
+                                    parsed = json.loads(raw_json or "{}")
+                                except (TypeError, ValueError):
+                                    continue
+                                cleaned = _strip_secret_keys(parsed)
+                                if cleaned != parsed:
+                                    dst.execute(
+                                        "UPDATE ext_installed SET settings_json = ? WHERE id = ?",
+                                        (json.dumps(cleaned), ext_id),
+                                    )
+                        dst.commit()
+                        dst.execute("VACUUM")
                 finally:
                     dst.close()
             return tmp.read_bytes()

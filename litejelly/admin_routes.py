@@ -808,11 +808,34 @@ class AdminRoutes:
 
     @staticmethod
     def admin_backup_export(h, query):
-        """Download a consistent snapshot of the SQLite progress/users/bookmarks DB."""
+        """Download a consistent snapshot of the SQLite DB (redacted by default).
+
+        Supports ``?mode=full`` to include every sensitive category, or
+        ``?include=sessions,passwords,trackers,ext_secrets`` for selective export.
+        """
         if not h.require_admin(query):
             return
+        from .store import BACKUP_SECRET_CATEGORIES
+
+        mode = str(query.get("mode", [""])[0] or "").strip().lower()
+        raw_include = str(query.get("include", [""])[0] or "").strip().lower()
+        if mode == "full":
+            include = set(BACKUP_SECRET_CATEGORIES)
+            suffix = "full"
+        else:
+            include = {
+                part.strip()
+                for part in raw_include.split(",")
+                if part.strip() in BACKUP_SECRET_CATEGORIES
+            }
+            if not include:
+                suffix = "redacted"
+            elif include == BACKUP_SECRET_CATEGORIES:
+                suffix = "full"
+            else:
+                suffix = "custom"
         try:
-            payload = h.app.progress.backup_bytes()
+            payload = h.app.progress.backup_bytes(include_secrets=include)
         except Exception as exc:
             log.exception("Database backup failed")
             h.send_api_error(HTTPStatus.INTERNAL_SERVER_ERROR, f"Backup failed: {exc}")
@@ -823,7 +846,7 @@ class AdminRoutes:
             content_type="application/x-sqlite3",
             cache_control="no-store",
             extra={"Content-Disposition":
-                   f'attachment; filename="litejelly-backup-{stamp}.db"'},
+                   f'attachment; filename="litejelly-backup-{stamp}-{suffix}.db"'},
         )
 
     @staticmethod

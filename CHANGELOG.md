@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.16.1 — 2026-12-30
+- [Security] Database backups are now redacted by default (stripping login sessions, password hashes, tracker credentials, and extension secret fields, then vacuuming the exported file). Admins can selectively choose which sensitive sections to include or click Download full backup with a warning confirmation.
+
 ## 0.16.0 — 2026-12-30
 - [Feature] Large video libraries (over 300 titles) now use windowed scrolling in the grid so even 3,000+ videos scroll smoothly with a small, constant number of cards in memory.
 

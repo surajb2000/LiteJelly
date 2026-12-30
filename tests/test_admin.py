@@ -680,13 +680,98 @@ class DatabaseBackupRestoreTests(unittest.TestCase):
                 r.read()
                 cookie = (r.getheader("Set-Cookie") or "").split(";", 1)[0]
 
-                # Export backup
+                # Seed sensitive data across users, sessions, trackers, and extension settings
+                with app.progress._lock, app.progress._conn:
+                    app.progress._conn.execute(
+                        "INSERT INTO users "
+                        "(username, display_name, profile_id, role, password_hash, created_at, updated_at) "
+                        "VALUES ('alice', 'Alice', 1, 'member', 'pbkdf2_sha256$1000$aa$SUPER_SECRET_HASH', 1.0, 1.0)"
+                    )
+                    uid = app.progress._conn.execute(
+                        "SELECT id FROM users WHERE username = 'alice'"
+                    ).fetchone()[0]
+                    app.progress._conn.execute(
+                        "INSERT INTO user_sessions "
+                        "(token_hash, user_id, profile_id, username, display_name, role, created_at, expires_at, last_seen_at) "
+                        "VALUES ('SUPER_SECRET_SESSION', ?, 1, 'alice', 'Alice', 'member', 1.0, 9999999999.0, 1.0)",
+                        (uid,),
+                    )
+                    app.progress._conn.execute(
+                        "INSERT INTO tracker_accounts "
+                        "(profile_id, provider, external_user_id, external_username, access_token, refresh_token, updated_at) "
+                        "VALUES (1, 'anilist', '1', 'alice', 'SUPER_SECRET_TOKEN', 'SUPER_SECRET_REFRESH', 1.0)"
+                    )
+                    app.progress._conn.execute(
+                        "INSERT INTO tracker_app_configs "
+                        "(profile_id, provider, client_id, client_secret, updated_at) "
+                        "VALUES (1, 'anilist', 'cid', 'SUPER_SECRET_CLIENT', 1.0)"
+                    )
+                    app.progress._conn.execute(
+                        "INSERT INTO ext_installed "
+                        "(id, name, source_dir, settings_json, installed_at, updated_at) "
+                        "VALUES ('demo', 'Demo', '/tmp', ?, 1.0, 1.0)",
+                        (json.dumps({"region": "us", "api_key": "SUPER_SECRET_EXT_KEY"}),),
+                    )
+
+                # Default export MUST be redacted and contain zero secret bytes (even in freelist)
                 conn.request("GET", "/api/admin/backup/export", headers={"Cookie": cookie})
+                r = conn.getresponse()
+                redacted = r.read()
+                self.assertEqual(r.status, 200)
+                self.assertTrue(redacted.startswith(b"SQLite format 3\x00"))
+                self.assertIn("-redacted.db", r.getheader("Content-Disposition") or "")
+                for needle in (b"SUPER_SECRET_HASH", b"SUPER_SECRET_SESSION",
+                               b"SUPER_SECRET_TOKEN", b"SUPER_SECRET_REFRESH",
+                               b"SUPER_SECRET_CLIENT", b"SUPER_SECRET_EXT_KEY"):
+                    self.assertNotIn(needle, redacted)
+
+                # Inspect redacted DB schema contents (watch history preserved; secrets wiped)
+                import sqlite3
+                rpath = root / "redacted.db"
+                rpath.write_bytes(redacted)
+                rconn = sqlite3.connect(str(rpath))
+                try:
+                    self.assertEqual(rconn.execute("SELECT COUNT(*) FROM user_sessions").fetchone()[0], 0)
+                    self.assertEqual(rconn.execute("SELECT COUNT(*) FROM tracker_accounts").fetchone()[0], 0)
+                    self.assertEqual(rconn.execute("SELECT COUNT(*) FROM tracker_app_configs").fetchone()[0], 0)
+                    hashes = [row[0] for row in rconn.execute("SELECT password_hash FROM users").fetchall()]
+                    self.assertTrue(hashes and all(h == "!redacted" for h in hashes))
+                    ext_cfg = json.loads(rconn.execute(
+                        "SELECT settings_json FROM ext_installed WHERE id = 'demo'"
+                    ).fetchone()[0])
+                    self.assertEqual(ext_cfg, {"region": "us"})
+                    self.assertAlmostEqual(
+                        rconn.execute("SELECT position FROM progress WHERE video_id = 'vid1'").fetchone()[0],
+                        123.0, places=1,
+                    )
+                finally:
+                    rconn.close()
+
+                # Selective export (?include=trackers) keeps trackers but strips the rest
+                conn.request("GET", "/api/admin/backup/export?include=trackers", headers={"Cookie": cookie})
+                r = conn.getresponse()
+                custom = r.read()
+                self.assertEqual(r.status, 200)
+                self.assertIn("-custom.db", r.getheader("Content-Disposition") or "")
+                self.assertIn(b"SUPER_SECRET_TOKEN", custom)
+                self.assertIn(b"SUPER_SECRET_CLIENT", custom)
+                self.assertNotIn(b"SUPER_SECRET_EXT_KEY", custom)
+
+                # Full export (?mode=full) keeps everything and live DB was never modified
+                conn.request("GET", "/api/admin/backup/export?mode=full", headers={"Cookie": cookie})
                 r = conn.getresponse()
                 snap = r.read()
                 self.assertEqual(r.status, 200)
-                self.assertTrue(snap.startswith(b"SQLite format 3\x00"))
-                self.assertIn("attachment; filename=", r.getheader("Content-Disposition") or "")
+                self.assertIn("-full.db", r.getheader("Content-Disposition") or "")
+                self.assertIn(b"SUPER_SECRET_TOKEN", snap)
+                self.assertIn(b"SUPER_SECRET_EXT_KEY", snap)
+                with app.progress._lock:
+                    self.assertEqual(
+                        app.progress._conn.execute("SELECT COUNT(*) FROM tracker_accounts").fetchone()[0], 1
+                    )
+                    self.assertGreater(
+                        app.progress._conn.execute("SELECT COUNT(*) FROM user_sessions").fetchone()[0], 0
+                    )
 
                 # Reject garbage payload
                 conn.request(

@@ -1513,10 +1513,54 @@
     reader.readAsText(file);
   }
 
-  function exportDbBackup() {
+  var DB_SECRET_CHECKS = [
+    ['db-inc-sessions', 'sessions'],
+    ['db-inc-passwords', 'passwords'],
+    ['db-inc-trackers', 'trackers'],
+    ['db-inc-ext-secrets', 'ext_secrets']
+  ];
+
+  function selectedBackupSecrets() {
+    var out = [];
+    for (var i = 0; i < DB_SECRET_CHECKS.length; i++) {
+      var box = $(DB_SECRET_CHECKS[i][0]);
+      if (box && box.checked) { out.push(DB_SECRET_CHECKS[i][1]); }
+    }
+    return out;
+  }
+
+  function syncDbExportLabel() {
+    var btn = $('db-export');
+    if (!btn) { return; }
+    var picked = selectedBackupSecrets();
+    if (!picked.length) {
+      btn.textContent = 'Download redacted backup';
+    } else if (picked.length === DB_SECRET_CHECKS.length) {
+      btn.textContent = 'Download full backup';
+    } else {
+      btn.textContent = 'Download custom backup';
+    }
+  }
+
+  function exportDbBackup(forceFull) {
+    if (forceFull) {
+      if (!window.confirm('Full backups contain password hashes, active login sessions, tracker tokens, and extension secrets. Store this file securely. Continue?')) {
+        return;
+      }
+      showStatus('db-backup-status', 'Preparing full backup…');
+      window.location.href = '/api/admin/backup/export?mode=full';
+      showStatus('db-backup-status', 'Downloaded full backup', 'ok');
+      return;
+    }
+    var picked = selectedBackupSecrets();
+    if (picked.length && !window.confirm('This backup will include sensitive data (' + picked.join(', ') + '). Store it securely. Continue?')) {
+      return;
+    }
+    var url = '/api/admin/backup/export';
+    if (picked.length) { url += '?include=' + encodeURIComponent(picked.join(',')); }
     showStatus('db-backup-status', 'Preparing…');
-    window.location.href = '/api/admin/backup/export';
-    showStatus('db-backup-status', 'Downloaded', 'ok');
+    window.location.href = url;
+    showStatus('db-backup-status', picked.length ? 'Downloaded custom backup' : 'Downloaded redacted backup', 'ok');
   }
 
   function arrayBufferToBase64(buffer) {
@@ -2352,7 +2396,15 @@
       importSettings(this.files && this.files[0]);
       this.value = '';
     });
-    $('db-export').addEventListener('click', exportDbBackup);
+    $('db-export').addEventListener('click', function () { exportDbBackup(false); });
+    if ($('db-export-full')) {
+      $('db-export-full').addEventListener('click', function () { exportDbBackup(true); });
+    }
+    for (var i = 0; i < DB_SECRET_CHECKS.length; i++) {
+      var chk = $(DB_SECRET_CHECKS[i][0]);
+      if (chk) { chk.addEventListener('change', syncDbExportLabel); }
+    }
+    syncDbExportLabel();
     $('db-import').addEventListener('click', function () {
       $('db-file').click();
     });

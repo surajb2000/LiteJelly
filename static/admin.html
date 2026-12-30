@@ -294,10 +294,25 @@
         <hr class="card-sep">
         <p class="hint">
           Database backup includes watch history, viewer accounts, profiles, playlists,
-          book bookmarks, and tracker links. A safety copy is saved before restoring.
+          book bookmarks, and tracker links. Exports are <strong>redacted by default</strong>
+          (safe to share or archive without credentials). Select any sensitive sections below
+          to include them, or download a full backup. A safety copy is saved before restoring.
         </p>
+        <div class="field check">
+          <label><input type="checkbox" id="db-inc-sessions"> Include active login sessions</label>
+        </div>
+        <div class="field check">
+          <label><input type="checkbox" id="db-inc-passwords"> Include account password hashes</label>
+        </div>
+        <div class="field check">
+          <label><input type="checkbox" id="db-inc-trackers"> Include tracker accounts &amp; API credentials</label>
+        </div>
+        <div class="field check">
+          <label><input type="checkbox" id="db-inc-ext-secrets"> Include secret fields in extension settings</label>
+        </div>
         <div class="actions">
-          <button type="button" class="btn" id="db-export">Download database backup</button>
+          <button type="button" class="btn primary" id="db-export">Download redacted backup</button>
+          <button type="button" class="btn" id="db-export-full">Download full backup</button>
           <button type="button" class="btn" id="db-import">Restore database</button>
           <input type="file" id="db-file" accept=".db,.sqlite,.sqlite3,application/x-sqlite3" hidden>
           <span id="db-backup-status" class="save-status" role="status"></span>
