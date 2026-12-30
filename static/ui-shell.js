@@ -165,6 +165,13 @@
       if (key !== 'all') links[i].hidden = cats.indexOf(key) === -1;
     }
     syncGliders(segSelector, true);
+    var mainNavEl = document.getElementById('main-nav');
+    if (mainNavEl && typeof window.ResizeObserver === 'function') {
+      var navRo = new window.ResizeObserver(function () {
+        syncGliders(segSelector, true);
+      });
+      navRo.observe(mainNavEl);
+    }
     window.addEventListener('resize', function () {
       syncProfile();
       syncGliders(segSelector, true);

@@ -536,6 +536,11 @@ body.no-hero #topbar{background:var(--glass-bg);border-bottom-color:var(--glass-
 #library{padding-bottom:calc(96px + env(safe-area-inset-bottom));}
 body.playing #topbar .main-nav{display:none;}
 .toast{bottom:calc(84px + env(safe-area-inset-bottom));}
+.osd-bottom{padding:0 12px 10px;gap:var(--space-1);}
+.osd-controls-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:var(--space-1);}
+.osd-controls-row::-webkit-scrollbar{display:none;}
+.controls-left,.controls-right{gap:var(--space-1);flex:0 0 auto;}
+.osd-time{font-size:0.78rem;margin-left:var(--space-1);white-space:nowrap;}
 }
 @media (max-width:420px){#topbar .main-nav > .nav-link{font-size:0.72rem;padding:10px 1px;}}
 

@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.19 — 2026-12-30
+- [Bug] Fixed the mobile bottom navigation bar leaving a 10px gap on the left edge and kept the active pill highlight aligned when a scrollbar appears or the window resizes.
+- [Bug] Fixed the video player control bar clipping off-screen in narrow (`<= 600px`) browser windows by matching phone horizontal scrolling.
+
 ## 0.15.18 — 2026-12-30
 - [Feature] PDF books without an embedded cover image now automatically generate a first-page thumbnail in the browser instead of showing a plain letter badge.
 - [Bug] Fixed the floating bottom chapter bar overlapping the last line of text in the EPUB book reader.
