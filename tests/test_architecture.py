@@ -54,6 +54,7 @@ MODULE_TIERS: dict[str, int] = {
     "provider_parsers": 0,
     "qr": 0,
     "store": 0,
+    "store_migrations": 0,
     "ext_crypto": 0,
     "ext_dom": 0,
     "ext_sdk": 0,

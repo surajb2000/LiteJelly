@@ -506,9 +506,66 @@
     });
   }
 
+  var thumbCache = Object.create(null);
+  var thumbQueue = Promise.resolve();
+
+  function renderThumbnail(bookId, maxWidth) {
+    if (!bookId) { return Promise.resolve(''); }
+    if (Object.prototype.hasOwnProperty.call(thumbCache, bookId)) {
+      return Promise.resolve(thumbCache[bookId]);
+    }
+    var targetW = Math.max(120, Math.min(480, Number(maxWidth) || 360));
+    var job = thumbQueue.then(function () {
+      if (Object.prototype.hasOwnProperty.call(thumbCache, bookId)) {
+        return thumbCache[bookId];
+      }
+      return ensurePdfJs().then(function (pdfjs) {
+        var task = pdfjs.getDocument({
+          url: '/media/book/file?id=' + encodeURIComponent(bookId),
+          withCredentials: true,
+          isEvalSupported: false,
+          disableAutoFetch: true
+        });
+        return task.promise.then(function (doc) {
+          return doc.getPage(1).then(function (page) {
+            var base = page.getViewport({ scale: 1 });
+            var scale = Math.max(0.25, Math.min(2.0, targetW / Math.max(1, base.width)));
+            var vp = page.getViewport({ scale: scale });
+            var canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(vp.width));
+            canvas.height = Math.max(1, Math.round(vp.height));
+            var ctx = canvas.getContext('2d', { alpha: false });
+            if (!ctx) { return ''; }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            return page.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
+              var dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+              canvas.width = 0;
+              canvas.height = 0;
+              thumbCache[bookId] = dataUrl;
+              return dataUrl;
+            });
+          }).finally(function () {
+            try { doc.destroy(); } catch (e) {}
+            try { task.destroy(); } catch (e) {}
+          });
+        }).catch(function () {
+          try { task.destroy(); } catch (e) {}
+          thumbCache[bookId] = '';
+          return '';
+        });
+      }).catch(function () {
+        return '';
+      });
+    });
+    thumbQueue = job.catch(function () {});
+    return job;
+  }
+
   window.LiteJelly = window.LiteJelly || {};
   window.LiteJelly.pdfReader = {
     render: render,
+    renderThumbnail: renderThumbnail,
     destroy: destroy
   };
 })();

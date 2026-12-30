@@ -2906,10 +2906,6 @@
    if (menus) menus.toggle('timing');
   }
 
- function closeTimingMenu() {
-   if (menus) menus.close('timing', false);
-  }
-
  // --- Progress persistence
  function saveProgress(force, forceFinish) {
    const plan = state.playback;

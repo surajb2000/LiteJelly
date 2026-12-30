@@ -90,24 +90,27 @@
     return String(text || '').toLowerCase().indexOf(state.query) !== -1;
   }
 
-  function buildCover(bookId, title, progress, format) {
-    var box = document.createElement('div');
-    box.className = 'book-cover';
-    var img = document.createElement('img');
-    img.src = coverUrl(bookId);
-    img.alt = '';
-    img.loading = 'lazy';
-    img.onerror = function () {
+  function handleCoverError(box, bookId, title, format, progress, keepBadge) {
+    var fallbackLetter = (title || '?').charAt(0).toUpperCase();
+    clear(box);
+    box.appendChild(document.createTextNode(fallbackLetter));
+    if (keepBadge) { appendCoverOverlays(box, format, progress); }
+    if (String(format || '').toLowerCase() !== 'pdf') { return; }
+    ensurePdfReaderModule().then(function (reader) {
+      if (!reader || typeof reader.renderThumbnail !== 'function') { return ''; }
+      return reader.renderThumbnail(bookId, 360);
+    }).then(function (dataUrl) {
+      if (!dataUrl || !box.isConnected) { return; }
       clear(box);
-      box.appendChild(document.createTextNode((title || '?').charAt(0).toUpperCase()));
-      if (format) {
-        var fmt = document.createElement('span');
-        fmt.className = 'book-fmt-badge';
-        fmt.appendChild(document.createTextNode(String(format).toUpperCase()));
-        box.appendChild(fmt);
-      }
-    };
-    box.appendChild(img);
+      var rendered = document.createElement('img');
+      rendered.src = dataUrl;
+      rendered.alt = '';
+      box.appendChild(rendered);
+      if (keepBadge) { appendCoverOverlays(box, format, progress); }
+    }).catch(function () {});
+  }
+
+  function appendCoverOverlays(box, format, progress) {
     if (format) {
       var fmtTag = document.createElement('span');
       fmtTag.className = 'book-fmt-badge';
@@ -134,6 +137,20 @@
       bar.appendChild(fill);
       box.appendChild(bar);
     }
+  }
+
+  function buildCover(bookId, title, progress, format) {
+    var box = document.createElement('div');
+    box.className = 'book-cover';
+    var img = document.createElement('img');
+    img.src = coverUrl(bookId);
+    img.alt = '';
+    img.loading = 'lazy';
+    img.onerror = function () {
+      handleCoverError(box, bookId, title, format, progress, true);
+    };
+    box.appendChild(img);
+    appendCoverOverlays(box, format, progress);
     return box;
   }
 
@@ -181,8 +198,7 @@
     img.alt = '';
     img.loading = 'lazy';
     img.onerror = function () {
-      clear(thumb);
-      thumb.appendChild(document.createTextNode((book.title || '?').charAt(0).toUpperCase()));
+      handleCoverError(thumb, book.id, book.title, book.format, null, false);
     };
     thumb.appendChild(img);
 

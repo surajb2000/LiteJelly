@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.15.18 — 2026-12-30
+- [Feature] PDF books without an embedded cover image now automatically generate a first-page thumbnail in the browser instead of showing a plain letter badge.
+- [Bug] Fixed the floating bottom chapter bar overlapping the last line of text in the EPUB book reader.
+- [Improvement] Split database setup and migration logic into its own internal module and removed an unused menu helper for cleaner maintenance.
+
 ## 0.15.17 — 2026-12-30
 - [Improvement] Hid the Streaming mode (Auto/HLS/MSE/Classic) option during extension playback since extension streams manage their own delivery format, matching the Dialogue option cleanup.
 
