@@ -1948,14 +1948,148 @@
   }
 
   const GRID_CHUNK_SIZE = 60;
+  const VIRTUAL_THRESHOLD = 300;
+  const VIRTUAL_OVERSCAN_ROWS = 4;
   let renderedCount = 0;
   let gridSentinel = null;
   let gridObserver = null;
   let gridScrollBound = false;
+  let gridResizeBound = false;
   let gridScrollRaf = 0;
+  const vState = {
+   active: false,
+   startRow: -1,
+   endRow: -1,
+   cols: 1,
+   rowGap: 20,
+   cardHeight: 0,
+   topSpacer: null,
+   bottomSpacer: null,
+   nodes: new Map()
+  };
+
+  function ensureGridSpacers() {
+   if (!vState.topSpacer) {
+    vState.topSpacer = document.createElement('div');
+    vState.topSpacer.className = 'grid-spacer';
+    vState.topSpacer.setAttribute('aria-hidden', 'true');
+   }
+   if (!vState.bottomSpacer) {
+    vState.bottomSpacer = document.createElement('div');
+    vState.bottomSpacer.className = 'grid-spacer';
+    vState.bottomSpacer.setAttribute('aria-hidden', 'true');
+   }
+  }
+
+  function resetVirtualState() {
+   vState.active = false;
+   vState.startRow = -1;
+   vState.endRow = -1;
+   vState.cardHeight = 0;
+   vState.nodes.clear();
+  }
+
+  function measureVirtualMetrics() {
+   const gridStyle = window.getComputedStyle ? window.getComputedStyle(el.grid) : null;
+   let cols = 1;
+   if (gridStyle && gridStyle.gridTemplateColumns && gridStyle.gridTemplateColumns !== 'none') {
+    const tracks = gridStyle.gridTemplateColumns.trim().split(/\s+/).filter(Boolean);
+    if (tracks.length > 0) cols = tracks.length;
+   }
+   const rowGap = gridStyle ? (parseFloat(gridStyle.rowGap) || 0) : 20;
+   vState.cols = Math.max(1, cols);
+   vState.rowGap = Math.max(0, rowGap);
+   state.columns = vState.cols;
+  }
+
+  function updateVirtualWindow(forceRemeasure) {
+   const entries = state.entries || [];
+   if (!vState.active || !entries.length) return;
+   if (!el.grid.isConnected || el.grid.classList.contains('hidden')) return;
+   const rect = el.grid.getBoundingClientRect();
+   if (rect.width <= 0) return;
+
+   if (forceRemeasure || !vState.cardHeight) {
+    measureVirtualMetrics();
+   }
+   const cols = vState.cols;
+   const rowGap = vState.rowGap;
+   const totalRows = Math.ceil(entries.length / cols);
+   // Estimate initial card height from grid column width before first card is measured.
+   const estCardW = Math.max(120, (rect.width - Math.max(0, cols - 1) * rowGap) / cols);
+   const estCardH = vState.cardHeight > 0
+    ? vState.cardHeight
+    : (el.grid.classList.contains('grid-poster') ? estCardW * 1.5 + 64 : estCardW * 0.5625 + 68);
+   const rowStride = estCardH + rowGap;
+
+   const viewH = window.innerHeight || document.documentElement.clientHeight || 800;
+   const scrollInGrid = Math.max(0, -rect.top);
+   const startRow = Math.max(0, Math.floor(scrollInGrid / rowStride) - VIRTUAL_OVERSCAN_ROWS);
+   const endRow = Math.min(totalRows, Math.ceil((scrollInGrid + viewH) / rowStride) + VIRTUAL_OVERSCAN_ROWS);
+
+   if (!forceRemeasure && startRow === vState.startRow && endRow === vState.endRow) return;
+
+   ensureGridSpacers();
+   const startIdx = startRow * cols;
+   const endIdx = Math.min(entries.length, endRow * cols);
+   const keep = new Set();
+   for (let i = startIdx; i < endIdx; i++) keep.add(i);
+
+   // Preserve any currently loaded DOM node that remains in range so images don't flicker.
+   vState.nodes.forEach((node, idx) => {
+    if (!keep.has(idx)) {
+     if (node.parentNode === el.grid) el.grid.removeChild(node);
+     vState.nodes.delete(idx);
+    }
+   });
+
+   if (vState.topSpacer.parentNode !== el.grid) el.grid.insertBefore(vState.topSpacer, el.grid.firstChild);
+   let cursor = vState.topSpacer.nextSibling;
+   for (let i = startIdx; i < endIdx; i++) {
+    let node = vState.nodes.get(i);
+    if (!node) {
+     node = cardFor(entries[i]);
+     node.dataset.vidx = String(i);
+     vState.nodes.set(i, node);
+    }
+    if (node !== cursor) {
+     el.grid.insertBefore(node, cursor);
+    } else {
+     cursor = cursor ? cursor.nextSibling : null;
+    }
+   }
+   if (vState.bottomSpacer.parentNode !== el.grid) el.grid.appendChild(vState.bottomSpacer);
+   else if (el.grid.lastChild !== vState.bottomSpacer) el.grid.appendChild(vState.bottomSpacer);
+
+   if (vState.startRow === -1) {
+    el.grid.classList.toggle('grid-poster',
+     !state.seriesId && $$('.shape-poster', el.grid).length > $$('.shape-still', el.grid).length);
+   }
+   // Measure real card height after shape class settles for exact scrollbar geometry.
+   const sample = vState.nodes.get(startIdx);
+   if (sample) {
+    const h = sample.getBoundingClientRect().height;
+    if (h > 40) vState.cardHeight = h;
+   }
+   const finalStride = (vState.cardHeight > 0 ? vState.cardHeight : estCardH) + rowGap;
+   const topH = startRow > 0 ? Math.max(0, Math.round(startRow * finalStride - rowGap)) : 0;
+   const bottomH = endRow < totalRows ? Math.max(0, Math.round((totalRows - endRow) * finalStride - rowGap)) : 0;
+   vState.topSpacer.style.height = topH + 'px';
+   vState.topSpacer.hidden = topH <= 0;
+   vState.bottomSpacer.style.height = bottomH + 'px';
+   vState.bottomSpacer.hidden = bottomH <= 0;
+   vState.startRow = startRow;
+   vState.endRow = endRow;
+   renderedCount = endIdx - startIdx;
+   ensureThumbnailsRequested();
+  }
 
   function checkGridScroll() {
    gridScrollRaf = 0;
+   if (vState.active) {
+    updateVirtualWindow(false);
+    return;
+   }
    if (!gridSentinel || !gridSentinel.parentNode || renderedCount >= (state.entries || []).length) return;
    const rect = gridSentinel.getBoundingClientRect();
    if (rect.top <= (window.innerHeight || document.documentElement.clientHeight || 800) + 600) {
@@ -1964,14 +2098,22 @@
   }
 
   function ensureGridScrollListener() {
-   if (gridScrollBound) return;
-   gridScrollBound = true;
-   window.addEventListener('scroll', () => {
-    if (!gridScrollRaf) gridScrollRaf = requestAnimationFrame(checkGridScroll);
-   }, { passive: true });
+   if (!gridScrollBound) {
+    gridScrollBound = true;
+    window.addEventListener('scroll', () => {
+     if (!gridScrollRaf) gridScrollRaf = requestAnimationFrame(checkGridScroll);
+    }, { passive: true });
+   }
+   if (!gridResizeBound) {
+    gridResizeBound = true;
+    window.addEventListener('resize', () => {
+     if (vState.active) updateVirtualWindow(true);
+    }, { passive: true });
+   }
   }
 
   function appendGridChunk() {
+   if (vState.active) return false;
    const entries = state.entries || [];
    if (renderedCount >= entries.length) {
     if (gridSentinel && gridSentinel.parentNode) gridSentinel.parentNode.removeChild(gridSentinel);
@@ -2023,6 +2165,7 @@
    el.mediaCount.textContent = videoCount + (videoCount === 1 ? ' video' : ' videos') +
     (extCount ? ' \u00b7 ' + extCount + ' external' : '');
    renderedCount = 0;
+   resetVirtualState();
    if (gridObserver) gridObserver.disconnect();
 
    if (!count) {
@@ -2039,6 +2182,12 @@
 
    el.emptyState.classList.add('hidden');
    el.grid.replaceChildren();
+   if (count > VIRTUAL_THRESHOLD) {
+    vState.active = true;
+    ensureGridScrollListener();
+    updateVirtualWindow(true);
+    return;
+   }
    appendGridChunk();
   }
 

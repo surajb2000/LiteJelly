@@ -220,6 +220,7 @@ body.is-leaving #library{opacity:0;transform:translateY(var(--distance-small));t
 .empty-container h2{font-size:1.4rem;color:var(--text-primary);margin-bottom:6px;}
 .empty-container .hint{font-size:0.9rem;color:var(--text-muted);margin-bottom:var(--space-4);}
 .grid-sentinel{grid-column:1 / -1;height:24px;pointer-events:none;}
+.grid-spacer{grid-column:1 / -1;height:0;pointer-events:none;margin:0;padding:0;}
 
 /* Toast Notification */
 .toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:var(--surface-overlay);border:1px solid var(--card-border);backdrop-filter:blur(12px);color:var(--text-primary);padding:10px 22px;border-radius:var(--radius-pill);font-size:0.9rem;font-weight:600;box-shadow:var(--shadow-md);z-index:var(--z-toast);transition:opacity var(--duration-base) var(--ease-emphasized),transform var(--duration-base) var(--ease-emphasized);pointer-events:none;}

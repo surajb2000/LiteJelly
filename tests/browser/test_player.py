@@ -2450,6 +2450,59 @@ class PlayerTests(unittest.TestCase):
         }""")
         expect(self.page.locator("#up-next")).to_be_visible()
 
+    def test_large_library_uses_windowed_virtualization(self):
+        self.library_videos = [
+            {"id": f"m{i}", "title": f"Film {i:04d}", "name": f"Film {i:04d}",
+             "filename": f"Film.{i:04d}.mp4", "category": "movies",
+             "extension": "mp4", "size": 1024, "modified_ts": 5000 - i,
+             "modified": "2026-01-01T00:00:00Z", "genres": ["Action"]}
+            for i in range(3000)
+        ]
+        self.page.goto(ORIGIN + "/")
+        self.page.wait_for_selector(".rail-card, #video-grid .card")
+        self.page.locator("[data-category='movies']:visible").first.click()
+        self.page.wait_for_selector("#video-grid .card")
+
+        top_info = self.page.evaluate("""() => {
+            const cards = document.querySelectorAll('#video-grid .card');
+            const spacers = document.querySelectorAll('#video-grid .grid-spacer');
+            return {
+                cards: cards.length,
+                spacers: spacers.length,
+                bottomH: spacers.length > 1 ? parseFloat(spacers[1].style.height) || 0 : 0,
+                firstIdx: cards.length ? Number(cards[0].dataset.vidx || -1) : -1,
+            };
+        }""")
+        self.assertEqual(top_info["spacers"], 2)
+        self.assertGreater(top_info["cards"], 0)
+        self.assertLess(top_info["cards"], 150)
+        self.assertEqual(top_info["firstIdx"], 0)
+        self.assertGreater(top_info["bottomH"], 10000)
+
+        # Jump midway down the 3,000-item grid and confirm rows recycle with bounded DOM.
+        self.page.evaluate("() => window.scrollTo({ top: 15000, behavior: 'instant' })")
+        self.page.wait_for_function("""() => {
+            const c = document.querySelector('#video-grid .card');
+            return c && Number(c.dataset.vidx || 0) > 100;
+        }""")
+        mid_info = self.page.evaluate("""() => {
+            const cards = document.querySelectorAll('#video-grid .card');
+            const spacers = document.querySelectorAll('#video-grid .grid-spacer');
+            return {
+                cards: cards.length,
+                topH: parseFloat(spacers[0].style.height) || 0,
+                firstIdx: Number(cards[0].dataset.vidx || -1),
+            };
+        }""")
+        self.assertLess(mid_info["cards"], 180)
+        self.assertGreater(mid_info["topH"], 5000)
+        self.assertGreater(mid_info["firstIdx"], 100)
+
+        # Searching exits virtual mode cleanly and shows just the matching card.
+        self.page.locator("#search-input").fill("Film 0421")
+        expect(self.page.locator("#video-grid .card")).to_have_count(1)
+        self.assertEqual(self.page.locator("#video-grid .grid-spacer").count(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
