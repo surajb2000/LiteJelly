@@ -257,12 +257,16 @@
             <p class="card-desc">How devices on your LAN find and label this server.</p>
           </div>
         </div>
-        <div class="field">
-          <label for="server_name">Server name</label>
-          <input type="text" id="server_name" name="server_name" maxlength="64">
-          <p class="hint">Shown in the library header and used as your <code>.local</code> mDNS name.</p>
-        </div>
         <div class="toggle-group">
+          <div class="setting-row">
+            <label class="toggle-copy" for="server_name">
+              <span class="toggle-title">Server name</span>
+              <span class="toggle-desc">Shown in the library header and used as your <code>.local</code> mDNS name.</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="server_name" name="server_name" maxlength="64">
+            </div>
+          </div>
           <label class="toggle-row" for="mdns_enabled">
             <span class="toggle-copy">
               <span class="toggle-title">Advertise <code>.local</code> hostname via mDNS</span>
@@ -270,18 +274,23 @@
             </span>
             <input type="checkbox" class="toggle-input" id="mdns_enabled" name="mdns_enabled">
           </label>
-        </div>
-        <hr class="card-sep">
-        <div class="form-grid">
-          <div class="field">
-            <label for="host">Bind address <span class="label-badge">Restart</span></label>
-            <input type="text" id="host" name="host" class="mono-input">
-            <p class="hint"><code>0.0.0.0</code> listens on every interface.</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="host">
+              <span class="toggle-title">Bind address <span class="label-badge">Restart</span></span>
+              <span class="toggle-desc"><code>0.0.0.0</code> listens on every interface.</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="host" name="host" class="mono-input">
+            </div>
           </div>
-          <div class="field">
-            <label for="port">Port <span class="label-badge">Restart</span></label>
-            <input type="number" id="port" name="port" class="mono-input" min="1" max="65535">
-            <p class="hint">Default is <code>8000</code>.</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="port">
+              <span class="toggle-title">Port <span class="label-badge">Restart</span></span>
+              <span class="toggle-desc">Default is <code>8000</code>.</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="number" id="port" name="port" class="mono-input" min="1" max="65535">
+            </div>
           </div>
         </div>
       </section>
@@ -295,22 +304,38 @@
           <span class="scope-pill is-instant">Saves immediately</span>
         </div>
         <div id="account-fields">
-          <div class="form-grid">
-            <div class="field">
-              <label for="acct-username">Username</label>
-              <input type="text" id="acct-username" autocomplete="username" spellcheck="false">
+          <div class="toggle-group">
+            <div class="setting-row">
+              <label class="toggle-copy" for="acct-username">
+                <span class="toggle-title">Username</span>
+              </label>
+              <div class="setting-control setting-control-wide">
+                <input type="text" id="acct-username" autocomplete="username" spellcheck="false">
+              </div>
             </div>
-            <div class="field">
-              <label for="acct-current">Current password</label>
-              <input type="password" id="acct-current" autocomplete="current-password">
+            <div class="setting-row">
+              <label class="toggle-copy" for="acct-current">
+                <span class="toggle-title">Current password</span>
+              </label>
+              <div class="setting-control setting-control-wide">
+                <input type="password" id="acct-current" autocomplete="current-password">
+              </div>
             </div>
-            <div class="field">
-              <label for="acct-new">New password</label>
-              <input type="password" id="acct-new" autocomplete="new-password">
+            <div class="setting-row">
+              <label class="toggle-copy" for="acct-new">
+                <span class="toggle-title">New password</span>
+              </label>
+              <div class="setting-control setting-control-wide">
+                <input type="password" id="acct-new" autocomplete="new-password">
+              </div>
             </div>
-            <div class="field">
-              <label for="acct-confirm">Confirm new password</label>
-              <input type="password" id="acct-confirm" autocomplete="new-password">
+            <div class="setting-row">
+              <label class="toggle-copy" for="acct-confirm">
+                <span class="toggle-title">Confirm new password</span>
+              </label>
+              <div class="setting-control setting-control-wide">
+                <input type="password" id="acct-confirm" autocomplete="new-password">
+              </div>
             </div>
           </div>
           <div class="actions">
@@ -446,17 +471,23 @@
             </span>
             <input type="checkbox" class="toggle-input" id="auto_scan" name="auto_scan">
           </label>
-        </div>
-        <div class="form-grid">
-          <div class="field">
-            <label for="scan_interval">Scan interval (seconds)</label>
-            <input type="number" id="scan_interval" name="scan_interval" class="mono-input" min="5" max="86400">
-            <p class="hint">How often folders are checked for new files.</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="scan_interval">
+              <span class="toggle-title">Scan interval (seconds)</span>
+              <span class="toggle-desc">How often folders are checked for new files.</span>
+            </label>
+            <div class="setting-control">
+              <input type="number" id="scan_interval" name="scan_interval" class="mono-input" min="5" max="86400">
+            </div>
           </div>
-          <div class="field">
-            <label for="thumbnail_workers">Thumbnail workers</label>
-            <input type="number" id="thumbnail_workers" name="thumbnail_workers" class="mono-input" min="1" max="16">
-            <p class="hint">Parallel workers generating episode frames and posters.</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="thumbnail_workers">
+              <span class="toggle-title">Thumbnail workers</span>
+              <span class="toggle-desc">Parallel workers generating episode frames and posters.</span>
+            </label>
+            <div class="setting-control">
+              <input type="number" id="thumbnail_workers" name="thumbnail_workers" class="mono-input" min="1" max="16">
+            </div>
           </div>
         </div>
         <div class="actions">
@@ -487,38 +518,57 @@
           <p id="suggestions-status" class="save-status" role="status"></p>
           <div id="suggestions-list" class="users-list"></div>
         </div>
-        <hr class="card-sep">
-        <div class="form-grid">
-          <div class="field">
-            <label for="id-scope">Apply to</label>
-            <select id="id-scope">
-              <option value="folder">Whole folder</option>
-              <option value="file">Single file</option>
-            </select>
+        <div class="toggle-group">
+          <div class="setting-row">
+            <label class="toggle-copy" for="id-scope">
+              <span class="toggle-title">Apply to</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <select id="id-scope">
+                <option value="folder">Whole folder</option>
+                <option value="file">Single file</option>
+              </select>
+            </div>
           </div>
-          <div class="field">
-            <label for="id-kind">Category</label>
-            <select id="id-kind">
-              <option value="anime">Anime</option>
-              <option value="shows">Show</option>
-              <option value="movies">Movie</option>
-            </select>
+          <div class="setting-row">
+            <label class="toggle-copy" for="id-kind">
+              <span class="toggle-title">Category</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <select id="id-kind">
+                <option value="anime">Anime</option>
+                <option value="shows">Show</option>
+                <option value="movies">Movie</option>
+              </select>
+            </div>
           </div>
-          <div class="field">
-            <label for="id-target">Folder or file</label>
-            <select id="id-target"></select>
+          <div class="setting-row">
+            <label class="toggle-copy" for="id-target">
+              <span class="toggle-title">Folder or file</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <select id="id-target"></select>
+            </div>
           </div>
-          <div class="field">
-            <label for="id-title">Series or movie title</label>
-            <input type="text" id="id-title" placeholder="Exact series or movie name">
+          <div class="setting-row">
+            <label class="toggle-copy" for="id-title">
+              <span class="toggle-title">Series or movie title</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="id-title" placeholder="Exact series or movie name">
+            </div>
           </div>
-        </div>
-        <div class="field" id="id-ep-fields" hidden>
-          <label for="id-season">Season / Episode / Episode title</label>
-          <div class="id-ep-grid">
-            <input type="number" id="id-season" class="mono-input" min="0" placeholder="Season">
-            <input type="number" id="id-episode" class="mono-input" min="0" placeholder="Episode">
-            <input type="text" id="id-ep-title" placeholder="Episode title (optional)">
+          <div class="setting-row" id="id-ep-fields" hidden>
+            <label class="toggle-copy" for="id-season">
+              <span class="toggle-title">Season / Episode / Episode title</span>
+            </label>
+            <div class="setting-control setting-control-ep">
+              <div class="id-ep-grid">
+                <input type="number" id="id-season" class="mono-input" min="0" placeholder="Season">
+                <input type="number" id="id-episode" class="mono-input" min="0" placeholder="Episode">
+                <input type="text" id="id-ep-title" placeholder="Episode title (optional)">
+              </div>
+            </div>
           </div>
         </div>
         <div class="actions">
@@ -538,9 +588,15 @@
         <dl class="status-grid status-compact">
           <div class="status-cell"><dt>Records stored</dt><dd id="meta-count" class="mono-val">—</dd></div>
         </dl>
-        <div class="field">
-          <label for="meta-show">Refresh one show</label>
-          <select id="meta-show"></select>
+        <div class="toggle-group">
+          <div class="setting-row">
+            <label class="toggle-copy" for="meta-show">
+              <span class="toggle-title">Refresh one show</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <select id="meta-show"></select>
+            </div>
+          </div>
         </div>
         <div class="actions">
           <button type="button" class="btn" id="meta-forget">Forget this show</button>
@@ -575,8 +631,8 @@
         </div>
 
         <div id="providers">
-          <div class="provider-group" data-provider-category="tv">
-            <h4 class="sub-title">TV</h4>
+          <div class="provider-group" data-provider-category="tv_film">
+            <h4 class="sub-title">TV &amp; Film</h4>
             <div class="provider" data-provider-row="tvmaze">
               <div class="provider-main">
                 <span class="provider-name">TVmaze</span>
@@ -590,55 +646,10 @@
               </div>
               <span class="provider-note save-status" data-provider-note="tvmaze" role="status" hidden></span>
             </div>
-            <div class="provider" data-provider-row="theintrodb">
-              <div class="provider-main">
-                <span class="provider-name">TheIntroDB</span>
-                <span class="provider-role">Intro, recap and credit times</span>
-              </div>
-              <div class="provider-actions">
-                <button type="button" class="icon-btn provider-check-btn" data-check-provider="theintrodb" title="Check TheIntroDB connectivity" aria-label="Check TheIntroDB connectivity">
-                  <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-                </button>
-                <span class="pill ready" data-provider-pill="theintrodb">Ready</span>
-              </div>
-              <span class="provider-note save-status" data-provider-note="theintrodb" role="status" hidden></span>
-            </div>
             <div class="provider" data-provider-row="tmdb">
               <div class="provider-main">
                 <span class="provider-name">TMDb</span>
-                <span class="provider-role">Shows TVmaze does not have</span>
-              </div>
-              <div class="provider-actions">
-                <button type="button" class="btn btn-compact provider-key-btn" data-key-toggle="tmdb">Add key</button>
-                <button type="button" class="icon-btn provider-check-btn" data-check-provider="tmdb" title="Check TMDb connectivity" aria-label="Check TMDb connectivity">
-                  <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-                </button>
-                <span class="pill needs-key" data-provider-pill="tmdb">Needs key</span>
-              </div>
-              <span class="provider-note save-status" data-provider-note="tmdb" role="status" hidden></span>
-            </div>
-            <div class="provider" data-provider-row="omdb">
-              <div class="provider-main">
-                <span class="provider-name">OMDb</span>
-                <span class="provider-role">IMDb ratings</span>
-              </div>
-              <div class="provider-actions">
-                <button type="button" class="btn btn-compact provider-key-btn" data-key-toggle="omdb">Add key</button>
-                <button type="button" class="icon-btn provider-check-btn" data-check-provider="omdb" title="Check OMDb connectivity" aria-label="Check OMDb connectivity">
-                  <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-                </button>
-                <span class="pill needs-key" data-provider-pill="omdb">Needs key</span>
-              </div>
-              <span class="provider-note save-status" data-provider-note="omdb" role="status" hidden></span>
-            </div>
-          </div>
-
-          <div class="provider-group" data-provider-category="movies">
-            <h4 class="sub-title">Film</h4>
-            <div class="provider" data-provider-row="tmdb">
-              <div class="provider-main">
-                <span class="provider-name">TMDb</span>
-                <span class="provider-role">Film posters, plots, cast and ratings</span>
+                <span class="provider-role">Posters, plots, cast, and ratings for films and shows</span>
               </div>
               <div class="provider-actions">
                 <button type="button" class="btn btn-compact provider-key-btn" data-key-toggle="tmdb">Add key</button>
@@ -666,7 +677,7 @@
             <div class="provider" data-provider-row="theintrodb">
               <div class="provider-main">
                 <span class="provider-name">TheIntroDB</span>
-                <span class="provider-role">Credit skip times</span>
+                <span class="provider-role">Intro, recap, and credit skip times</span>
               </div>
               <div class="provider-actions">
                 <button type="button" class="icon-btn provider-check-btn" data-check-provider="theintrodb" title="Check TheIntroDB connectivity" aria-label="Check TheIntroDB connectivity">
@@ -744,38 +755,62 @@
             <p class="card-desc">AniList, MyAnimeList &amp; Trakt.tv sync per viewer even when online metadata lookups are off.</p>
           </div>
         </div>
-        <div class="form-grid">
-          <div class="field">
-            <label for="tracker_scrobble_percent">Auto-scrobble threshold (%)</label>
-            <input type="number" id="tracker_scrobble_percent" name="tracker_scrobble_percent" class="mono-input"
-                   min="50" max="100" step="1" placeholder="85">
-            <p class="hint">50–100% watched before auto-syncing (default 85).</p>
+        <div class="toggle-group">
+          <div class="setting-row">
+            <label class="toggle-copy" for="tracker_scrobble_percent">
+              <span class="toggle-title">Auto-scrobble threshold (%)</span>
+              <span class="toggle-desc">50–100% watched before auto-syncing (default 85).</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="number" id="tracker_scrobble_percent" name="tracker_scrobble_percent" class="mono-input"
+                     min="50" max="100" step="1" placeholder="85">
+            </div>
           </div>
-          <div class="field">
-            <label for="mal_client_id">MyAnimeList Client ID</label>
-            <input type="text" id="mal_client_id" name="mal_client_id" spellcheck="false"
-                   autocomplete="off" placeholder="Required for MAL OAuth2 PKCE">
+          <div class="setting-row">
+            <label class="toggle-copy" for="mal_client_id">
+              <span class="toggle-title">MyAnimeList Client ID</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="mal_client_id" name="mal_client_id" spellcheck="false"
+                     autocomplete="off" placeholder="Required for MAL OAuth2 PKCE">
+            </div>
           </div>
-          <div class="field">
-            <label for="anilist_client_id">AniList Client ID</label>
-            <input type="text" id="anilist_client_id" name="anilist_client_id" spellcheck="false"
-                   autocomplete="off" placeholder="Required for users to connect AniList">
-            <p class="hint">Redirect URL: <code>https://anilist.co/api/v2/oauth/pin</code>.</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="anilist_client_id">
+              <span class="toggle-title">AniList Client ID</span>
+              <span class="toggle-desc">Redirect URL: <code>https://anilist.co/api/v2/oauth/pin</code>.</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="anilist_client_id" name="anilist_client_id" spellcheck="false"
+                     autocomplete="off" placeholder="Required for users to connect AniList">
+            </div>
           </div>
-          <div class="field">
-            <label for="anilist_client_secret">AniList Client Secret (optional)</label>
-            <input type="password" id="anilist_client_secret" name="anilist_client_secret" spellcheck="false"
-                   autocomplete="off" placeholder="Optional (manual token always works)">
+          <div class="setting-row">
+            <label class="toggle-copy" for="anilist_client_secret">
+              <span class="toggle-title">AniList Client Secret (optional)</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="password" id="anilist_client_secret" name="anilist_client_secret" spellcheck="false"
+                     autocomplete="off" placeholder="Optional (manual token always works)">
+            </div>
           </div>
-          <div class="field">
-            <label for="trakt_client_id">Trakt Client ID</label>
-            <input type="text" id="trakt_client_id" name="trakt_client_id" spellcheck="false"
-                   autocomplete="off" placeholder="Required for Trakt films &amp; shows">
+          <div class="setting-row">
+            <label class="toggle-copy" for="trakt_client_id">
+              <span class="toggle-title">Trakt Client ID</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="trakt_client_id" name="trakt_client_id" spellcheck="false"
+                     autocomplete="off" placeholder="Required for Trakt films &amp; shows">
+            </div>
           </div>
-          <div class="field">
-            <label for="trakt_client_secret">Trakt Client Secret</label>
-            <input type="password" id="trakt_client_secret" name="trakt_client_secret" spellcheck="false"
-                   autocomplete="off" placeholder="Required for Trakt device code auth">
+          <div class="setting-row">
+            <label class="toggle-copy" for="trakt_client_secret">
+              <span class="toggle-title">Trakt Client Secret</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="password" id="trakt_client_secret" name="trakt_client_secret" spellcheck="false"
+                     autocomplete="off" placeholder="Required for Trakt device code auth">
+            </div>
           </div>
         </div>
       </section>
@@ -791,20 +826,32 @@
         <dl class="status-grid status-compact">
           <div class="status-cell"><dt>Status</dt><dd id="os-state">—</dd></div>
         </dl>
-        <div class="field">
-          <label for="os_api_key">API key</label>
-          <input type="password" id="os_api_key" autocomplete="off"
-                 placeholder="Leave blank to keep the saved one">
-        </div>
-        <div class="form-grid">
-          <div class="field">
-            <label for="os_username">Username</label>
-            <input type="text" id="os_username" autocomplete="off">
+        <div class="toggle-group">
+          <div class="setting-row">
+            <label class="toggle-copy" for="os_api_key">
+              <span class="toggle-title">API key</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="password" id="os_api_key" autocomplete="off"
+                     placeholder="Leave blank to keep the saved one">
+            </div>
           </div>
-          <div class="field">
-            <label for="os_password">Password</label>
-            <input type="password" id="os_password" autocomplete="new-password"
-                   placeholder="Leave blank to keep the saved one">
+          <div class="setting-row">
+            <label class="toggle-copy" for="os_username">
+              <span class="toggle-title">Username</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="os_username" autocomplete="off">
+            </div>
+          </div>
+          <div class="setting-row">
+            <label class="toggle-copy" for="os_password">
+              <span class="toggle-title">Password</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="password" id="os_password" autocomplete="new-password"
+                     placeholder="Leave blank to keep the saved one">
+            </div>
           </div>
         </div>
         <div class="actions">
@@ -865,14 +912,22 @@
             <p class="card-desc">Connect a <code>repo.json</code> index to browse and install packages.</p>
           </div>
         </div>
-        <div class="ext-repo-grid">
-          <div class="field">
-            <label for="ext-repo-url">Repository index URL (<code>repo.json</code>)</label>
-            <input type="url" id="ext-repo-url" placeholder="https://example.com/repo.json" spellcheck="false">
+        <div class="toggle-group">
+          <div class="setting-row">
+            <label class="toggle-copy" for="ext-repo-url">
+              <span class="toggle-title">Repository index URL (<code>repo.json</code>)</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="url" id="ext-repo-url" placeholder="https://example.com/repo.json" spellcheck="false">
+            </div>
           </div>
-          <div class="field">
-            <label for="ext-repo-name">Label (optional)</label>
-            <input type="text" id="ext-repo-name" placeholder="My Extensions Repo" maxlength="64">
+          <div class="setting-row">
+            <label class="toggle-copy" for="ext-repo-name">
+              <span class="toggle-title">Label (optional)</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="ext-repo-name" placeholder="My Extensions Repo" maxlength="64">
+            </div>
           </div>
         </div>
         <div class="actions">
@@ -924,14 +979,22 @@
         <div class="subsection">
           <h4 class="sub-title">Custom M3U / JSON feed</h4>
           <p class="hint">Add an HTTPS playlist or catalog JSON feed without writing Python.</p>
-          <div class="ext-repo-grid">
-            <div class="field">
-              <label for="ext-feed-url">Feed URL (HTTPS)</label>
-              <input type="url" id="ext-feed-url" placeholder="https://example.com/playlist.m3u8" spellcheck="false">
+          <div class="toggle-group">
+            <div class="setting-row">
+              <label class="toggle-copy" for="ext-feed-url">
+                <span class="toggle-title">Feed URL (HTTPS)</span>
+              </label>
+              <div class="setting-control setting-control-wide">
+                <input type="url" id="ext-feed-url" placeholder="https://example.com/playlist.m3u8" spellcheck="false">
+              </div>
             </div>
-            <div class="field">
-              <label for="ext-feed-name">Display name</label>
-              <input type="text" id="ext-feed-name" value="Custom M3U / JSON Feed" maxlength="64">
+            <div class="setting-row">
+              <label class="toggle-copy" for="ext-feed-name">
+                <span class="toggle-title">Display name</span>
+              </label>
+              <div class="setting-control setting-control-wide">
+                <input type="text" id="ext-feed-name" value="Custom M3U / JSON Feed" maxlength="64">
+              </div>
             </div>
           </div>
           <div class="actions">
@@ -1179,15 +1242,19 @@
             <p class="card-desc">Warnings and errors are always recorded. Debug and trace are best kept for troubleshooting.</p>
           </div>
         </div>
-        <div class="field">
-          <label for="log_verbosity">Detail level</label>
-          <select id="log_verbosity" name="log_verbosity">
-            <option value="info">Normal — activity, warnings and errors</option>
-            <option value="debug">Debug — plus diagnostic detail</option>
-            <option value="trace">Trace — everything, very noisy</option>
-          </select>
-        </div>
         <div class="toggle-group">
+          <div class="setting-row">
+            <label class="toggle-copy" for="log_verbosity">
+              <span class="toggle-title">Detail level</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <select id="log_verbosity" name="log_verbosity">
+                <option value="info">Normal — activity, warnings and errors</option>
+                <option value="debug">Debug — plus diagnostic detail</option>
+                <option value="trace">Trace — everything, very noisy</option>
+              </select>
+            </div>
+          </div>
           <label class="toggle-row" for="log_to_file">
             <span class="toggle-copy">
               <span class="toggle-title">Write logs to a file <span class="label-badge">Restart</span></span>
@@ -1202,17 +1269,22 @@
             </span>
             <input type="checkbox" class="toggle-input" id="log_to_console" name="log_to_console">
           </label>
-        </div>
-        <hr class="card-sep">
-        <div class="form-grid">
-          <div class="field">
-            <label for="log_max_mb">Rotate at (MB) <span class="label-badge">Restart</span></label>
-            <input type="number" id="log_max_mb" name="log_max_mb" class="mono-input" min="1" max="512">
+          <div class="setting-row">
+            <label class="toggle-copy" for="log_max_mb">
+              <span class="toggle-title">Rotate at (MB) <span class="label-badge">Restart</span></span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="number" id="log_max_mb" name="log_max_mb" class="mono-input" min="1" max="512">
+            </div>
           </div>
-          <div class="field">
-            <label for="log_backups">Old files to keep <span class="label-badge">Restart</span></label>
-            <input type="number" id="log_backups" name="log_backups" class="mono-input" min="0" max="20">
-            <p class="hint">0 discards the log once it fills.</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="log_backups">
+              <span class="toggle-title">Old files to keep <span class="label-badge">Restart</span></span>
+              <span class="toggle-desc">0 discards the log once it fills.</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="number" id="log_backups" name="log_backups" class="mono-input" min="0" max="20">
+            </div>
           </div>
         </div>
       </section>
@@ -1232,26 +1304,38 @@
             <p class="card-desc">Defaults suit most setups. Adjust only for slow networks or tight storage.</p>
           </div>
         </div>
-        <div class="form-grid form-grid-3">
-          <div class="field">
-            <label for="stream_buffer_mb">Stream buffer (MB)</label>
-            <input type="number" id="stream_buffer_mb" name="stream_buffer_mb" class="mono-input" min="1" max="512">
-            <p class="hint">Read-ahead per active transcode.</p>
+        <div class="toggle-group">
+          <div class="setting-row">
+            <label class="toggle-copy" for="stream_buffer_mb">
+              <span class="toggle-title">Stream buffer (MB)</span>
+              <span class="toggle-desc">Read-ahead per active transcode.</span>
+            </label>
+            <div class="setting-control">
+              <input type="number" id="stream_buffer_mb" name="stream_buffer_mb" class="mono-input" min="1" max="512">
+            </div>
           </div>
-          <div class="field">
-            <label for="max_cache_mb">Thumbnail cache (MB)</label>
-            <input type="number" id="max_cache_mb" name="max_cache_mb" class="mono-input" min="64" max="65536">
-            <p class="hint">Thumbnails &amp; trickplay sprites.</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="max_cache_mb">
+              <span class="toggle-title">Thumbnail cache (MB)</span>
+              <span class="toggle-desc">Thumbnails &amp; trickplay sprites.</span>
+            </label>
+            <div class="setting-control">
+              <input type="number" id="max_cache_mb" name="max_cache_mb" class="mono-input" min="64" max="65536">
+            </div>
           </div>
-          <div class="field">
-            <label for="image_max_cache_mb">Artwork cache (MB)</label>
-            <input type="number" id="image_max_cache_mb" name="image_max_cache_mb" class="mono-input" min="32" max="16384">
-            <p class="hint" id="image-cache-usage">Usage: —</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="image_max_cache_mb">
+              <span class="toggle-title">Artwork cache (MB)</span>
+              <span class="toggle-desc" id="image-cache-usage">Usage: —</span>
+              <span id="image-cache-status" class="save-status setting-status" role="status"></span>
+            </label>
+            <div class="setting-control">
+              <button type="button" class="dir-icon-btn dir-remove setting-icon-btn" id="image-cache-clear" aria-label="Clear image cache" title="Clear image cache">
+                <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+              </button>
+              <input type="number" id="image_max_cache_mb" name="image_max_cache_mb" class="mono-input" min="32" max="16384">
+            </div>
           </div>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn" id="image-cache-clear">Clear image cache</button>
-          <span id="image-cache-status" class="save-status" role="status"></span>
         </div>
       </section>
 
@@ -1262,14 +1346,22 @@
             <p class="card-desc">Leave blank to auto-detect next to the app, then <code>bin/</code>, then <code>PATH</code>.</p>
           </div>
         </div>
-        <div class="form-grid">
-          <div class="field">
-            <label for="ffmpeg_path">ffmpeg path</label>
-            <input type="text" id="ffmpeg_path" name="ffmpeg_path" class="mono-input" placeholder="Auto-detect">
+        <div class="toggle-group">
+          <div class="setting-row">
+            <label class="toggle-copy" for="ffmpeg_path">
+              <span class="toggle-title">ffmpeg path</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="ffmpeg_path" name="ffmpeg_path" class="mono-input" placeholder="Auto-detect">
+            </div>
           </div>
-          <div class="field">
-            <label for="ffprobe_path">ffprobe path</label>
-            <input type="text" id="ffprobe_path" name="ffprobe_path" class="mono-input" placeholder="Auto-detect">
+          <div class="setting-row">
+            <label class="toggle-copy" for="ffprobe_path">
+              <span class="toggle-title">ffprobe path</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="ffprobe_path" name="ffprobe_path" class="mono-input" placeholder="Auto-detect">
+            </div>
           </div>
         </div>
       </section>
@@ -1282,24 +1374,40 @@
           </div>
           <span class="scope-pill">Copy &amp; paste</span>
         </div>
-        <div class="form-grid">
-          <div class="field">
-            <label for="cfg-gen-hosts">Trusted hostnames</label>
-            <input type="text" id="cfg-gen-hosts" class="mono-input" placeholder="media.example.com, *.home.arpa" spellcheck="false">
-            <p class="hint">Comma-separated extra domains allowed by the Host guard.</p>
+        <div class="toggle-group">
+          <div class="setting-row">
+            <label class="toggle-copy" for="cfg-gen-hosts">
+              <span class="toggle-title">Trusted hostnames</span>
+              <span class="toggle-desc">Comma-separated extra domains allowed by the Host guard.</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="cfg-gen-hosts" class="mono-input" placeholder="media.example.com, *.home.arpa" spellcheck="false">
+            </div>
           </div>
-          <div class="field">
-            <label for="cfg-gen-proxies">Trusted proxies</label>
-            <input type="text" id="cfg-gen-proxies" class="mono-input" placeholder="127.0.0.1, 10.0.0.0/8" spellcheck="false">
-            <p class="hint">Comma-separated proxy IPs or CIDRs for <code>X-Forwarded-Proto</code>.</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="cfg-gen-proxies">
+              <span class="toggle-title">Trusted proxies</span>
+              <span class="toggle-desc">Comma-separated proxy IPs or CIDRs for <code>X-Forwarded-Proto</code>.</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="cfg-gen-proxies" class="mono-input" placeholder="127.0.0.1, 10.0.0.0/8" spellcheck="false">
+            </div>
           </div>
-          <div class="field">
-            <label for="cfg-gen-cert">HTTPS certificate path</label>
-            <input type="text" id="cfg-gen-cert" class="mono-input" placeholder="litejelly-certs/cert.pem" spellcheck="false">
+          <div class="setting-row">
+            <label class="toggle-copy" for="cfg-gen-cert">
+              <span class="toggle-title">HTTPS certificate path</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="cfg-gen-cert" class="mono-input" placeholder="litejelly-certs/cert.pem" spellcheck="false">
+            </div>
           </div>
-          <div class="field">
-            <label for="cfg-gen-key">HTTPS private key path</label>
-            <input type="text" id="cfg-gen-key" class="mono-input" placeholder="litejelly-certs/key.pem" spellcheck="false">
+          <div class="setting-row">
+            <label class="toggle-copy" for="cfg-gen-key">
+              <span class="toggle-title">HTTPS private key path</span>
+            </label>
+            <div class="setting-control setting-control-wide">
+              <input type="text" id="cfg-gen-key" class="mono-input" placeholder="litejelly-certs/key.pem" spellcheck="false">
+            </div>
           </div>
         </div>
         <pre class="log-view code-box" id="cfg-json-preview" tabindex="0"></pre>

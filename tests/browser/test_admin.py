@@ -360,24 +360,26 @@ class AdminKeyTests(unittest.TestCase):
 
     def test_metadata_providers_split_into_tv_film_anime_and_sync_keys(self):
         self.open_admin("panel-integrations")
-        tv_group = self.page.locator('#providers .provider-group[data-provider-category="tv"]')
-        film_group = self.page.locator('#providers .provider-group[data-provider-category="movies"]')
+        tv_film_group = self.page.locator('#providers .provider-group[data-provider-category="tv_film"]')
         anime_group = self.page.locator('#providers .provider-group[data-provider-category="anime"]')
-        expect(tv_group).to_contain_text("TVmaze")
-        expect(tv_group).not_to_contain_text("AniList")
-        expect(film_group).to_contain_text("TMDb")
-        expect(film_group).not_to_contain_text("TVmaze")
+        expect(tv_film_group).to_contain_text("TVmaze")
+        expect(tv_film_group).to_contain_text("TMDb")
+        expect(tv_film_group).to_contain_text("OMDb")
+        expect(tv_film_group).to_contain_text("TheIntroDB")
+        expect(tv_film_group).not_to_contain_text("AniList")
         expect(anime_group).to_contain_text("AniList")
         expect(anime_group).to_contain_text("AniSkip")
         expect(anime_group).not_to_contain_text("TVmaze")
+        # Each provider appears once (no duplicates across TV & Film).
+        for key in ("tvmaze", "tmdb", "omdb", "theintrodb", "anilist", "aniskip"):
+            expect(self.page.locator(f'[data-provider-row="{key}"]')).to_have_count(1)
 
-        self.page.locator('[data-provider-row="tmdb"] [data-key-toggle="tmdb"]').last.click()
+        self.page.locator('[data-provider-row="tmdb"] [data-key-toggle="tmdb"]').click()
         self.page.locator("#tmdb_api_key").fill("good")
         self.page.locator("#tmdb-test").click()
         tmdb_pills = self.page.locator('[data-provider-pill="tmdb"]')
-        expect(tmdb_pills).to_have_count(2)
+        expect(tmdb_pills).to_have_count(1)
         expect(tmdb_pills.nth(0)).to_have_text("Ready")
-        expect(tmdb_pills.nth(1)).to_have_text("Ready")
         expect(self.page.locator("#tmdb-drawer")).to_be_hidden()
 
         self.page.locator('.tab[data-panel="panel-library"]').click()

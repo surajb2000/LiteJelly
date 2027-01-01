@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.24.3 — 2027-01-01
+- [Improvement] Merged duplicate TV and Film metadata provider rows under Admin → Integrations into a single **TV & Film** section, while keeping **Anime** focused on AniList and AniSkip.
+- [Improvement] Applied the consistent bordered left-label / right-control layout across the remaining Admin sections (Identity & network, Admin account, Scanning & indexing, Identify media, Metadata cache, Watch-progress trackers, OpenSubtitles, Extension repository/feed forms, Logging & rotation, Buffers & cache budgets, Media binaries, and the startup config generator).
+- [Improvement] Moved Clear image cache in Admin → Advanced to a trash-icon button beside the Artwork cache limit input to match Clear HLS cache.
+
 ## 0.24.2 — 2027-01-01
 - [Improvement] Unified all three Playback settings sections (Direct play & streaming, Encoder & transcoding, and Scrub previews) into bordered left-label / right-control groups for consistent scanning and alignment.
 - [Improvement] Moved the Clear HLS cache action to a trash-icon button beside the cache limit input and placed Test this encoder directly beside the hardware acceleration selector (stacking cleanly on narrow mobile screens).

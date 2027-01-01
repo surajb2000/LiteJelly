@@ -851,9 +851,24 @@ html, body { overflow-x: clip; }
 }
 .setting-control > select,
 .setting-control > input[type="text"],
+.setting-control > input[type="password"],
+.setting-control > input[type="url"],
 .setting-control > input[type="number"] {
   width: 196px;
   min-width: 0;
+}
+.setting-control-wide > select,
+.setting-control-wide > input[type="text"],
+.setting-control-wide > input[type="password"],
+.setting-control-wide > input[type="url"],
+.setting-control-wide > input[type="number"] {
+  width: 336px;
+}
+.setting-control-ep {
+  width: 340px;
+}
+.setting-control-ep .id-ep-grid {
+  width: 100%;
 }
 .setting-icon-btn {
   width: 40px;
@@ -884,7 +899,15 @@ html, body { overflow-x: clip; }
   }
   .setting-control > select,
   .setting-control > input[type="text"],
-  .setting-control > input[type="number"] {
+  .setting-control > input[type="password"],
+  .setting-control > input[type="url"],
+  .setting-control > input[type="number"],
+  .setting-control-wide > select,
+  .setting-control-wide > input[type="text"],
+  .setting-control-wide > input[type="password"],
+  .setting-control-wide > input[type="url"],
+  .setting-control-wide > input[type="number"],
+  .setting-control-ep {
     flex: 1 1 auto;
     width: 100%;
   }
