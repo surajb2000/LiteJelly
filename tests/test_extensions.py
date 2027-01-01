@@ -776,7 +776,7 @@ class MultiServerSource(AnimeSource):
         mgr.uninstall_extension("multi_srv")
         self.assertEqual(
             self.store.get_ext_stream_preferences(pid, "multi_srv"),
-            {"server_id": "", "audio_type": "", "quality": ""},
+            {"server_id": "", "audio_type": "", "quality": "", "direct_play": ""},
         )
 
     def test_settings_schema_validation_and_secret_redaction(self):
@@ -1699,6 +1699,108 @@ class ExtensionHealthTests(unittest.TestCase):
                 # Recovery on next healthy call clears consecutive errors.
                 mgr._record_health("demo", True, 80.0)
                 self.assertEqual(mgr.health_snapshot("demo")["consecutive_errors"], 0)
+            finally:
+                store.close()
+
+
+class ExtensionPlaybackDefaultsTests(unittest.TestCase):
+    def test_install_seeds_schema_defaults_and_playback_uses_defaults_and_overrides(self):
+        from litejelly.config import load_config
+        from litejelly.playback import build_extension_payload
+
+        ext_code = """
+from litejelly.ext_sdk import AnimeSource, ExtSetting, PageResult, RemoteAnime, VideoSource
+
+class DefaultsSource(AnimeSource):
+    id = "defsrc"
+    name = "Defaults Source"
+    default_server = "srv_b"
+    default_audio_type = "dub"
+    default_quality = "720p"
+    default_direct_play = "proxy"
+
+    def settings_schema(self):
+        return [
+            ExtSetting(key="mirror", label="Mirror", kind="text", default="https://mirror.example.org"),
+            ExtSetting(key="api_key", label="Key", kind="password", secret=True, default="should-not-seed"),
+        ]
+
+    def popular(self, page=1, filters=None):
+        return PageResult(items=[RemoteAnime(id="a1", title="Show A")])
+
+    def video_links(self, episode_id):
+        return [
+            VideoSource(url="https://cdn.example.net/a_sub_1080.mp4", server="Server A", server_id="srv_a", audio_type="sub", quality="1080p", direct_ok=True),
+            VideoSource(url="https://cdn.example.net/b_dub_720.mp4", server="Server B", server_id="srv_b", audio_type="dub", quality="720p", direct_ok=True),
+            VideoSource(url="https://cdn.example.net/a_sub_hdr.mp4", server="Server C", server_id="srv_c", audio_type="sub", quality="480p", headers={"Referer": "https://ref.example.net/"}),
+        ]
+"""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "config.json").write_text(json.dumps({"port": 0, "media_dirs": []}), encoding="utf-8")
+            ext_dir = root / "src_pkg"
+            ext_dir.mkdir()
+            (ext_dir / "manifest.json").write_text(json.dumps({
+                "id": "defsrc", "name": "Defaults Source", "entry": "source.py",
+                "class_name": "DefaultsSource", "allowed_hosts": ["cdn.example.net", "ref.example.net"],
+            }), encoding="utf-8")
+            (ext_dir / "source.py").write_text(ext_code, encoding="utf-8")
+
+            cfg, _ = load_config(root)
+            store = ProgressStore(root / "progress.db")
+            try:
+                mgr = ExtensionManager(store, cfg)
+                profile_id = store.list_profiles()[0]["id"]
+                rec = mgr.install_local_dir(ext_dir, allowed_profile_ids=[profile_id])
+                self.assertEqual(rec["settings"]["mirror"], "https://mirror.example.org")
+                self.assertFalse(rec["secret_set"].get("api_key"))
+                self.assertEqual(rec["playback_defaults"], {
+                    "server_id": "srv_b", "audio_type": "dub", "quality": "720p", "direct_play": "proxy",
+                })
+
+                # Re-install must keep admin's edited mirror instead of overwriting with default.
+                store.update_extension_flags("defsrc", settings={"mirror": "https://custom.example.org"})
+                rec2 = mgr.install_local_dir(ext_dir, allowed_profile_ids=[profile_id])
+                self.assertEqual(rec2["settings"]["mirror"], "https://custom.example.org")
+
+                # Store episode so resolve_video_sources works.
+                video_id = "ext:defsrc:ep1"
+                store.upsert_ext_episode_index(
+                    video_id=video_id, ext_id="defsrc", item_id="a1", episode_id="ep1",
+                    title="Ep 1", series_title="Show A", episode=1.0,
+                )
+
+                # No viewer overrides -> uses extension defaults (srv_b, dub, 720p, proxy).
+                p_default = build_extension_payload(mgr, profile_id, video_id, {}, store)
+                self.assertTrue(p_default["url"].startswith("/media/ext/stream?tok="))
+                self.assertIn("Server B", p_default["badge"])
+
+                # Viewer override to direct play + srv_a/sub/1080p -> direct CDN URL.
+                store.set_ext_stream_preferences(
+                    profile_id, "defsrc",
+                    server_id="srv_a", audio_type="sub", quality="1080p", direct_play="direct",
+                )
+                p_direct = build_extension_payload(mgr, profile_id, video_id, {}, store)
+                self.assertEqual(p_direct["url"], "https://cdn.example.net/a_sub_1080.mp4")
+                self.assertIn("Ext Direct", p_direct["badge"])
+
+                # Viewer override to direct play on a source requiring custom headers -> proxies safely with note.
+                store.set_ext_stream_preferences(
+                    profile_id, "defsrc",
+                    server_id="srv_c", audio_type="sub", quality="480p", direct_play="direct",
+                )
+                p_hdr = build_extension_payload(mgr, profile_id, video_id, {}, store)
+                self.assertTrue(p_hdr["url"].startswith("/media/ext/stream?tok="))
+                self.assertIn("Custom headers", p_hdr.get("fallback_note", ""))
+
+                # Reset clears overrides back to extension defaults.
+                store.delete_ext_stream_preferences(profile_id, "defsrc")
+                self.assertEqual(store.get_ext_stream_preferences(profile_id, "defsrc"), {
+                    "server_id": "", "audio_type": "", "quality": "", "direct_play": "",
+                })
+                p_reset = build_extension_payload(mgr, profile_id, video_id, {}, store)
+                self.assertIn("Server B", p_reset["badge"])
+                self.assertTrue(p_reset["url"].startswith("/media/ext/stream?tok="))
             finally:
                 store.close()
 

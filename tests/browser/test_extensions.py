@@ -298,6 +298,28 @@ class ExtensionsBrowserTests(unittest.TestCase):
         self.assertLessEqual(overflow_phone, 0)
         alice_page.set_viewport_size({"width": 1280, "height": 900})
 
+        # Open per-extension Settings modal, save overrides, verify persistence, then reset to defaults.
+        alice_page.click("#ext-src-settings-btn")
+        expect(alice_page.locator("#ext-settings-modal")).to_be_visible()
+        alice_page.fill("#ext-pref-server", "primary")
+        alice_page.select_option("#ext-pref-audio", "dub")
+        alice_page.select_option("#ext-pref-quality", "720p")
+        alice_page.select_option("#ext-pref-direct", "proxy")
+        alice_page.click("#ext-settings-save")
+        expect(alice_page.locator("#ext-settings-status")).to_contain_text("Saved for your profile")
+        alice_page.click("#ext-settings-close")
+        expect(alice_page.locator("#ext-settings-modal")).to_be_hidden()
+
+        alice_page.click("#ext-src-settings-btn")
+        expect(alice_page.locator("#ext-pref-server")).to_have_value("primary")
+        expect(alice_page.locator("#ext-pref-audio")).to_have_value("dub")
+        expect(alice_page.locator("#ext-pref-quality")).to_have_value("720p")
+        expect(alice_page.locator("#ext-pref-direct")).to_have_value("proxy")
+        alice_page.click("#ext-settings-reset")
+        expect(alice_page.locator("#ext-settings-status")).to_contain_text("Reset to extension defaults")
+        expect(alice_page.locator("#ext-pref-server")).to_have_value("")
+        alice_page.click("#ext-settings-close")
+
         # Open Starlight Voyager details, favorite it, check focus trap on Tracker modal
         alice_page.locator("#ext-browse-grid .ext-card").first.click()
         expect(alice_page.locator("#ext-detail-title")).to_have_text("Starlight Voyager")

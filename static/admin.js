@@ -2942,6 +2942,21 @@
           row.appendChild(settingsBox);
         }
 
+        if (ext.playback_defaults) {
+          var pd = ext.playback_defaults;
+          var pdParts = [];
+          if (pd.server_id) { pdParts.push('server: ' + pd.server_id); }
+          if (pd.audio_type) { pdParts.push('audio: ' + pd.audio_type.toUpperCase()); }
+          if (pd.quality) { pdParts.push('quality: ' + pd.quality); }
+          if (pd.direct_play && pd.direct_play !== 'auto') { pdParts.push('mode: ' + pd.direct_play); }
+          if (pdParts.length) {
+            var pdLine = document.createElement('div');
+            pdLine.className = 'ext-card-meta';
+            text(pdLine, 'Default playback: ' + pdParts.join(' \u00b7 ') + ' (viewers can override in /extensions \u2192 Settings)');
+            row.appendChild(pdLine);
+          }
+        }
+
         box.appendChild(row);
       })(extState.installed[i]);
     }

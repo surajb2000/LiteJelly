@@ -702,7 +702,16 @@ class ExtRoutes:
             _handle_ext_error(h, exc)
             return
         prefs = h.app.progress.get_ext_stream_preferences(profile, ext_id)
-        h.send_json({"ext_id": ext_id, "preferences": prefs})
+        defaults = h.app.extensions.get_playback_defaults(ext_id) if hasattr(h.app.extensions, "get_playback_defaults") else {
+            "server_id": "", "audio_type": "", "quality": "", "direct_play": "auto",
+        }
+        has_saved = any(bool(prefs.get(k)) for k in ("server_id", "audio_type", "quality", "direct_play"))
+        h.send_json({
+            "ext_id": ext_id,
+            "preferences": prefs,
+            "defaults": defaults,
+            "has_saved_prefs": has_saved,
+        })
 
     @staticmethod
     def stream_preferences_post(h, query):
@@ -726,9 +735,22 @@ class ExtRoutes:
         except Exception as exc:
             _handle_ext_error(h, exc)
             return
+        if body.get("reset"):
+            if hasattr(h.app.progress, "delete_ext_stream_preferences"):
+                h.app.progress.delete_ext_stream_preferences(profile, ext_id)
+            defaults = h.app.extensions.get_playback_defaults(ext_id) if hasattr(h.app.extensions, "get_playback_defaults") else {
+                "server_id": "", "audio_type": "", "quality": "", "direct_play": "auto",
+            }
+            h.send_json({
+                "ok": True,
+                "preferences": {"server_id": "", "audio_type": "", "quality": "", "direct_play": ""},
+                "defaults": defaults,
+                "has_saved_prefs": False,
+            })
+            return
         current = h.app.progress.get_ext_stream_preferences(profile, ext_id)
         values = {}
-        for key in ("server_id", "audio_type", "quality"):
+        for key in ("server_id", "audio_type", "quality", "direct_play"):
             if key in body:
                 raw = body.get(key)
                 value = str(raw if raw is not None else "").strip()
@@ -737,9 +759,27 @@ class ExtRoutes:
             if len(value) > 160:
                 h.send_api_error(HTTPStatus.BAD_REQUEST, f"{key} is too long")
                 return
+            if key == "audio_type":
+                value = value.lower()
+                if value not in ("", "sub", "dub", "raw"):
+                    h.send_api_error(HTTPStatus.BAD_REQUEST, "audio_type must be sub, dub, raw, or blank")
+                    return
+            if key == "direct_play":
+                value = value.lower()
+                if value not in ("", "auto", "proxy", "direct"):
+                    h.send_api_error(HTTPStatus.BAD_REQUEST, "direct_play must be auto, proxy, direct, or blank")
+                    return
             values[key] = value
         saved = h.app.progress.set_ext_stream_preferences(profile, ext_id, **values)
-        h.send_json({"ok": True, "preferences": saved})
+        defaults = h.app.extensions.get_playback_defaults(ext_id) if hasattr(h.app.extensions, "get_playback_defaults") else {
+            "server_id": "", "audio_type": "", "quality": "", "direct_play": "auto",
+        }
+        h.send_json({
+            "ok": True,
+            "preferences": saved,
+            "defaults": defaults,
+            "has_saved_prefs": any(bool(saved.get(k)) for k in ("server_id", "audio_type", "quality", "direct_play")),
+        })
 
     @staticmethod
     def proxy_stream(h, query):

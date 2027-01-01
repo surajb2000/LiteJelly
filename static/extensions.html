@@ -77,6 +77,10 @@
         </div>
         <form id="ext-src-search-form" class="search-box ext-inline-search" role="search"><svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" id="ext-src-search-input" placeholder="Search this source" autocomplete="off" aria-label="Search current extension"><button type="submit" class="ext-search-go" aria-label="Search this source">&#8594;</button></form>
         <div id="ext-filters" class="ext-filters"></div>
+        <button type="button" class="ext-btn ext-settings-trigger" id="ext-src-settings-btn" aria-label="Source settings" title="Playback settings for this source">
+          <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+          <span>Settings</span>
+        </button>
       </div>
 
       <div id="ext-source-banner" class="ext-warn" hidden></div>
@@ -148,6 +152,63 @@
       </div>
     </section>
   </main>
+
+  <!-- Per-extension playback settings modal (Aniyomi-style defaults + viewer overrides) -->
+  <div id="ext-settings-modal" class="ext-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="ext-settings-title" hidden>
+    <div class="ext-modal ext-settings-modal">
+      <div class="ext-modal-head">
+        <h2 id="ext-settings-title">Source settings</h2>
+        <button type="button" class="ext-icon-close" id="ext-settings-close" aria-label="Close source settings">&times;</button>
+      </div>
+      <p class="ext-muted ext-migrate-sub" id="ext-settings-sub">Overrides apply only to your profile for this source. Blank options use the extension's own defaults.</p>
+      <form id="ext-settings-form" class="ext-settings-form">
+        <div class="ext-settings-field">
+          <label for="ext-pref-server">Preferred server</label>
+          <input type="text" id="ext-pref-server" placeholder="Extension default" autocomplete="off" spellcheck="false">
+          <span class="ext-settings-hint" id="ext-pref-server-hint"></span>
+        </div>
+        <div class="ext-settings-grid">
+          <div class="ext-settings-field">
+            <label for="ext-pref-audio">Preferred audio</label>
+            <select id="ext-pref-audio">
+              <option value="">Extension default</option>
+              <option value="sub">Sub</option>
+              <option value="dub">Dub</option>
+              <option value="raw">Raw</option>
+            </select>
+            <span class="ext-settings-hint" id="ext-pref-audio-hint"></span>
+          </div>
+          <div class="ext-settings-field">
+            <label for="ext-pref-quality">Preferred quality</label>
+            <select id="ext-pref-quality">
+              <option value="">Extension default</option>
+              <option value="Auto">Auto</option>
+              <option value="1080p">1080p</option>
+              <option value="720p">720p</option>
+              <option value="480p">480p</option>
+              <option value="360p">360p</option>
+            </select>
+            <span class="ext-settings-hint" id="ext-pref-quality-hint"></span>
+          </div>
+        </div>
+        <div class="ext-settings-field">
+          <label for="ext-pref-direct">Playback mode (direct play)</label>
+          <select id="ext-pref-direct">
+            <option value="">Extension default</option>
+            <option value="auto">Auto (direct when safe, otherwise proxy)</option>
+            <option value="proxy">Always proxy through server</option>
+            <option value="direct">Prefer direct play when no headers required</option>
+          </select>
+          <span class="ext-settings-hint" id="ext-pref-direct-hint"></span>
+        </div>
+        <div class="ext-settings-foot">
+          <button type="submit" class="ext-btn primary" id="ext-settings-save">Save settings</button>
+          <button type="button" class="ext-btn" id="ext-settings-reset">Reset to defaults</button>
+          <span id="ext-settings-status" class="ext-muted" role="status"></span>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <!-- Migrate modal (Aniyomi-style source/ID transfer) -->
   <div id="ext-migrate-modal" class="ext-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="ext-migrate-title" hidden>

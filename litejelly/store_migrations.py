@@ -344,15 +344,19 @@ def init_schema(conn: sqlite3.Connection) -> None:
     """)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS ext_stream_preferences (
-            profile_id INTEGER NOT NULL,
-            ext_id     TEXT NOT NULL,
-            server_id  TEXT NOT NULL DEFAULT '',
-            audio_type TEXT NOT NULL DEFAULT '',
-            quality    TEXT NOT NULL DEFAULT '',
-            updated_at REAL NOT NULL,
+            profile_id  INTEGER NOT NULL,
+            ext_id      TEXT NOT NULL,
+            server_id   TEXT NOT NULL DEFAULT '',
+            audio_type  TEXT NOT NULL DEFAULT '',
+            quality     TEXT NOT NULL DEFAULT '',
+            direct_play TEXT NOT NULL DEFAULT '',
+            updated_at  REAL NOT NULL,
             PRIMARY KEY (profile_id, ext_id)
         )
     """)
+    ext_pref_cols = {row[1] for row in conn.execute("PRAGMA table_info(ext_stream_preferences)")}
+    if "direct_play" not in ext_pref_cols:
+        conn.execute("ALTER TABLE ext_stream_preferences ADD COLUMN direct_play TEXT NOT NULL DEFAULT ''")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS identify_suggestions (
             id              INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -2051,11 +2051,13 @@ class ProgressStore:
     def get_ext_stream_preferences(self, profile_id: int, ext_id: str) -> dict:
         with self._lock:
             row = self._conn.execute(
-                "SELECT server_id, audio_type, quality FROM ext_stream_preferences "
+                "SELECT server_id, audio_type, quality, direct_play FROM ext_stream_preferences "
                 "WHERE profile_id = ? AND ext_id = ?",
                 (profile_id, ext_id.strip()),
             ).fetchone()
-        return dict(row) if row else {"server_id": "", "audio_type": "", "quality": ""}
+        return dict(row) if row else {
+            "server_id": "", "audio_type": "", "quality": "", "direct_play": "",
+        }
 
     def set_ext_stream_preferences(
         self,
@@ -2065,6 +2067,7 @@ class ProgressStore:
         server_id: str,
         audio_type: str,
         quality: str,
+        direct_play: str = "",
     ) -> dict:
         now = time.time()
         with self._lock, self._conn:
@@ -2072,21 +2075,30 @@ class ProgressStore:
             self._conn.execute(
                 """
                 INSERT INTO ext_stream_preferences (
-                    profile_id, ext_id, server_id, audio_type, quality, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    profile_id, ext_id, server_id, audio_type, quality, direct_play, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(profile_id, ext_id) DO UPDATE SET
                     server_id=excluded.server_id,
                     audio_type=excluded.audio_type,
                     quality=excluded.quality,
+                    direct_play=excluded.direct_play,
                     updated_at=excluded.updated_at
                 """,
-                (pid, ext_id.strip(), server_id, audio_type, quality, now),
+                (pid, ext_id.strip(), server_id, audio_type, quality, direct_play, now),
             )
         return {
             "server_id": server_id,
             "audio_type": audio_type,
             "quality": quality,
+            "direct_play": direct_play,
         }
+
+    def delete_ext_stream_preferences(self, profile_id: int, ext_id: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "DELETE FROM ext_stream_preferences WHERE profile_id = ? AND ext_id = ?",
+                (profile_id, ext_id.strip()),
+            )
 
     # --- Metadata Edit Suggestions (Admin Approval Queue) --------------
     def create_identify_suggestion(

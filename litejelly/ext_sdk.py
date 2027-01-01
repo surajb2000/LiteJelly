@@ -594,6 +594,11 @@ class AnimeSource:
     serialized: bool = False
     allowed_hosts: tuple[str, ...] = ()
     required_packages: tuple[str, ...] = ()
+    # Optional per-extension playback defaults applied when a viewer has not set overrides.
+    default_server: str = ""
+    default_audio_type: str = ""  # "" | "sub" | "dub" | "raw"
+    default_quality: str = ""     # "" | "Auto" | "1080p" | "720p" | "480p" | "360p"
+    default_direct_play: str = "auto"  # "auto" | "proxy" | "direct"
 
     def __init__(
         self,

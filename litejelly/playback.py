@@ -546,11 +546,21 @@ def build_extension_payload(
 
     ext_id = ep["ext_id"]
     normalized = [_normalize_ext_source(idx, src) for idx, src in enumerate(sources)]
+    ext_defaults = ext_mgr.get_playback_defaults(ext_id) if hasattr(ext_mgr, "get_playback_defaults") else {
+        "server_id": "", "audio_type": "", "quality": "", "direct_play": "auto",
+    }
     saved_prefs = store.get_ext_stream_preferences(profile_id, ext_id) if hasattr(store, "get_ext_stream_preferences") else {
-        "server_id": "", "audio_type": "", "quality": "",
+        "server_id": "", "audio_type": "", "quality": "", "direct_play": "",
+    }
+    # Viewer overrides win per field; blank fields fall back to the extension's own defaults.
+    effective_prefs = {
+        "server_id": str(saved_prefs.get("server_id") or ext_defaults.get("server_id") or "").strip(),
+        "audio_type": str(saved_prefs.get("audio_type") or ext_defaults.get("audio_type") or "").strip(),
+        "quality": str(saved_prefs.get("quality") or ext_defaults.get("quality") or "").strip(),
+        "direct_play": str(saved_prefs.get("direct_play") or ext_defaults.get("direct_play") or "auto").strip().lower(),
     }
     chosen_entry, audio_pool, quality_pool, fallback_notes = _select_ext_source(
-        normalized, saved_prefs, query,
+        normalized, effective_prefs, query,
     )
 
     chosen_idx = chosen_entry["index"]
@@ -558,6 +568,9 @@ def build_extension_payload(
     fmt = str(chosen.get("format") or "mp4").lower()
     allowed_hosts = tuple(resolved.get("allowed_hosts") or ())
     cdn_headers = dict(chosen.get("headers") or {})
+    direct_mode = effective_prefs["direct_play"]
+    if direct_mode not in ("auto", "proxy", "direct"):
+        direct_mode = "auto"
 
     badge_parts = [chosen_entry["server_label"]]
     if chosen_entry["audio_label"]:
@@ -574,19 +587,35 @@ def build_extension_payload(
         ext_id=ext_id,
     )
     if is_hls:
-        stream_url = f"/media/ext/hls?tok={tok}"
-        hls_url = stream_url
-        mode = "hls"
-        badge = f"Ext HLS · {badge_detail}"
+        if direct_mode == "direct" and chosen.get("direct_ok") and not cdn_headers:
+            stream_url = chosen["url"]
+            hls_url = stream_url
+            mode = "hls"
+            badge = f"Ext Direct HLS · {badge_detail}"
+        else:
+            if direct_mode == "direct" and (cdn_headers or not chosen.get("direct_ok")):
+                fallback_notes.append("Direct play unavailable for this HLS stream; proxied through server")
+            stream_url = f"/media/ext/hls?tok={tok}"
+            hls_url = stream_url
+            mode = "hls"
+            badge = f"Ext HLS · {badge_detail}"
         native_seek = False
     else:
-        if chosen.get("direct_ok") and not cdn_headers:
+        allow_direct = (
+            direct_mode != "proxy"
+            and not cdn_headers
+            and (bool(chosen.get("direct_ok")) or direct_mode == "direct")
+        )
+        if direct_mode == "direct" and cdn_headers:
+            fallback_notes.append("Custom headers required; proxied through server")
+        if allow_direct:
             stream_url = chosen["url"]
+            badge = f"Ext Direct · {badge_detail}"
         else:
             stream_url = f"/media/ext/stream?tok={tok}"
+            badge = f"Extension · {badge_detail}"
         hls_url = ""
         mode = "direct"
-        badge = f"Extension · {badge_detail}"
         native_seek = True
 
     subs: list[dict] = []

@@ -1239,6 +1239,109 @@
     });
   }
 
+  var settingsCtx = null;
+  var settingsReturnFocus = null;
+
+  function closeSettingsModal() {
+    var modal = $('ext-settings-modal');
+    if (modal) { modal.hidden = true; }
+    settingsCtx = null;
+    if (settingsReturnFocus && settingsReturnFocus.focus) {
+      try { settingsReturnFocus.focus(); } catch (_err) { /* noop */ }
+    }
+    settingsReturnFocus = null;
+  }
+
+  function applySettingsForm(prefs, defaults) {
+    var p = prefs || {};
+    var d = defaults || {};
+    $('ext-pref-server').value = p.server_id || '';
+    $('ext-pref-audio').value = p.audio_type || '';
+    $('ext-pref-quality').value = p.quality || '';
+    $('ext-pref-direct').value = p.direct_play || '';
+    setText($('ext-pref-server-hint'), d.server_id ? ('Default: ' + d.server_id) : 'Default: first available server');
+    setText($('ext-pref-audio-hint'), d.audio_type ? ('Default: ' + d.audio_type.toUpperCase()) : 'Default: source default');
+    setText($('ext-pref-quality-hint'), d.quality ? ('Default: ' + d.quality) : 'Default: Auto');
+    var directLabel = d.direct_play === 'proxy' ? 'Always proxy' : (d.direct_play === 'direct' ? 'Prefer direct play' : 'Auto');
+    setText($('ext-pref-direct-hint'), 'Default: ' + directLabel);
+  }
+
+  function openSettingsModal() {
+    var src = currentSource();
+    if (!src) { return; }
+    settingsReturnFocus = document.activeElement;
+    settingsCtx = { extId: src.id, extName: src.name || src.id };
+    var modal = $('ext-settings-modal');
+    if (!modal) { return; }
+    setText($('ext-settings-title'), (src.name || src.id) + ' settings');
+    setText($('ext-settings-status'), 'Loading\u2026');
+    applySettingsForm({}, src.playback_defaults || {});
+    modal.hidden = false;
+    $('ext-pref-server').focus();
+    apiGet('/api/extensions/preferences?ext=' + encodeURIComponent(src.id)).then(function (res) {
+      if (!settingsCtx || settingsCtx.extId !== src.id) { return; }
+      if (!res.ok) {
+        setText($('ext-settings-status'), (res.data && res.data.error) || 'Could not load settings.');
+        return;
+      }
+      var data = res.data || {};
+      applySettingsForm(data.preferences, data.defaults || src.playback_defaults);
+      setText($('ext-settings-status'), data.has_saved_prefs ? 'Custom overrides active' : 'Using extension defaults');
+    }, function () {
+      if (settingsCtx) { setText($('ext-settings-status'), 'Could not reach the server.'); }
+    });
+  }
+
+  function saveSettingsModal(ev) {
+    ev.preventDefault();
+    if (!settingsCtx) { return; }
+    var btn = $('ext-settings-save');
+    btn.disabled = true;
+    setText($('ext-settings-status'), 'Saving\u2026');
+    apiPost('/api/extensions/preferences', {
+      ext_id: settingsCtx.extId,
+      server_id: ($('ext-pref-server').value || '').trim(),
+      audio_type: $('ext-pref-audio').value || '',
+      quality: $('ext-pref-quality').value || '',
+      direct_play: $('ext-pref-direct').value || ''
+    }).then(function (res) {
+      btn.disabled = false;
+      if (!res.ok) {
+        setText($('ext-settings-status'), (res.data && res.data.error) || 'Could not save settings.');
+        return;
+      }
+      var data = res.data || {};
+      applySettingsForm(data.preferences, data.defaults);
+      setText($('ext-settings-status'), data.has_saved_prefs ? 'Saved for your profile' : 'Using extension defaults');
+    }, function () {
+      btn.disabled = false;
+      setText($('ext-settings-status'), 'Could not reach the server.');
+    });
+  }
+
+  function resetSettingsModal() {
+    if (!settingsCtx) { return; }
+    var btn = $('ext-settings-reset');
+    btn.disabled = true;
+    setText($('ext-settings-status'), 'Resetting\u2026');
+    apiPost('/api/extensions/preferences', {
+      ext_id: settingsCtx.extId,
+      reset: true
+    }).then(function (res) {
+      btn.disabled = false;
+      if (!res.ok) {
+        setText($('ext-settings-status'), (res.data && res.data.error) || 'Could not reset settings.');
+        return;
+      }
+      var data = res.data || {};
+      applySettingsForm(data.preferences, data.defaults);
+      setText($('ext-settings-status'), 'Reset to extension defaults');
+    }, function () {
+      btn.disabled = false;
+      setText($('ext-settings-status'), 'Could not reach the server.');
+    });
+  }
+
   function openMigrateModal(oldExtId, oldItemId, title) {
     if (!oldExtId || !oldItemId) { return; }
     migrateReturnFocus = document.activeElement;
@@ -1409,6 +1512,23 @@
     });
     $('ext-tracker-btn').addEventListener('click', openTrackerModal);
     $('ext-refresh-btn').addEventListener('click', refreshDetailManual);
+    if ($('ext-src-settings-btn')) {
+      $('ext-src-settings-btn').addEventListener('click', openSettingsModal);
+    }
+    if ($('ext-settings-close')) {
+      $('ext-settings-close').addEventListener('click', closeSettingsModal);
+    }
+    if ($('ext-settings-modal')) {
+      $('ext-settings-modal').addEventListener('click', function (ev) {
+        if (ev.target === $('ext-settings-modal')) { closeSettingsModal(); }
+      });
+    }
+    if ($('ext-settings-form')) {
+      $('ext-settings-form').addEventListener('submit', saveSettingsModal);
+    }
+    if ($('ext-settings-reset')) {
+      $('ext-settings-reset').addEventListener('click', resetSettingsModal);
+    }
     if ($('ext-migrate-btn')) {
       $('ext-migrate-btn').addEventListener('click', function () {
         var extId = (state.detail && state.detail.ext_id) || state.activeExt;
@@ -1432,14 +1552,16 @@
       });
     }
     document.addEventListener('keydown', function (ev) {
-      var modal = $('ext-migrate-modal');
-      if (!modal || modal.hidden) { return; }
+      var sModal = $('ext-settings-modal');
+      var mModal = $('ext-migrate-modal');
+      var modal = (sModal && !sModal.hidden) ? sModal : ((mModal && !mModal.hidden) ? mModal : null);
+      if (!modal) { return; }
       if (ev.key === 'Escape') {
-        closeMigrateModal();
+        if (modal === sModal) { closeSettingsModal(); } else { closeMigrateModal(); }
         return;
       }
       if (ev.key === 'Tab') {
-        var nodes = modal.querySelectorAll('button:not(:disabled), input:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])');
+        var nodes = modal.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])');
         if (!nodes.length) { return; }
         var first = nodes[0];
         var last = nodes[nodes.length - 1];

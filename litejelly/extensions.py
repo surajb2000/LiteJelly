@@ -774,12 +774,18 @@ class ExtensionManager:
             self._loaded.pop(meta["id"], None)
             self._load_errors.pop(meta["id"], None)
             self._clear_caches_for_ext(meta["id"])
-        # Warm load to collect any class-level required_packages & validate syntax
+        # Warm load to collect class-level required_packages, validate syntax, and seed defaults.
         try:
             src = self._load_source(record)
             cls_pkgs = tuple(getattr(src, "required_packages", ()) or ())
             merged_pkgs = list(dict.fromkeys([*record["required_packages"], *cls_pkgs]))
-            if merged_pkgs != record["required_packages"]:
+            existing_settings = dict(record.get("settings") or {})
+            seeded_settings = dict(existing_settings)
+            for field in (src.settings_schema() or ()):
+                if isinstance(field, ExtSetting) and field.key and not field.secret:
+                    if field.key not in seeded_settings and field.default != "":
+                        seeded_settings[field.key] = field.default
+            if merged_pkgs != record["required_packages"] or seeded_settings != existing_settings:
                 record = self.store.upsert_installed_extension(
                     ext_id=meta["id"],
                     repo_id=repo_id,
@@ -797,6 +803,7 @@ class ExtensionManager:
                     allowed_hosts=meta["allowed_hosts"],
                     strict_hosts=meta["strict_hosts"],
                     required_packages=merged_pkgs,
+                    settings=seeded_settings,
                     allowed_profile_ids=allowed_profile_ids,
                 )
         except Exception as exc:
@@ -902,6 +909,29 @@ class ExtensionManager:
             merged[field.key] = text
         return merged, ""
 
+    def get_playback_defaults(self, ext_id: str) -> dict[str, str]:
+        """Return sanitized playback defaults declared by an extension."""
+        fallback = {"server_id": "", "audio_type": "", "quality": "", "direct_play": "auto"}
+        rec = self.store.get_installed_extension(ext_id)
+        if rec is None or missing_dependencies_for(rec.get("required_packages") or []):
+            return fallback
+        try:
+            src = self._get_source(rec["id"])
+        except Exception:
+            return fallback
+        audio = str(getattr(src, "default_audio_type", "") or "").strip().lower()
+        if audio not in ("sub", "dub", "raw"):
+            audio = ""
+        direct = str(getattr(src, "default_direct_play", "auto") or "auto").strip().lower()
+        if direct not in ("auto", "proxy", "direct"):
+            direct = "auto"
+        return {
+            "server_id": str(getattr(src, "default_server", "") or "").strip()[:160],
+            "audio_type": audio,
+            "quality": str(getattr(src, "default_quality", "") or "").strip()[:64],
+            "direct_play": direct,
+        }
+
     def enrich_extension_status(self, record: dict[str, Any]) -> dict[str, Any]:
         missing = missing_dependencies_for(record.get("required_packages") or [])
         with self._lock:
@@ -923,6 +953,9 @@ class ExtensionManager:
         out = dict(record)
         out["settings"] = saved
         out["settings_schema"] = [f.to_dict() for f in schema]
+        out["playback_defaults"] = self.get_playback_defaults(record["id"]) if not missing else {
+            "server_id": "", "audio_type": "", "quality": "", "direct_play": "auto",
+        }
         out["secret_set"] = secret_set
         out["missing_dependencies"] = missing
         out["dependency_ok"] = len(missing) == 0
