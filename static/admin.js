@@ -2329,6 +2329,7 @@
   }
 
   function showGate(which) {
+    document.body.classList.remove('is-admin-app');
     $('gate').hidden = false;
     $('main').hidden = true;
     $('who').hidden = true;
@@ -2362,6 +2363,7 @@
   }
 
   function showSettings(username) {
+    document.body.classList.add('is-admin-app');
     $('gate').hidden = true;
     $('main').hidden = false;
     if ($('bar-badge')) { text($('bar-badge'), 'Admin settings'); }

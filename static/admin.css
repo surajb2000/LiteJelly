@@ -1560,22 +1560,201 @@ html, body { overflow-x: clip; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.settings-layout.is-sidebar-collapsed .sidebar-node-card {
-  justify-content: center;
-  padding: var(--space-2);
+/* Flush left-edge Gemini-style Admin shell (scoped via body.is-admin-app so /user stays unchanged) */
+@media (min-width: 860px) {
+  body.is-admin-app .bar { display: none; }
+  body.is-admin-app #main.wrap {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  body.is-admin-app .settings-layout {
+    grid-template-columns: 248px minmax(0, 1fr);
+    gap: 0;
+    min-height: 100vh;
+    min-height: 100svh;
+  }
+  body.is-admin-app .settings-layout.is-sidebar-collapsed {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+  body.is-admin-app .settings-sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100svh;
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-4) var(--space-3);
+    background: var(--surface-low);
+    border-right: 1px solid var(--line);
+  }
+  body.is-admin-app .settings-content {
+    width: 100%;
+    max-width: 980px;
+    margin: 0 auto;
+    padding: var(--space-7) var(--space-7) 0;
+  }
+  body.is-admin-app .settings-sidebar .tabs {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: var(--space-3) 0;
+  }
+  body.is-admin-app .settings-sidebar .tab {
+    border-left: 0;
+    border-radius: var(--radius-md);
+    padding: 10px var(--space-3);
+  }
+  body.is-admin-app .settings-sidebar .tab.active {
+    background: var(--accent-tint);
+    color: var(--accent);
+    border-left-color: transparent;
+  }
 }
-.settings-layout.is-sidebar-collapsed .sidebar-dot,
-.settings-layout.is-sidebar-collapsed .sidebar-node-copy,
+
+.sidebar-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 2px var(--space-1) var(--space-2);
+  flex: 0 0 auto;
+}
+.sidebar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text);
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+.sidebar-brand-logo {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+}
+.sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+  flex: 0 0 auto;
+}
+.sidebar-status-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+}
+.sidebar-status-row .sidebar-dot { margin-top: 5px; }
+.sidebar-signout-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 10px var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard),
+              color var(--duration-fast) var(--ease-standard);
+}
+@media (hover: hover) {
+  .sidebar-signout-btn:hover { background: var(--danger-surface); }
+}
+.save-bar-back {
+  margin-left: var(--space-2);
+  color: var(--text);
+}
+.save-bar .save-hint { margin-left: auto; }
+
+.settings-layout.is-sidebar-collapsed .sidebar-brand-row {
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px 0 var(--space-2);
+}
+.settings-layout.is-sidebar-collapsed .sidebar-brand-text,
+.settings-layout.is-sidebar-collapsed .sidebar-status-row,
+.settings-layout.is-sidebar-collapsed .sidebar-signout-btn .tab-label,
 .settings-layout.is-sidebar-collapsed .tab-label,
 .settings-layout.is-sidebar-collapsed .tab-count {
   display: none;
 }
-.settings-layout.is-sidebar-collapsed .sidebar-toggle-btn svg {
-  transform: rotate(180deg);
-}
-.settings-layout.is-sidebar-collapsed .settings-sidebar .tab {
+.settings-layout.is-sidebar-collapsed .settings-sidebar .tab,
+.settings-layout.is-sidebar-collapsed .sidebar-signout-btn {
   justify-content: center;
-  padding: var(--space-2);
+  width: 44px;
+  height: 44px;
+  margin: 0 auto;
+  padding: 0;
+}
+.settings-layout.is-sidebar-collapsed .sidebar-toggle-btn {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+}
+.settings-layout.is-sidebar-collapsed .sidebar-toggle-btn svg {
+  transform: none;
+}
+.settings-layout.is-sidebar-collapsed .sidebar-footer {
+  align-items: center;
+}
+
+@media (max-width: 859px) {
+  .sidebar-brand-row { display: none; }
+  .sidebar-footer {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-2) 0 0;
+    border-top: 0;
+  }
+  .sidebar-status-row { padding: 0; align-items: center; }
+  .sidebar-status-row .sidebar-dot { margin-top: 0; }
+  .sidebar-signout-btn {
+    width: auto;
+    min-height: 40px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--danger-border);
+    background: var(--danger-surface);
+  }
+  .settings-layout.is-sidebar-collapsed .sidebar-brand-text,
+  .settings-layout.is-sidebar-collapsed .sidebar-status-row,
+  .settings-layout.is-sidebar-collapsed .sidebar-signout-btn .tab-label {
+    display: flex;
+  }
+  .settings-layout.is-sidebar-collapsed .settings-sidebar .tab {
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    flex: 0 0 auto;
+  }
+  .settings-layout.is-sidebar-collapsed .sidebar-signout-btn {
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+  }
+}
+
+@media (max-width: 640px) {
+  .save-bar { flex-wrap: wrap; padding: 10px 12px; gap: var(--space-2); }
+  .save-bar .btn { flex: 1 1 0; margin-right: 0; padding: 10px 8px; font-size: 13px; white-space: nowrap; }
+  .save-bar .save-bar-back { flex: 1 0 100%; margin-left: 0; }
+  .save-bar .save-hint { display: none; }
 }
 .panel-head-row {
   display: flex;
@@ -1706,9 +1885,6 @@ html, body { overflow-x: clip; }
   .link { min-height: 44px; }
   .wrap { padding: var(--space-4) var(--space-3); }
   .card { padding: var(--space-4); }
-  .save-bar { flex-wrap: nowrap; padding: 10px 12px; gap: var(--space-2); }
-  .save-bar .btn { flex: 1 1 0; margin-right: 0; padding: 10px 8px; font-size: 13px; white-space: nowrap; }
-  .save-bar .save-hint { display: none; }
 }
 
 @media (max-width: 420px) {

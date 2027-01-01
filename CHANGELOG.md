@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.24.4 — 2027-01-01
+- [Improvement] Redesigned the Admin sidebar into a full-height left-edge rail with the LiteJelly logo and a clean panel toggle icon at the top, removing the wasted left margin and redundant desktop top bar.
+- [Improvement] Moved Sign out to the bottom of the Admin sidebar and moved Back to library into the bottom Save settings bar.
+
 ## 0.24.3 — 2027-01-01
 - [Improvement] Merged duplicate TV and Film metadata provider rows under Admin → Integrations into a single **TV & Film** section, while keeping **Anime** focused on AniList and AniSkip.
 - [Improvement] Applied the consistent bordered left-label / right-control layout across the remaining Admin sections (Identity & network, Admin account, Scanning & indexing, Identify media, Metadata cache, Watch-progress trackers, OpenSubtitles, Extension repository/feed forms, Logging & rotation, Buffers & cache budgets, Media binaries, and the startup config generator).
