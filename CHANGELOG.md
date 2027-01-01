@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.23.0 — 2027-01-01
+- [Improvement] Simplified Admin → Library Media directories to a single Add folder button opening a modal with Browse, Content type, and Label fields.
+- [Improvement] Replaced the three redundant directory row buttons with a single Edit icon; clicking any folder row opens the Edit modal with a safety Hold-to-delete button.
+- [Improvement] Matched folder icon colors to each directory's content-type pill color for faster scanning.
+- [Improvement] Hid the redundant username label in the Admin header on tablet and mobile widths.
+
 ## 0.22.0 — 2027-01-01
 - [Security] Viewer sign-in is now always mandatory once server setup is complete — removed the optional toggle to turn off login requirements.
 - [Bug] Fixed authenticated admin sessions getting rejected when triggering library rescans, live scan updates, or cached image previews.

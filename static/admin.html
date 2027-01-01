@@ -420,14 +420,11 @@
         <div class="card-head">
           <div>
             <h3>Media directories</h3>
-            <p class="card-desc">Folder content type controls library grouping. Adding <strong>Music</strong> or <strong>Books / Comics</strong> unlocks those tabs after saving.</p>
+            <p class="card-desc">Click any folder to edit its path, type, or label. Adding <strong>Music</strong> or <strong>Books / Comics</strong> unlocks those tabs after saving.</p>
           </div>
+          <button type="button" class="btn primary" id="add-dir">Add folder</button>
         </div>
         <ul class="dirs" id="dirs"></ul>
-        <div class="actions">
-          <button type="button" class="btn" id="add-dir">Add directory</button>
-          <button type="button" class="btn" id="browse">Browse to add…</button>
-        </div>
       </section>
 
       <section class="card">
@@ -1477,10 +1474,47 @@
   </div>
 </div>
 
+<!-- Add / Edit Media Directory modal -->
+<div id="dir-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="dir-modal-title" hidden>
+  <div class="modal-box modal-narrow">
+    <div class="picker-head">
+      <h2 id="dir-modal-title">Add folder</h2>
+      <button type="button" class="btn btn-compact" id="dir-modal-close" aria-label="Close folder dialog">Close</button>
+    </div>
+    <div class="field">
+      <label for="dir-modal-path">Path</label>
+      <div class="dir-path-group">
+        <input type="text" id="dir-modal-path" class="mono-input" placeholder="/path/to/media" spellcheck="false">
+        <button type="button" class="btn" id="dir-modal-browse">Browse…</button>
+      </div>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="dir-modal-type">Content type</label>
+        <select id="dir-modal-type"></select>
+      </div>
+      <div class="field">
+        <label for="dir-modal-label">Label (optional)</label>
+        <input type="text" id="dir-modal-label" maxlength="48" placeholder="Shown in summary">
+      </div>
+    </div>
+    <p id="dir-modal-error" class="gate-error" role="alert" hidden></p>
+    <div class="modal-foot modal-foot-split">
+      <button type="button" class="btn danger hold-delete-btn" id="dir-modal-delete" hidden aria-label="Hold to remove folder">
+        <span class="hold-delete-bar" aria-hidden="true"></span>
+        <span class="hold-delete-label" id="dir-modal-delete-label">Hold to delete</span>
+      </button>
+      <div class="head-actions">
+        <button type="button" class="btn primary" id="dir-modal-save">Add folder</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <template id="tpl-dir">
   <li class="dir">
     <div class="dir-head">
-      <button type="button" class="dir-summary-btn" aria-expanded="false">
+      <button type="button" class="dir-summary-btn" aria-label="Edit directory">
         <span class="dir-folder-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
         </span>
@@ -1496,34 +1530,6 @@
         <button type="button" class="dir-icon-btn dir-edit" title="Edit directory" aria-label="Edit directory">
           <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
         </button>
-        <button type="button" class="dir-icon-btn dir-browse" title="Browse folder" aria-label="Browse folder">
-          <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-1.5 7.5a2 2 0 0 1-2 1.5H6.5a2 2 0 0 1-2-1.5z"/></svg>
-        </button>
-        <button type="button" class="dir-icon-btn dir-remove" title="Remove directory" aria-label="Remove directory">
-          <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-        </button>
-        <button type="button" class="dir-icon-btn dir-toggle" title="Expand details" aria-label="Expand details" aria-expanded="false">
-          <svg class="dir-chevron" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-      </div>
-    </div>
-    <div class="dir-editor" hidden>
-      <div class="field">
-        <label>Path</label>
-        <div class="dir-path-group">
-          <input type="text" class="dir-path" placeholder="/path/to/media" spellcheck="false">
-          <button type="button" class="btn dir-path-browse">Browse…</button>
-        </div>
-      </div>
-      <div class="dir-editor-grid">
-        <div class="field">
-          <label>Content type</label>
-          <select class="dir-type"></select>
-        </div>
-        <div class="field">
-          <label>Label (optional)</label>
-          <input type="text" class="dir-label" maxlength="48" placeholder="Shown in summary">
-        </div>
       </div>
     </div>
   </li>

@@ -413,29 +413,36 @@ class AdminKeyTests(unittest.TestCase):
 
         rows = self.page.locator("#dirs .dir")
         expect(rows).to_have_count(2)
-        # Saved directories start collapsed with clean summary + pill badge
-        expect(rows.nth(0).locator(".dir-editor")).to_be_hidden()
         expect(rows.nth(0).locator(".dir-title")).to_have_text("TV")
         expect(rows.nth(0).locator(".dir-pill")).to_have_text("Shows")
         expect(rows.nth(1).locator(".dir-title")).to_have_text("Lossless")
         expect(rows.nth(1).locator(".dir-pill")).to_have_text("Music")
+        # Only the single edit icon remains per row; folder icon tint matches pill type.
+        expect(rows.nth(0).locator(".dir-actions button")).to_have_count(1)
+        expect(rows.nth(0).locator(".dir-folder-icon")).to_have_attribute("data-type", "shows")
+        expect(rows.nth(1).locator(".dir-folder-icon")).to_have_attribute("data-type", "music")
 
-        # Per-row Browse on the FIRST row opens starting at /media/shows, not the last row
-        rows.nth(0).locator(".dir-browse").click()
+        # Clicking edit icon opens the unified Edit folder modal; Browse starts at /media/shows.
+        rows.nth(0).locator(".dir-edit").click()
+        expect(self.page.locator("#dir-modal")).to_be_visible()
+        self.page.locator("#dir-modal-browse").click()
         expect(self.page.locator("#picker")).to_be_visible()
         expect(self.page.locator("#picker-path")).to_have_text("/media/shows")
         self.page.locator("#picker-list .picker-item", has_text="shows_hd").click()
         expect(self.page.locator("#picker-path")).to_have_text("/media/shows/shows_hd")
         self.page.locator("#picker-choose").click()
+        expect(self.page.locator("#dir-modal-path")).to_have_value("/media/shows/shows_hd")
+        self.page.locator("#dir-modal-save").click()
         expect(rows.nth(0).locator(".dir-path-preview")).to_have_text("/media/shows/shows_hd")
         expect(rows.nth(1).locator(".dir-path-preview")).to_have_text("/media/music")
         expect(self.page.locator("#save-bar")).to_have_class("save-bar is-dirty")
 
-        # Bottom "Browse to add…" appends a new row via direct path jump without clobbering existing rows.
-        # The root listing is held back: arriving late, it must replace neither the typed path
-        # nor the folder opened since.
+        # Single "Add folder" button opens modal -> Browse uses direct path jump & guards stale listing.
         self.held_browses = []
-        self.page.locator("#browse").click()
+        self.page.locator("#add-dir").click()
+        expect(self.page.locator("#dir-modal")).to_be_visible()
+        expect(self.page.locator("#dir-modal-delete")).to_be_hidden()
+        self.page.locator("#dir-modal-browse").click()
         expect(self.page.locator("#picker")).to_be_visible()
         self.page.locator("#picker-jump-input").fill("/media/books")
         self.page.locator("#picker-jump-go").click()
@@ -446,7 +453,7 @@ class AdminKeyTests(unittest.TestCase):
         expect(self.page.locator("#picker-path")).to_have_text("/media/books")
         self.page.locator("#picker-cancel").click()
 
-        self.page.locator("#browse").click()
+        self.page.locator("#dir-modal-browse").click()
         self.page.locator("#picker-jump-input").fill("/media/books")
         route, data = self.held_browses.pop()
         route.fulfill(json=data)
@@ -455,14 +462,24 @@ class AdminKeyTests(unittest.TestCase):
         self.page.locator("#picker-jump-go").click()
         expect(self.page.locator("#picker-path")).to_have_text("/media/books")
         self.page.locator("#picker-choose").click()
+        self.page.locator("#dir-modal-save").click()
         expect(rows).to_have_count(3)
-        expect(rows.nth(2).locator(".dir-path")).to_have_value("/media/books")
-        expect(rows.nth(2).locator(".dir-editor")).to_be_visible()
+        expect(rows.nth(2).locator(".dir-path-preview")).to_have_text("/media/books")
 
-        # Quick-edit pencil expands a collapsed row cleanly
-        rows.nth(1).locator(".dir-edit").click()
-        expect(rows.nth(1).locator(".dir-editor")).to_be_visible()
-        expect(rows.nth(1).locator(".dir-toggle")).to_have_attribute("aria-expanded", "true")
+        # Hold-to-delete removes the folder after 1.5s hold (short tap cancels).
+        rows.nth(2).locator(".dir-edit").click()
+        del_btn = self.page.locator("#dir-modal-delete")
+        box = del_btn.bounding_box()
+        self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        self.page.mouse.down()
+        self.page.wait_for_timeout(300)
+        self.page.mouse.up()
+        expect(rows).to_have_count(3)
+        self.page.mouse.down()
+        self.page.wait_for_timeout(1700)
+        self.page.mouse.up()
+        expect(self.page.locator("#dir-modal")).to_be_hidden()
+        expect(rows).to_have_count(2)
 
         overflow_desktop = self.page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         self.assertLessEqual(overflow_desktop, 0)

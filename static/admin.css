@@ -484,6 +484,14 @@ input[type="checkbox"] { margin-right: var(--space-2); }
 .dir-pill[data-type="books"],
 .dir-pill[data-type="comics"] { color: var(--ok); border-color: var(--ok-border); background: var(--ok-surface); }
 .dir-pill[data-type="anime"] { color: var(--warn); border-color: var(--warn-border); background: var(--warn-surface); }
+.dir-pill[data-type="movies"] { color: var(--accent-secondary); border-color: var(--accent-tint-strong); background: var(--accent-tint); }
+.dir-pill[data-type="shows"] { color: var(--accent); border-color: var(--accent-tint-strong); background: var(--accent-tint); }
+.dir-folder-icon[data-type="music"],
+.dir-folder-icon[data-type="shows"] { color: var(--accent); background: var(--accent-tint); border: 1px solid var(--accent-tint-strong); }
+.dir-folder-icon[data-type="movies"] { color: var(--accent-secondary); background: var(--accent-tint); border: 1px solid var(--accent-tint-strong); }
+.dir-folder-icon[data-type="books"],
+.dir-folder-icon[data-type="comics"] { color: var(--ok); background: var(--ok-surface); border: 1px solid var(--ok-border); }
+.dir-folder-icon[data-type="anime"] { color: var(--warn); background: var(--warn-surface); border: 1px solid var(--warn-border); }
 .dir-path-preview {
   font-family: var(--font-mono);
   font-size: 12px;
@@ -546,8 +554,6 @@ input[type="checkbox"] { margin-right: var(--space-2); }
 }
 .dir-editor-grid .field { margin-bottom: 0; }
 @media (max-width: 640px) {
-  .dir-head { flex-wrap: wrap; align-items: flex-start; }
-  .dir-actions { width: 100%; justify-content: flex-end; border-top: 1px solid var(--border-subtle); padding-top: var(--space-2); }
   .dir-icon-btn { width: 44px; height: 44px; }
   .dir-editor-grid { grid-template-columns: 1fr; }
   .dir-path-group { flex-direction: column; }
@@ -1167,6 +1173,7 @@ html, body { overflow-x: clip; }
 }
 .status dd { margin: 2px 0 var(--space-3); word-break: break-all; }
 
+#picker { z-index: 30; }
 .modal {
   position: fixed;
   top: 0; right: 0; bottom: 0; left: 0;
@@ -1510,6 +1517,9 @@ html, body { overflow-x: clip; }
   }
 }
 
+@media (max-width: 960px) {
+  .who { display: none !important; }
+}
 @media (max-width: 640px) {
   .bar { position: static; }
   .bar-inner {
