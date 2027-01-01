@@ -109,15 +109,9 @@
 <div class="stats-head"><span id="stats-verdict" class="stats-verdict is-ok">Healthy</span><button type="button" id="stats-close" class="stats-close" aria-label="Close playback diagnostics">&#10005;</button></div>
 <p id="stats-hint" class="stats-hint"></p><dl id="stats-grid" class="stats-grid"></dl>
 </aside>
-<!-- Sits in the corner while the episode finishes, rather than covering it. -->
-<div id="up-next" class="up-next hidden" role="region" aria-labelledby="up-next-heading">
-<div class="up-next-card">
-<div class="up-next-body">
-<p class="up-next-label">Up next <span id="up-next-countdown" class="up-next-countdown"></span></p>
-<h2 id="up-next-heading" class="up-next-title"></h2><p id="up-next-sub" class="up-next-sub"></p>
-<div class="up-next-actions"><button type="button" class="btn-primary" id="up-next-play">Play now</button><button type="button" class="btn-secondary" id="up-next-cancel">Dismiss</button></div>
-</div>
-</div>
+<!-- Matches Skip Credits styling with a 10s Netflix-style fill timer before auto-dismiss. -->
+<div id="up-next" class="up-next hidden" role="region" aria-label="Next episode">
+<button type="button" id="up-next-play" class="skip-segment up-next-btn"><span class="up-next-fill" aria-hidden="true"></span><span id="up-next-play-label" class="up-next-btn-label">Next episode</span></button>
 </div>
 <div id="paused-idle-overlay" class="paused-idle-overlay hidden" aria-hidden="true">
 <div class="paused-idle-top"><img class="paused-idle-logo" src="/static/favicon.svg" alt="LiteJelly" width="36" height="36"></div>

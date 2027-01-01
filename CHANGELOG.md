@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.16.2 — 2027-01-01
+- [Improvement] Simplified the Up Next prompt into a single compact Next episode button matching Skip Credits, with a 10-second left-to-right fill timer that automatically dismisses it.
+
 ## 0.16.1 — 2026-12-30
 - [Security] Database backups are now redacted by default (stripping login sessions, password hashes, tracker credentials, and extension secret fields, then vacuuming the exported file). Admins can selectively choose which sensitive sections to include or click Download full backup with a warning confirmation.
 

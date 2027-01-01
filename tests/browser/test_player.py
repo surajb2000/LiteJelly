@@ -2443,12 +2443,19 @@ class PlayerTests(unittest.TestCase):
         self.page.evaluate("""() => {
             const p = window.fixturePlayer.state.playback;
             p.skip_segments = [{ kind: 'credits', start: 1380, end: 1474, label: 'Skip credits' }];
-            document.getElementById('up-next-cancel').dispatchEvent(new Event('click'));
+            const up = document.getElementById('up-next');
+            up.classList.add('hidden');
+            up.classList.remove('is-counting');
             window.fixturePlayer.state.upNextDismissed = false;
             window.fixtureMedia.time = 1390;
             document.getElementById('video-player').dispatchEvent(new Event('timeupdate'));
         }""")
         expect(self.page.locator("#up-next")).to_be_visible()
+        expect(self.page.locator("#up-next-play")).to_have_class(re.compile(r"\bskip-segment\b"))
+        expect(self.page.locator("#up-next")).to_have_class(re.compile(r"\bis-counting\b"))
+        expect(self.page.locator("#up-next-play")).to_have_text("Next episode")
+        for removed in ("#up-next-heading", "#up-next-sub", "#up-next-cancel", "#up-next-countdown", ".up-next-label"):
+            self.assertEqual(self.page.locator(removed).count(), 0)
 
     def test_large_library_uses_windowed_virtualization(self):
         self.library_videos = [
@@ -2502,6 +2509,51 @@ class PlayerTests(unittest.TestCase):
         self.page.locator("#search-input").fill("Film 0421")
         expect(self.page.locator("#video-grid .card")).to_have_count(1)
         self.assertEqual(self.page.locator("#video-grid .grid-spacer").count(), 0)
+
+    def test_up_next_button_auto_dismisses_after_ten_seconds(self):
+        self.page.add_init_script("""(() => {
+            const orig = window.setTimeout.bind(window);
+            window.__upNextTimers = [];
+            window.setTimeout = function (fn, ms, ...args) {
+                const id = orig(fn, ms, ...args);
+                if (ms === 10000) window.__upNextTimers.push({ id, ms, fn });
+                return id;
+            };
+        })();""")
+        ep1 = playback_plan({})
+        ep1.update({
+            "id": "ep-timer", "title": "Timer Show", "duration": 600,
+            "native_seek": True, "exact_seek": True, "resume": {"position": 580},
+            "next_id": "ep-timer-2", "next_title": "Timer Show Ep 2",
+        })
+        self.library_videos = [
+            {"id": "ep-timer", "title": "Timer Show", "name": "Timer Show",
+             "filename": "t1.mp4", "category": "anime", "extension": "mp4",
+             "size": 1024, "modified_ts": 1, "modified": "2026-01-01T00:00:00Z", "genres": []},
+            {"id": "ep-timer-2", "title": "Timer Show Ep 2", "name": "Timer Show Ep 2",
+             "filename": "t2.mp4", "category": "anime", "extension": "mp4",
+             "size": 1024, "modified_ts": 2, "modified": "2026-01-02T00:00:00Z", "genres": []},
+        ]
+        self.page.route("**/api/playback?*", lambda route: route.fulfill(json=ep1))
+        self.page.goto(ORIGIN + "/?watch=ep-timer")
+        self.page.wait_for_function("window.fixturePlayer.state.playback && window.fixturePlayer.state.playback.id === 'ep-timer'")
+        self.page.evaluate("""() => {
+            window.fixtureMedia.time = 580;
+            document.getElementById('video-player').dispatchEvent(new Event('timeupdate'));
+        }""")
+        expect(self.page.locator("#up-next")).to_be_visible()
+        expect(self.page.locator("#up-next")).to_have_class(re.compile(r"\bis-counting\b"))
+        self.assertEqual(self.page.evaluate("window.__upNextTimers.length"), 1)
+        # Fire the scheduled 10s auto-dismiss callback.
+        self.page.evaluate("window.__upNextTimers[0].fn()")
+        expect(self.page.locator("#up-next")).to_be_hidden()
+        self.assertTrue(self.page.evaluate("window.fixturePlayer.state.upNextDismissed"))
+        # Subsequent timeupdate must not re-show it during the same episode.
+        self.page.evaluate("""() => {
+            window.fixtureMedia.time = 585;
+            document.getElementById('video-player').dispatchEvent(new Event('timeupdate'));
+        }""")
+        expect(self.page.locator("#up-next")).to_be_hidden()
 
 
 if __name__ == "__main__":

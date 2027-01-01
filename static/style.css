@@ -112,26 +112,19 @@ body.pip-active .player-container{opacity:0;pointer-events:none;visibility:hidde
 #video-player{width:100%;height:100%;object-fit:contain;background:#000;}
 .player-touch-area{position:absolute;top:0;right:0;bottom:0;left:0;z-index:var(--z-raised);cursor:pointer;}
 
-/* Up Next Overlay Card */
-.up-next{position:absolute;right:var(--space-10);bottom:140px;z-index:40;max-width:380px;}
-.up-next-card{display:flex;align-items:stretch;background:var(--player-surface);border:1px solid var(--border-strong);border-radius:var(--radius-md);box-shadow:var(--shadow-overlay);overflow:hidden;}
-.up-next-body{flex:1 1 auto;min-width:0;padding:14px var(--space-4);}
-.up-next-label{margin:0 0 6px;color:var(--accent);font-size:0.75rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;}
-.up-next-title{margin:0 0 var(--space-1);font-size:1.1rem;font-weight:700;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.up-next-sub{margin:0 0 var(--space-3);color:var(--text-secondary);font-size:0.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.up-next-actions{display:flex;}
-.up-next-actions > * + *{margin-left:var(--space-2);}
-.up-next .btn-primary,.up-next .btn-secondary{font-size:0.9rem;font-weight:600;padding:9px var(--space-4);border-radius:var(--radius-sm);cursor:pointer;border:1px solid transparent;transition:transform var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard);}
-.up-next .btn-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);}
-.up-next .btn-secondary{background:var(--hover-bg-strong);color:var(--text-primary);border-color:var(--border-strong);}
-.up-next .btn-primary:not(:disabled):active,.up-next .btn-secondary:not(:disabled):active{transform:scale(0.96);}
-.up-next .btn-primary:focus,.up-next .btn-secondary:focus{outline:none;border-color:var(--text-primary);box-shadow:var(--shadow-focus);}
-.up-next-countdown{opacity:0.75;font-variant-numeric:tabular-nums;letter-spacing:0;text-transform:none;}
-[data-profile="tv"] .up-next{right:var(--safe-x);bottom:200px;max-width:500px;}
-[data-profile="tv"] .up-next-title{font-size:1.5rem;}
-[data-profile="tv"] .up-next-sub{font-size:1.05rem;}
-[data-profile="tv"] .up-next .btn-primary,[data-profile="tv"] .up-next .btn-secondary{font-size:1.05rem;padding:var(--space-3) 22px;}
-[data-profile="phone"] .up-next{right:var(--space-4);left:var(--space-4);bottom:120px;max-width:none;}
+/* Up Next Button (reuses .skip-segment with Netflix-style 10s left-to-right fill timer) */
+.up-next{position:absolute;right:var(--space-10);bottom:140px;z-index:40;}
+.up-next .up-next-btn{position:relative;right:auto;bottom:auto;overflow:hidden;isolation:isolate;white-space:nowrap;}
+.up-next-fill{position:absolute;inset:0;background:var(--accent);opacity:0.38;transform-origin:left center;transform:scaleX(0);pointer-events:none;z-index:0;}
+.up-next.is-counting .up-next-fill{animation:upNextFill 10s linear forwards;}
+.up-next-btn-label{position:relative;z-index:1;color:inherit;}
+.up-next .up-next-btn:focus .up-next-fill{opacity:0;}
+@media (hover: hover){.up-next .up-next-btn:hover .up-next-fill{opacity:0;}}
+@keyframes upNextFill{from{transform:scaleX(0);}to{transform:scaleX(1);}}
+[data-profile="tv"] .up-next{right:var(--safe-x);bottom:200px;}
+[data-profile="tv"] .up-next .up-next-btn{font-size:1.15rem;padding:var(--space-4) 30px;}
+[data-profile="phone"] .up-next{right:var(--space-4);bottom:120px;}
+@media (prefers-reduced-motion: reduce){.up-next.is-counting .up-next-fill{animation:none;transform:scaleX(1);opacity:0.28;}}
 
 /* Skip Intro / Credits */
 .skip-segment{position:absolute;right:var(--space-10);bottom:140px;z-index:35;padding:13px 26px;border-radius:var(--radius-sm);border:2px solid var(--border-strong);background:var(--player-surface);color:var(--text-primary);font-size:1rem;font-weight:600;cursor:pointer;transition:transform var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard);}

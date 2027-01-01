@@ -204,7 +204,6 @@
    autoplayBlocked: false,
    continueWatching: [],
    upNextTimer: null,
-   upNextRemaining: 0,
    skipSegment: null,
    skipRetry: null
  };
@@ -1923,31 +1922,33 @@
    if (following) showUpNext(following);
   }
 
+ const UP_NEXT_AUTO_DISMISS_MS = 10000;
+
  function showUpNext(video) {
-   el.upNextTitle.textContent = video.title || video.name;
+   const name = video.title || video.name || 'Next episode';
    const code = episodeCode(video);
-   const parts = [];
+   const parts = [name];
    if (code) parts.push(code);
    if (video.episode_title) parts.push(video.episode_title);
-   el.upNextSub.textContent = parts.join(' \u00b7 ');
+   const fullLabel = 'Next episode: ' + parts.join(' \u00b7 ');
+   if (el.upNextPlayLabel) el.upNextPlayLabel.textContent = 'Next episode';
+   el.upNextPlay.setAttribute('aria-label', fullLabel);
+   el.upNextPlay.title = fullLabel;
    el.upNext.dataset.videoId = video.id;
-   el.upNext.classList.remove('hidden');
-   renderUpNextCountdown();
+   el.upNext.classList.remove('hidden', 'is-counting');
+   void el.upNext.offsetWidth;
+   el.upNext.classList.add('is-counting');
 
-   clearInterval(state.upNextTimer);
-   state.upNextTimer = setInterval(renderUpNextCountdown, 500);
-  }
-
- function renderUpNextCountdown() {
-   const duration = displayDuration();
-   const remaining = duration ? Math.max(0, Math.round(duration - displayTime())) : 0;
-   state.upNextRemaining = remaining;
-   el.upNextCountdown.textContent = remaining > 0 ? 'in ' + remaining + 's' : 'now';
+   clearTimeout(state.upNextTimer);
+   state.upNextTimer = setTimeout(() => {
+    dismissUpNext();
+   }, UP_NEXT_AUTO_DISMISS_MS);
   }
 
  function cancelUpNext() {
-   clearInterval(state.upNextTimer);
+   clearTimeout(state.upNextTimer);
    state.upNextTimer = null;
+   el.upNext.classList.remove('is-counting');
    el.upNext.classList.add('hidden');
    el.upNext.removeAttribute('data-video-id');
   }
@@ -3724,11 +3725,8 @@
    el.btnNextEpisode = $('#btn-next-episode');
    el.skipSegment = $('#skip-segment');
    el.upNext = $('#up-next');
-   el.upNextTitle = $('#up-next-heading');
-   el.upNextSub = $('#up-next-sub');
    el.upNextPlay = $('#up-next-play');
-   el.upNextCancel = $('#up-next-cancel');
-   el.upNextCountdown = $('#up-next-countdown');
+   el.upNextPlayLabel = $('#up-next-play-label');
    el.toast = $('#toast');
    cardTemplate = $('#card-template');
   }
@@ -4134,7 +4132,6 @@
    el.btnPrevEpisode.addEventListener('click', () => playSibling('prev_id'));
    el.btnNextEpisode.addEventListener('click', () => playSibling('next_id'));
    el.skipSegment.addEventListener('click', skipCurrentSegment);
-   el.upNextCancel.addEventListener('click', dismissUpNext);
    el.upNextPlay.addEventListener('click', () => playUpNext());
    $('#player-fs-btn').addEventListener('click', toggleFullscreen);
    if ($('#player-pip-btn')) {
