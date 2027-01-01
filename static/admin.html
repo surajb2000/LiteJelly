@@ -192,24 +192,28 @@
   </p>
   <p id="banner" class="banner" hidden></p>
 
-  <div class="settings-layout">
-    <aside class="settings-sidebar">
+  <div class="settings-layout" id="settings-layout">
+    <aside class="settings-sidebar" id="settings-sidebar">
       <div class="sidebar-node-card">
         <span class="sidebar-dot" aria-hidden="true"></span>
-        <div>
+        <div class="sidebar-node-copy">
           <div class="sidebar-node-title" id="admin-node-title">Admin console</div>
-          <div class="sidebar-node-sub" id="admin-node-sub">Server &amp; media hub</div>
+          <div class="sidebar-node-sub" id="admin-node-sub">0 active viewers</div>
+          <div class="sidebar-node-mode" id="admin-node-mode" hidden>Local mode</div>
         </div>
+        <button type="button" class="sidebar-toggle-btn" id="sidebar-collapse" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar">
+          <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
       </div>
       <nav class="tabs" id="tabs" role="tablist">
-        <button type="button" class="tab" role="tab" data-panel="panel-general" aria-selected="true">General</button>
-        <button type="button" class="tab" role="tab" data-panel="panel-users" aria-selected="false"><span>Users</span><span id="tab-users-count" class="tab-count" hidden>0</span></button>
-        <button type="button" class="tab" role="tab" data-panel="panel-library" aria-selected="false"><span>Library</span><span id="tab-library-count" class="tab-count" hidden>0</span></button>
-        <button type="button" class="tab" role="tab" data-panel="panel-integrations" aria-selected="false">Integrations</button>
-        <button type="button" class="tab" role="tab" data-panel="panel-extensions" aria-selected="false"><span>Extensions</span><span id="tab-ext-count" class="tab-count" hidden>0</span></button>
-        <button type="button" class="tab" role="tab" data-panel="panel-playback" aria-selected="false">Playback</button>
-        <button type="button" class="tab" role="tab" data-panel="panel-logs" aria-selected="false">Logs</button>
-        <button type="button" class="tab" role="tab" data-panel="panel-advanced" aria-selected="false">Advanced</button>
+        <button type="button" class="tab" role="tab" data-panel="panel-general" aria-selected="true" title="General"><span class="tab-lead"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg><span class="tab-label">General</span></span></button>
+        <button type="button" class="tab" role="tab" data-panel="panel-users" aria-selected="false" title="Users"><span class="tab-lead"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="tab-label">Users</span></span><span id="tab-users-count" class="tab-count" hidden>0</span></button>
+        <button type="button" class="tab" role="tab" data-panel="panel-library" aria-selected="false" title="Library"><span class="tab-lead"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="tab-label">Library</span></span><span id="tab-library-count" class="tab-count" hidden>0</span></button>
+        <button type="button" class="tab" role="tab" data-panel="panel-integrations" aria-selected="false" title="Integrations"><span class="tab-lead"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span class="tab-label">Integrations</span></span></button>
+        <button type="button" class="tab" role="tab" data-panel="panel-extensions" aria-selected="false" title="Extensions"><span class="tab-lead"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg><span class="tab-label">Extensions</span></span><span id="tab-ext-count" class="tab-count" hidden>0</span></button>
+        <button type="button" class="tab" role="tab" data-panel="panel-playback" aria-selected="false" title="Playback"><span class="tab-lead"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg><span class="tab-label">Playback</span></span></button>
+        <button type="button" class="tab" role="tab" data-panel="panel-logs" aria-selected="false" title="Logs"><span class="tab-lead"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg><span class="tab-label">Logs</span></span></button>
+        <button type="button" class="tab" role="tab" data-panel="panel-advanced" aria-selected="false" title="Advanced"><span class="tab-lead"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg><span class="tab-label">Advanced</span></span></button>
       </nav>
     </aside>
 
@@ -814,19 +818,15 @@
 
     <!-- Extensions -->
     <div class="panel" id="panel-extensions" role="tabpanel" hidden>
-      <div class="panel-head">
-        <h2>Extensions</h2>
-        <p class="panel-sub">Manage extension runtime, installed sources, repositories, and custom feeds.</p>
+      <div class="panel-head panel-head-row">
+        <div>
+          <h2>Extensions</h2>
+          <p class="panel-sub">Manage extension runtime, installed sources, repositories, and custom feeds.</p>
+        </div>
+        <a class="btn" href="/extensions">Open Extensions hub ↗</a>
       </div>
 
       <section class="card">
-        <div class="card-head">
-          <div>
-            <h3>Extension runtime</h3>
-            <p class="card-desc">Allows permitted viewer profiles to browse external sources through LiteJelly's proxy.</p>
-          </div>
-          <a class="btn" href="/extensions">Open Extensions hub ↗</a>
-        </div>
         <div class="toggle-group">
           <label class="toggle-row" for="extensions_enabled">
             <span class="toggle-copy">
@@ -1235,20 +1235,39 @@
         </div>
       </section>
 
-      <section class="card card-muted">
+      <section class="card">
         <div class="card-head">
           <div>
-            <h3>Startup-only security options (<code>config.json</code>)</h3>
-            <p class="card-desc">Intentionally kept out of the web panel so a browser session cannot alter TLS keys or trusted proxies.</p>
+            <h3>Startup config generator (<code>config.json</code>)</h3>
+            <p class="card-desc">Security-sensitive options stay file-only so a browser session cannot change TLS keys or trusted proxies. Fill them below and copy into <code>config.json</code> beside <code>server.py</code>.</p>
           </div>
-          <span class="scope-pill">File only</span>
+          <span class="scope-pill">Copy &amp; paste</span>
         </div>
-        <p class="hint">
-          Optional keys in your git-ignored <code>config.json</code>:
-          <code>trusted_hosts</code> (custom domains for Host check),
-          <code>trusted_proxies</code> (IPs/CIDRs for <code>X-Forwarded-Proto</code>),
-          <code>tls_cert</code>, and <code>tls_key</code> (PEM files for HTTPS).
-        </p>
+        <div class="form-grid">
+          <div class="field">
+            <label for="cfg-gen-hosts">Trusted hostnames</label>
+            <input type="text" id="cfg-gen-hosts" class="mono-input" placeholder="media.example.com, *.home.arpa" spellcheck="false">
+            <p class="hint">Comma-separated extra domains allowed by the Host guard.</p>
+          </div>
+          <div class="field">
+            <label for="cfg-gen-proxies">Trusted proxies</label>
+            <input type="text" id="cfg-gen-proxies" class="mono-input" placeholder="127.0.0.1, 10.0.0.0/8" spellcheck="false">
+            <p class="hint">Comma-separated proxy IPs or CIDRs for <code>X-Forwarded-Proto</code>.</p>
+          </div>
+          <div class="field">
+            <label for="cfg-gen-cert">HTTPS certificate path</label>
+            <input type="text" id="cfg-gen-cert" class="mono-input" placeholder="litejelly-certs/cert.pem" spellcheck="false">
+          </div>
+          <div class="field">
+            <label for="cfg-gen-key">HTTPS private key path</label>
+            <input type="text" id="cfg-gen-key" class="mono-input" placeholder="litejelly-certs/key.pem" spellcheck="false">
+          </div>
+        </div>
+        <pre class="log-view code-box" id="cfg-json-preview" tabindex="0"></pre>
+        <div class="actions">
+          <button type="button" class="btn primary" id="cfg-json-copy">Copy config.json</button>
+          <span id="cfg-json-status" class="save-status" role="status"></span>
+        </div>
       </section>
     </div>
 
@@ -1470,6 +1489,37 @@
       <span class="modal-foot-spacer"></span>
       <button type="button" class="btn danger" id="unsaved-discard">Discard &amp; leave</button>
       <button type="button" class="btn primary" id="unsaved-save">Save &amp; leave</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Installed Extension modal -->
+<div id="ext-edit-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="ext-edit-title" hidden>
+  <div class="modal-box modal-narrow">
+    <div class="picker-head">
+      <div>
+        <h2 id="ext-edit-title">Extension settings</h2>
+        <p class="hint modal-sub" id="ext-edit-sub"></p>
+      </div>
+      <button type="button" class="btn btn-compact" id="ext-edit-close" aria-label="Close extension dialog">Close</button>
+    </div>
+    <div class="toggle-group">
+      <label class="toggle-row" for="ext-edit-enabled">
+        <span class="toggle-copy">
+          <span class="toggle-title">Enabled</span>
+          <span class="toggle-desc">Allow permitted viewers to browse and stream from this source.</span>
+        </span>
+        <input type="checkbox" class="toggle-input" id="ext-edit-enabled">
+      </label>
+    </div>
+    <div id="ext-edit-warnings"></div>
+    <div id="ext-edit-body"></div>
+    <div class="modal-foot modal-foot-split">
+      <button type="button" class="btn danger hold-delete-btn" id="ext-edit-uninstall" aria-label="Hold to uninstall extension">
+        <span class="hold-delete-bar" aria-hidden="true"></span>
+        <span class="hold-delete-label" id="ext-edit-uninstall-label">Hold to uninstall</span>
+      </button>
+      <span id="ext-edit-status" class="save-status" role="status"></span>
     </div>
   </div>
 </div>

@@ -269,9 +269,12 @@ class ExtensionsBrowserTests(unittest.TestCase):
         expect(admin_page.locator("#users-list")).to_contain_text("Charlie")
 
         admin_page.click('button[data-panel="panel-extensions"]')
-        # Confirm Charlie checkbox inside installed card is UNCHECKED by default
-        charlie_cb = admin_page.locator('#ext-installed-list label.ext-access-item:has-text("Charlie") input')
+        # Confirm Charlie checkbox inside installed extension Edit modal is UNCHECKED by default
+        admin_page.locator('#ext-installed-list .ext-edit-btn').first.click()
+        expect(admin_page.locator("#ext-edit-modal")).to_be_visible()
+        charlie_cb = admin_page.locator('#ext-edit-modal label.ext-access-item:has-text("Charlie") input')
         expect(charlie_cb).not_to_be_checked()
+        admin_page.click("#ext-edit-close")
 
         # Verify Charlie sees empty extensions hub while Alice can browse!
         charlie_page = self._new_page(width=1280, height=820)

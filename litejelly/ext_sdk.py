@@ -73,14 +73,14 @@ def optional_dependency_status() -> dict[str, dict[str, Any]]:
             "installed": BS4_AVAILABLE,
             "version": BS4_VERSION,
             "install_hint": "pip install beautifulsoup4",
-            "purpose": "Full CSS4 HTML scraping compatibility for complex sources.",
+            "purpose": "Helps read complex websites so more sources load properly.",
         },
         "cryptography": {
             # Read through the module so the live value (and test patches) apply.
             "installed": ext_crypto.CRYPTOGRAPHY_AVAILABLE,
             "version": ext_crypto.CRYPTOGRAPHY_VERSION,
             "install_hint": "pip install cryptography",
-            "purpose": "AES-CBC/CTR decryption used by encrypted stream hosters.",
+            "purpose": "Unlocks protected video streams used by some sources.",
         },
     }
 

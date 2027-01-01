@@ -3,6 +3,13 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.24.0 — 2027-01-01
+- [Improvement] Added icons to every Admin sidebar section and a collapse toggle so the sidebar folds into a compact icon rail on desktop.
+- [Improvement] Simplified the Admin sidebar status card to show active viewer count only, displaying "Local mode" on its own line when bound to localhost.
+- [Improvement] Streamlined installed extension cards in Admin to a clean Enable/Disable toggle and an Edit icon opening a modal for viewer access, settings, playback defaults, and a shared Hold-to-uninstall button.
+- [Improvement] Rewrote optional extension package descriptions in plain, user-friendly language and removed the redundant header on the Extensions runtime card.
+- [Feature] Replaced the static startup config note under Admin → Advanced with an interactive `config.json` generator and one-click Copy button.
+
 ## 0.23.0 — 2027-01-01
 - [Improvement] Simplified Admin → Library Media directories to a single Add folder button opening a modal with Browse, Content type, and Label fields.
 - [Improvement] Replaced the three redundant directory row buttons with a single Edit icon; clicking any folder row opens the Edit modal with a safety Hold-to-delete button.

@@ -471,35 +471,115 @@
     return out;
   }
 
-  var dirModalState = { row: null, opener: null, holdTimer: null };
-
-  function cancelDirHoldDelete() {
-    clearTimeout(dirModalState.holdTimer);
-    dirModalState.holdTimer = null;
-    var btn = $('dir-modal-delete');
-    if (btn) { btn.classList.remove('is-holding'); }
-    if ($('dir-modal-delete-label')) { text($('dir-modal-delete-label'), 'Hold to delete'); }
+  // Shared hold-to-delete safety interaction (reused across Users, Folders & Extensions).
+  var HOLD_DELETE_MS = 1500;
+  function bindHoldDelete(btn, labelEl, idleLabel, onConfirm) {
+    if (!btn) { return { cancel: function () {} }; }
+    var timer = null;
+    function cancel() {
+      clearTimeout(timer);
+      timer = null;
+      btn.classList.remove('is-holding');
+      if (labelEl) { text(labelEl, idleLabel); }
+    }
+    function start(ev) {
+      if (ev && ev.type === 'keydown' && ev.key !== ' ' && ev.key !== 'Enter') { return; }
+      if (ev && ev.type === 'keydown' && ev.repeat) { return; }
+      if (btn.disabled || timer) { return; }
+      if (ev) { ev.preventDefault(); }
+      btn.classList.remove('is-holding');
+      void btn.offsetWidth;
+      btn.classList.add('is-holding');
+      if (labelEl) { text(labelEl, 'Keep holding\u2026'); }
+      timer = setTimeout(function () {
+        cancel();
+        onConfirm();
+      }, HOLD_DELETE_MS);
+    }
+    btn.addEventListener('pointerdown', start);
+    btn.addEventListener('pointerup', cancel);
+    btn.addEventListener('pointerleave', cancel);
+    btn.addEventListener('pointercancel', cancel);
+    btn.addEventListener('keydown', start);
+    btn.addEventListener('keyup', cancel);
+    btn.addEventListener('blur', cancel);
+    return { cancel: cancel };
   }
 
-  function startDirHoldDelete(ev) {
-    if (ev && ev.type === 'keydown' && ev.key !== ' ' && ev.key !== 'Enter') { return; }
-    if (ev && ev.type === 'keydown' && ev.repeat) { return; }
-    if (!dirModalState.row || dirModalState.holdTimer) { return; }
-    if (ev) { ev.preventDefault(); }
-    var btn = $('dir-modal-delete');
-    btn.classList.remove('is-holding');
-    void btn.offsetWidth;
-    btn.classList.add('is-holding');
-    text($('dir-modal-delete-label'), 'Keep holding\u2026');
-    dirModalState.holdTimer = setTimeout(function () {
-      var target = dirModalState.row;
-      cancelDirHoldDelete();
-      if (target && target.parentNode) {
-        target.parentNode.removeChild(target);
-        syncDirtyState();
-      }
-      closeDirModal();
-    }, 1500);
+  function makeEditSvg() {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '15');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.8');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    var p1 = document.createElementNS(ns, 'path');
+    p1.setAttribute('d', 'M12 20h9');
+    var p2 = document.createElementNS(ns, 'path');
+    p2.setAttribute('d', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z');
+    svg.appendChild(p1);
+    svg.appendChild(p2);
+    return svg;
+  }
+
+  function syncSidebarNodeInfo() {
+    if ($('admin-node-title') && $('server_name') && $('server_name').value.trim()) {
+      text($('admin-node-title'), $('server_name').value.trim());
+    }
+    if ($('admin-node-sub')) {
+      text($('admin-node-sub'), state.userCount + (state.userCount === 1 ? ' active viewer' : ' active viewers'));
+    }
+    var modeEl = $('admin-node-mode');
+    if (modeEl) {
+      var h = ($('host') && $('host').value.trim() || '').toLowerCase();
+      var isLocal = h === '127.0.0.1' || h === 'localhost' || h === '::1';
+      modeEl.hidden = !isLocal;
+    }
+  }
+
+  function syncConfigJsonPreview() {
+    var pre = $('cfg-json-preview');
+    if (!pre) { return; }
+    var hostVal = ($('host') && $('host').value.trim()) || '0.0.0.0';
+    var portRaw = $('port') && $('port').value.trim();
+    var portVal = portRaw ? Number(portRaw) : 8000;
+    var obj = { host: hostVal, port: isNaN(portVal) ? 8000 : portVal };
+    var splitList = function (id) {
+      var node = $(id);
+      if (!node) { return []; }
+      return node.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    };
+    var hosts = splitList('cfg-gen-hosts');
+    var proxies = splitList('cfg-gen-proxies');
+    var cert = ($('cfg-gen-cert') && $('cfg-gen-cert').value.trim()) || '';
+    var key = ($('cfg-gen-key') && $('cfg-gen-key').value.trim()) || '';
+    if (hosts.length) { obj.trusted_hosts = hosts; }
+    if (proxies.length) { obj.trusted_proxies = proxies; }
+    if (cert) { obj.tls_cert = cert; }
+    if (key) { obj.tls_key = key; }
+    pre.textContent = JSON.stringify(obj, null, 2);
+  }
+
+  function setSidebarCollapsed(collapsed) {
+    var layout = $('settings-layout');
+    var btn = $('sidebar-collapse');
+    if (!layout || !btn) { return; }
+    layout.classList.toggle('is-sidebar-collapsed', !!collapsed);
+    btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    btn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    btn.setAttribute('title', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    try { window.localStorage.setItem('litejelly_admin_sidebar_collapsed', collapsed ? '1' : '0'); } catch (_e) {}
+  }
+
+  var dirModalState = { row: null, opener: null, holdCtrl: null };
+
+  function cancelDirHoldDelete() {
+    if (dirModalState.holdCtrl) { dirModalState.holdCtrl.cancel(); }
   }
 
   function openDirModal(row) {
@@ -1348,13 +1428,8 @@
       text($('tab-users-count'), String(state.userCount));
       $('tab-users-count').hidden = state.userCount === 0;
     }
-    if ($('admin-node-title') && $('server_name') && $('server_name').value.trim()) {
-      text($('admin-node-title'), $('server_name').value.trim());
-    }
-    if ($('admin-node-sub')) {
-      var addr = ($('host') && $('host').value.trim()) ? ($('host').value.trim() + ':' + (($('port') && $('port').value) || '8000')) : 'Online';
-      text($('admin-node-sub'), addr + ' \u2022 ' + state.userCount + (state.userCount === 1 ? ' viewer' : ' viewers'));
-    }
+    syncSidebarNodeInfo();
+    syncConfigJsonPreview();
     syncProfilesCard();
     var host = $('users-list');
     if (host) {
@@ -1629,43 +1704,10 @@
     }
   }
 
-  var userEditState = { user: null, opener: null, holdTimer: null };
+  var userEditState = { user: null, opener: null, holdCtrl: null };
 
   function cancelHoldDelete() {
-    clearTimeout(userEditState.holdTimer);
-    userEditState.holdTimer = null;
-    var btn = $('user-edit-delete');
-    if (btn) { btn.classList.remove('is-holding'); }
-    if ($('user-edit-delete-label')) { text($('user-edit-delete-label'), 'Hold to delete'); }
-  }
-
-  function startHoldDelete(ev) {
-    if (ev && ev.type === 'keydown' && ev.key !== ' ' && ev.key !== 'Enter') { return; }
-    if (ev && ev.type === 'keydown' && ev.repeat) { return; }
-    if (!userEditState.user || userEditState.holdTimer) { return; }
-    if (ev) { ev.preventDefault(); }
-    var btn = $('user-edit-delete');
-    btn.classList.remove('is-holding');
-    void btn.offsetWidth;
-    btn.classList.add('is-holding');
-    text($('user-edit-delete-label'), 'Keep holding\u2026');
-    userEditState.holdTimer = setTimeout(function () {
-      var target = userEditState.user;
-      cancelHoldDelete();
-      if (!target) { return; }
-      request('POST', '/api/admin/users/delete', { id: target.id }).then(function (result) {
-        if (!result.ok) {
-          var err = $('user-edit-error');
-          err.textContent = errorText(result, 'Delete failed');
-          err.hidden = false;
-          return;
-        }
-        closeUserEditModal();
-        loadUsers();
-        loadProfiles();
-        showStatus('user-status', 'Deleted ' + target.username, 'ok');
-      });
-    }, 1500);
+    if (userEditState.holdCtrl) { userEditState.holdCtrl.cancel(); }
   }
 
   function openUserEditModal(user) {
@@ -2607,6 +2649,35 @@
 
   function init() {
     initTabs();
+    var savedCollapse = false;
+    try { savedCollapse = window.localStorage.getItem('litejelly_admin_sidebar_collapsed') === '1'; } catch (_e) {}
+    setSidebarCollapsed(savedCollapse);
+    if ($('sidebar-collapse')) {
+      $('sidebar-collapse').addEventListener('click', function () {
+        setSidebarCollapsed(!$('settings-layout').classList.contains('is-sidebar-collapsed'));
+      });
+    }
+    ['cfg-gen-hosts', 'cfg-gen-proxies', 'cfg-gen-cert', 'cfg-gen-key', 'host', 'port'].forEach(function (cid) {
+      if ($(cid)) { $(cid).addEventListener('input', syncConfigJsonPreview); }
+    });
+    if ($('host')) { $('host').addEventListener('input', syncSidebarNodeInfo); }
+    if ($('server_name')) { $('server_name').addEventListener('input', syncSidebarNodeInfo); }
+    if ($('cfg-json-copy')) {
+      $('cfg-json-copy').addEventListener('click', function () {
+        var content = $('cfg-json-preview').textContent || '';
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(content).then(function () {
+            showStatus('cfg-json-status', 'Copied config.json', 'ok');
+          }, function () {
+            showStatus('cfg-json-status', 'Copy failed — select text above', 'error');
+          });
+        } else {
+          showStatus('cfg-json-status', 'Select text above and copy', 'ok');
+        }
+      });
+    }
+    syncConfigJsonPreview();
+    syncSidebarNodeInfo();
     $('form').addEventListener('submit', save);
     $('form').addEventListener('input', syncDirtyState);
     $('form').addEventListener('change', syncDirtyState);
@@ -2631,16 +2702,19 @@
         if (event.target === $('dir-modal')) { closeDirModal(); }
       });
     }
-    var dirDelBtn = $('dir-modal-delete');
-    if (dirDelBtn) {
-      dirDelBtn.addEventListener('pointerdown', startDirHoldDelete);
-      dirDelBtn.addEventListener('pointerup', cancelDirHoldDelete);
-      dirDelBtn.addEventListener('pointerleave', cancelDirHoldDelete);
-      dirDelBtn.addEventListener('pointercancel', cancelDirHoldDelete);
-      dirDelBtn.addEventListener('keydown', startDirHoldDelete);
-      dirDelBtn.addEventListener('keyup', cancelDirHoldDelete);
-      dirDelBtn.addEventListener('blur', cancelDirHoldDelete);
-    }
+    dirModalState.holdCtrl = bindHoldDelete(
+      $('dir-modal-delete'),
+      $('dir-modal-delete-label'),
+      'Hold to delete',
+      function () {
+        var target = dirModalState.row;
+        if (target && target.parentNode) {
+          target.parentNode.removeChild(target);
+          syncDirtyState();
+        }
+        closeDirModal();
+      }
+    );
     $('picker').addEventListener('click', function (event) {
       if (event.target === $('picker')) { closePicker(); }
     });
@@ -2779,15 +2853,70 @@
         if (ev.target === $('user-edit-modal')) { closeUserEditModal(); }
       });
     }
-    var delBtn = $('user-edit-delete');
-    if (delBtn) {
-      delBtn.addEventListener('pointerdown', startHoldDelete);
-      delBtn.addEventListener('pointerup', cancelHoldDelete);
-      delBtn.addEventListener('pointerleave', cancelHoldDelete);
-      delBtn.addEventListener('pointercancel', cancelHoldDelete);
-      delBtn.addEventListener('keydown', startHoldDelete);
-      delBtn.addEventListener('keyup', cancelHoldDelete);
-      delBtn.addEventListener('blur', cancelHoldDelete);
+    userEditState.holdCtrl = bindHoldDelete(
+      $('user-edit-delete'),
+      $('user-edit-delete-label'),
+      'Hold to delete',
+      function () {
+        var target = userEditState.user;
+        if (!target) { return; }
+        request('POST', '/api/admin/users/delete', { id: target.id }).then(function (result) {
+          if (!result.ok) {
+            var err = $('user-edit-error');
+            err.textContent = errorText(result, 'Delete failed');
+            err.hidden = false;
+            return;
+          }
+          closeUserEditModal();
+          loadUsers();
+          loadProfiles();
+          showStatus('user-status', 'Deleted ' + target.username, 'ok');
+        });
+      }
+    );
+    extEditState.holdCtrl = bindHoldDelete(
+      $('ext-edit-uninstall'),
+      $('ext-edit-uninstall-label'),
+      'Hold to uninstall',
+      function () {
+        var target = extEditState.ext;
+        if (!target) { return; }
+        request('POST', '/api/admin/extensions/uninstall', { ext_id: target.id }).then(function (result) {
+          if (result.ok) {
+            closeExtEditModal();
+            showStatus('ext-installed-status', 'Uninstalled ' + target.name, 'ok');
+            extApplyPayload(result);
+          } else {
+            showStatus('ext-edit-status', errorText(result, 'Uninstall failed'), 'error');
+          }
+        });
+      }
+    );
+    if ($('ext-edit-close')) { $('ext-edit-close').addEventListener('click', closeExtEditModal); }
+    if ($('ext-edit-modal')) {
+      $('ext-edit-modal').addEventListener('click', function (ev) {
+        if (ev.target === $('ext-edit-modal')) { closeExtEditModal(); }
+      });
+    }
+    if ($('ext-edit-enabled')) {
+      $('ext-edit-enabled').addEventListener('change', function () {
+        var target = extEditState.ext;
+        if (!target) { return; }
+        var next = this.checked;
+        showStatus('ext-edit-status', 'Saving\u2026');
+        request('POST', '/api/admin/extensions/toggle', {
+          ext_id: target.id,
+          enabled: next
+        }).then(function (result) {
+          if (result.ok) {
+            target.enabled = next;
+            showStatus('ext-edit-status', next ? 'Enabled' : 'Disabled', 'ok');
+            extApplyPayload(result);
+          } else {
+            showStatus('ext-edit-status', errorText(result, 'Update failed'), 'error');
+          }
+        });
+      });
     }
     if ($('sessions-modal-close')) { $('sessions-modal-close').addEventListener('click', closeSessionsModal); }
     if ($('sessions-revoke-all')) { $('sessions-revoke-all').addEventListener('click', revokeAllForModalUser); }
@@ -2885,12 +3014,12 @@
     document.addEventListener('keydown', function (event) {
       if (event.key !== 'Escape') { return; }
       if (!$('picker').hidden) { closePicker(); }
+      else if (!$('ext-edit-modal').hidden) { closeExtEditModal(); }
       else if (!$('dir-modal').hidden) { closeDirModal(); }
       else if (!$('unsaved-modal').hidden) { closeUnsavedModal(); }
       else if (!$('sessions-modal').hidden) { closeSessionsModal(); }
       else if (!$('user-edit-modal').hidden) { closeUserEditModal(); }
       else if (!$('user-create-modal').hidden) { closeUserCreateModal(); }
-      else if (!$('picker').hidden) { closePicker(); }
     });
 
     refreshSession().then(function (signedIn) {
@@ -3134,6 +3263,243 @@
     }
   }
 
+  var extEditState = { ext: null, opener: null, holdCtrl: null };
+
+  function closeExtEditModal() {
+    if (extEditState.holdCtrl) { extEditState.holdCtrl.cancel(); }
+    $('ext-edit-modal').hidden = true;
+    var opener = extEditState.opener;
+    extEditState.ext = null;
+    extEditState.opener = null;
+    if (opener && opener.focus && document.body.contains(opener)) { opener.focus(); }
+  }
+
+  function openExtEditModal(ext) {
+    if (extEditState.holdCtrl) { extEditState.holdCtrl.cancel(); }
+    extEditState.ext = ext;
+    extEditState.opener = document.activeElement;
+    text($('ext-edit-title'), ext.name);
+    text($('ext-edit-sub'), ext.id + ' \u00b7 v' + ext.version + ' \u00b7 ' + (ext.lang || 'en').toUpperCase());
+    $('ext-edit-enabled').checked = !!ext.enabled;
+    showStatus('ext-edit-status', '');
+
+    var warnHost = $('ext-edit-warnings');
+    clear(warnHost);
+    var hasMissingDeps = !!(ext.missing_dependencies && ext.missing_dependencies.length);
+    if (hasMissingDeps) {
+      var depWarn = document.createElement('div');
+      depWarn.className = 'ext-warn-box';
+      text(depWarn, 'Needs optional package: ' + ext.missing_dependencies.map(function (d) { return d.install_hint; }).join(' \u00b7 '));
+      warnHost.appendChild(depWarn);
+    } else if (ext.load_error) {
+      var errWarn = document.createElement('div');
+      errWarn.className = 'ext-warn-box';
+      text(errWarn, ext.load_error);
+      warnHost.appendChild(errWarn);
+    }
+
+    var body = $('ext-edit-body');
+    clear(body);
+    var profiles = (extState.users && extState.users.length) ? extState.users : extState.profiles;
+    if (profiles && profiles.length) {
+      var accessBlock = document.createElement('div');
+      accessBlock.className = 'ext-section-block';
+      var accessHead = document.createElement('div');
+      accessHead.className = 'ext-section-head';
+      var labelLead = document.createElement('span');
+      labelLead.className = 'ext-section-label';
+      text(labelLead, 'Viewer access');
+      accessHead.appendChild(labelLead);
+      var cbs = [];
+      if (profiles.length > 1) {
+        var qLinks = document.createElement('div');
+        qLinks.className = 'ext-quick-links';
+        var allBtn = document.createElement('button');
+        allBtn.type = 'button';
+        allBtn.className = 'ext-link-btn';
+        text(allBtn, 'All');
+        allBtn.addEventListener('click', function () {
+          for (var a = 0; a < cbs.length; a++) { cbs[a].checked = true; }
+        });
+        var noneBtn = document.createElement('button');
+        noneBtn.type = 'button';
+        noneBtn.className = 'ext-link-btn';
+        text(noneBtn, 'None');
+        noneBtn.addEventListener('click', function () {
+          for (var n = 0; n < cbs.length; n++) { cbs[n].checked = false; }
+        });
+        qLinks.appendChild(allBtn);
+        qLinks.appendChild(noneBtn);
+        accessHead.appendChild(qLinks);
+      }
+      accessBlock.appendChild(accessHead);
+
+      var accessBar = document.createElement('div');
+      accessBar.className = 'ext-access-row';
+      for (var j = 0; j < profiles.length; j++) {
+        var prof = profiles[j];
+        var pid = prof.profile_id != null ? prof.profile_id : prof.id;
+        var lbl = document.createElement('label');
+        lbl.className = 'ext-access-item';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = String(pid);
+        cb.checked = !!(ext.user_access && ext.user_access[String(pid)]);
+        cbs.push(cb);
+        lbl.appendChild(cb);
+        lbl.appendChild(document.createTextNode(prof.display_name || prof.username || prof.name || ('Profile ' + pid)));
+        accessBar.appendChild(lbl);
+      }
+      accessBlock.appendChild(accessBar);
+
+      var accessFoot = document.createElement('div');
+      accessFoot.className = 'ext-section-foot';
+      var accessStatus = document.createElement('span');
+      accessStatus.className = 'ext-card-status';
+      var saveAccessBtn = document.createElement('button');
+      saveAccessBtn.type = 'button';
+      saveAccessBtn.className = 'btn';
+      text(saveAccessBtn, 'Save access');
+      saveAccessBtn.addEventListener('click', function () {
+        var allowed = [];
+        for (var k = 0; k < cbs.length; k++) {
+          if (cbs[k].checked) { allowed.push(Number(cbs[k].value)); }
+        }
+        extSetCardStatus(accessStatus, 'Saving\u2026');
+        request('POST', '/api/admin/extensions/toggle', {
+          ext_id: ext.id,
+          allowed_profile_ids: allowed
+        }).then(function (result) {
+          if (result.ok) {
+            extSetCardStatus(accessStatus, 'Access saved', 'ok');
+            showStatus('ext-installed-status', 'Updated access for ' + ext.name, 'ok');
+            extApplyPayload(result);
+          } else {
+            extSetCardStatus(accessStatus, errorText(result, 'Save failed.'), 'error');
+          }
+        });
+      });
+      accessFoot.appendChild(accessStatus);
+      accessFoot.appendChild(saveAccessBtn);
+      accessBlock.appendChild(accessFoot);
+      body.appendChild(accessBlock);
+    }
+
+    if (ext.settings_schema && ext.settings_schema.length) {
+      var settingsBox = document.createElement('div');
+      settingsBox.className = 'ext-settings-box';
+      var settingsHead = document.createElement('div');
+      settingsHead.className = 'ext-section-head';
+      var settingsTitle = document.createElement('span');
+      settingsTitle.className = 'ext-section-label';
+      text(settingsTitle, 'Extension settings');
+      settingsHead.appendChild(settingsTitle);
+      settingsBox.appendChild(settingsHead);
+
+      var settingsGrid = document.createElement('div');
+      settingsGrid.className = 'ext-settings-grid';
+      var inputs = [];
+      for (var s = 0; s < ext.settings_schema.length; s++) {
+        var field = ext.settings_schema[s];
+        var fWrap = document.createElement('label');
+        fWrap.className = 'ext-setting-field';
+        var fLabel = document.createElement('span');
+        fLabel.className = 'ext-setting-label';
+        text(fLabel, field.label || field.key);
+        fWrap.appendChild(fLabel);
+
+        var currentVal = (ext.settings && ext.settings[field.key] != null) ? ext.settings[field.key] : (field.default || '');
+        var control;
+        if (field.kind === 'select') {
+          control = document.createElement('select');
+          var opts = field.options || [];
+          for (var o = 0; o < opts.length; o++) {
+            var optEl = document.createElement('option');
+            optEl.value = opts[o].value;
+            text(optEl, opts[o].label || opts[o].value);
+            if (String(currentVal) === String(opts[o].value)) { optEl.selected = true; }
+            control.appendChild(optEl);
+          }
+        } else if (field.kind === 'toggle') {
+          control = document.createElement('input');
+          control.type = 'checkbox';
+          control.className = 'toggle-input';
+          control.checked = !!currentVal;
+        } else {
+          control = document.createElement('input');
+          control.type = field.kind === 'password' ? 'password' : (field.kind === 'url' ? 'url' : 'text');
+          control.value = field.secret ? '' : String(currentVal);
+          if (field.secret && ext.secret_set && ext.secret_set[field.key]) {
+            control.placeholder = 'Saved \u2014 leave blank to keep';
+          }
+        }
+        control.dataset.settingKey = field.key;
+        control.dataset.settingKind = field.kind || 'text';
+        fWrap.appendChild(control);
+        if (field.help_text) {
+          var helpEl = document.createElement('span');
+          helpEl.className = 'ext-card-meta';
+          text(helpEl, field.help_text);
+          fWrap.appendChild(helpEl);
+        }
+        inputs.push(control);
+        settingsGrid.appendChild(fWrap);
+      }
+      settingsBox.appendChild(settingsGrid);
+
+      var settingsFoot = document.createElement('div');
+      settingsFoot.className = 'ext-section-foot';
+      var settingsStatus = document.createElement('span');
+      settingsStatus.className = 'ext-card-status';
+      var saveSettingsBtn = document.createElement('button');
+      saveSettingsBtn.type = 'button';
+      saveSettingsBtn.className = 'btn primary';
+      text(saveSettingsBtn, 'Save settings');
+      saveSettingsBtn.addEventListener('click', function () {
+        var payload = {};
+        for (var c = 0; c < inputs.length; c++) {
+          var el = inputs[c];
+          payload[el.dataset.settingKey] = el.dataset.settingKind === 'toggle' ? !!el.checked : el.value;
+        }
+        extSetCardStatus(settingsStatus, 'Saving\u2026');
+        request('POST', '/api/admin/extensions/toggle', {
+          ext_id: ext.id,
+          settings: payload
+        }).then(function (result) {
+          if (result.ok) {
+            extSetCardStatus(settingsStatus, 'Settings saved', 'ok');
+            showStatus('ext-installed-status', 'Saved settings for ' + ext.name, 'ok');
+            extApplyPayload(result);
+          } else {
+            extSetCardStatus(settingsStatus, errorText(result, 'Could not save settings.'), 'error');
+          }
+        });
+      });
+      settingsFoot.appendChild(settingsStatus);
+      settingsFoot.appendChild(saveSettingsBtn);
+      settingsBox.appendChild(settingsFoot);
+      body.appendChild(settingsBox);
+    }
+
+    if (ext.playback_defaults) {
+      var pd = ext.playback_defaults;
+      var pdParts = [];
+      if (pd.server_id) { pdParts.push('server: ' + pd.server_id); }
+      if (pd.audio_type) { pdParts.push('audio: ' + pd.audio_type.toUpperCase()); }
+      if (pd.quality) { pdParts.push('quality: ' + pd.quality); }
+      if (pd.direct_play && pd.direct_play !== 'auto') { pdParts.push('mode: ' + pd.direct_play); }
+      if (pdParts.length) {
+        var pdLine = document.createElement('p');
+        pdLine.className = 'hint';
+        text(pdLine, 'Default playback: ' + pdParts.join(' \u00b7 ') + ' (viewers can override in /extensions \u2192 Settings)');
+        body.appendChild(pdLine);
+      }
+    }
+
+    $('ext-edit-modal').hidden = false;
+    $('ext-edit-close').focus();
+  }
+
   function extRenderInstalled() {
     var box = $('ext-installed-list');
     var countBadge = $('tab-ext-count');
@@ -3150,7 +3516,6 @@
       box.appendChild(none);
       return;
     }
-    var profiles = (extState.users && extState.users.length) ? extState.users : extState.profiles;
     for (var i = 0; i < extState.installed.length; i++) {
       (function (ext) {
         var row = document.createElement('div');
@@ -3168,250 +3533,45 @@
         ver.className = 'ext-ver-badge';
         text(ver, 'v' + ext.version);
         heading.appendChild(ver);
-        var statePill = document.createElement('span');
         var hasMissingDeps = !!(ext.missing_dependencies && ext.missing_dependencies.length);
-        statePill.className = 'pill ' + (hasMissingDeps || ext.load_error ? 'warn' : (ext.enabled ? 'ready' : 'unchecked'));
-        text(statePill, hasMissingDeps ? 'Missing deps' : (ext.load_error ? 'Load error' : (ext.enabled ? 'Enabled' : 'Disabled')));
-        heading.appendChild(statePill);
+        if (hasMissingDeps || ext.load_error) {
+          var warnPill = document.createElement('span');
+          warnPill.className = 'pill needs-key';
+          text(warnPill, hasMissingDeps ? 'Missing deps' : 'Error');
+          heading.appendChild(warnPill);
+        }
         left.appendChild(heading);
         var meta = document.createElement('div');
         meta.className = 'ext-card-meta';
-        text(meta, ext.id + ' · ' + (ext.lang || 'en').toUpperCase() + (ext.description ? ' · ' + ext.description : ''));
+        text(meta, (ext.lang || 'en').toUpperCase() + (ext.description ? ' \u00b7 ' + ext.description : ''));
         left.appendChild(meta);
 
-        var btns = document.createElement('div');
-        btns.className = 'actions';
-        var toggleBtn = document.createElement('button');
-        toggleBtn.type = 'button';
-        toggleBtn.className = 'btn';
-        text(toggleBtn, ext.enabled ? 'Disable' : 'Enable');
-        toggleBtn.addEventListener('click', function () {
+        var controls = document.createElement('div');
+        controls.className = 'ext-card-controls';
+        var toggle = document.createElement('input');
+        toggle.type = 'checkbox';
+        toggle.className = 'toggle-input';
+        toggle.checked = !!ext.enabled;
+        toggle.setAttribute('aria-label', (ext.enabled ? 'Disable ' : 'Enable ') + ext.name);
+        toggle.addEventListener('change', function () {
           request('POST', '/api/admin/extensions/toggle', {
             ext_id: ext.id,
-            enabled: !ext.enabled
+            enabled: this.checked
           }).then(extApplyPayload);
         });
-        var uninstallBtn = document.createElement('button');
-        uninstallBtn.type = 'button';
-        uninstallBtn.className = 'btn danger';
-        text(uninstallBtn, 'Uninstall');
-        uninstallBtn.addEventListener('click', function () {
-          request('POST', '/api/admin/extensions/uninstall', { ext_id: ext.id }).then(extApplyPayload);
-        });
-        btns.appendChild(toggleBtn);
-        btns.appendChild(uninstallBtn);
+        var editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'dir-icon-btn ext-edit-btn';
+        editBtn.setAttribute('aria-label', 'Edit ' + ext.name);
+        editBtn.setAttribute('title', 'Edit ' + ext.name);
+        editBtn.appendChild(makeEditSvg());
+        editBtn.addEventListener('click', function () { openExtEditModal(ext); });
+        controls.appendChild(toggle);
+        controls.appendChild(editBtn);
+
         head.appendChild(left);
-        head.appendChild(btns);
+        head.appendChild(controls);
         row.appendChild(head);
-
-        if (hasMissingDeps) {
-          var depWarn = document.createElement('div');
-          depWarn.className = 'ext-warn-box';
-          text(depWarn, 'Needs optional package: ' + ext.missing_dependencies.map(function (d) { return d.install_hint; }).join(' · ') + ' (blocked until installed)');
-          row.appendChild(depWarn);
-        } else if (ext.load_error) {
-          var errWarn = document.createElement('div');
-          errWarn.className = 'ext-warn-box';
-          text(errWarn, ext.load_error);
-          row.appendChild(errWarn);
-        }
-
-        if (profiles && profiles.length) {
-          var accessBlock = document.createElement('div');
-          accessBlock.className = 'ext-section-block';
-          var accessHead = document.createElement('div');
-          accessHead.className = 'ext-section-head';
-          var labelLead = document.createElement('span');
-          labelLead.className = 'ext-section-label';
-          text(labelLead, 'Viewer access');
-          accessHead.appendChild(labelLead);
-          var cbs = [];
-          if (profiles.length > 1) {
-            var qLinks = document.createElement('div');
-            qLinks.className = 'ext-quick-links';
-            var allBtn = document.createElement('button');
-            allBtn.type = 'button';
-            allBtn.className = 'ext-link-btn';
-            text(allBtn, 'All');
-            allBtn.addEventListener('click', function () {
-              for (var a = 0; a < cbs.length; a++) { cbs[a].checked = true; }
-            });
-            var noneBtn = document.createElement('button');
-            noneBtn.type = 'button';
-            noneBtn.className = 'ext-link-btn';
-            text(noneBtn, 'None');
-            noneBtn.addEventListener('click', function () {
-              for (var n = 0; n < cbs.length; n++) { cbs[n].checked = false; }
-            });
-            qLinks.appendChild(allBtn);
-            qLinks.appendChild(noneBtn);
-            accessHead.appendChild(qLinks);
-          }
-          accessBlock.appendChild(accessHead);
-
-          var accessBar = document.createElement('div');
-          accessBar.className = 'ext-access-row';
-          for (var j = 0; j < profiles.length; j++) {
-            var prof = profiles[j];
-            var pid = prof.profile_id != null ? prof.profile_id : prof.id;
-            var lbl = document.createElement('label');
-            lbl.className = 'ext-access-item';
-            var cb = document.createElement('input');
-            cb.type = 'checkbox';
-            cb.value = String(pid);
-            cb.checked = !!(ext.user_access && ext.user_access[String(pid)]);
-            cbs.push(cb);
-            lbl.appendChild(cb);
-            lbl.appendChild(document.createTextNode(prof.display_name || prof.username || prof.name || ('Profile ' + pid)));
-            accessBar.appendChild(lbl);
-          }
-          accessBlock.appendChild(accessBar);
-
-          var accessFoot = document.createElement('div');
-          accessFoot.className = 'ext-section-foot';
-          var accessStatus = document.createElement('span');
-          accessStatus.className = 'ext-card-status';
-          var saveAccessBtn = document.createElement('button');
-          saveAccessBtn.type = 'button';
-          saveAccessBtn.className = 'btn';
-          text(saveAccessBtn, 'Save access');
-          saveAccessBtn.addEventListener('click', (function (extId, boxCbs, stNode) {
-            return function () {
-              var allowed = [];
-              for (var k = 0; k < boxCbs.length; k++) {
-                if (boxCbs[k].checked) { allowed.push(Number(boxCbs[k].value)); }
-              }
-              extSetCardStatus(stNode, 'Saving…');
-              request('POST', '/api/admin/extensions/toggle', {
-                ext_id: extId,
-                allowed_profile_ids: allowed
-              }).then(function (result) {
-                if (result.ok) {
-                  showStatus('ext-installed-status', 'Updated access for ' + extId, 'ok');
-                  extApplyPayload(result);
-                } else {
-                  extSetCardStatus(stNode, errorText(result, 'Save failed.'), 'error');
-                }
-              });
-            };
-          })(ext.id, cbs, accessStatus));
-          accessFoot.appendChild(accessStatus);
-          accessFoot.appendChild(saveAccessBtn);
-          accessBlock.appendChild(accessFoot);
-          row.appendChild(accessBlock);
-        }
-
-        if (ext.settings_schema && ext.settings_schema.length) {
-          var settingsBox = document.createElement('div');
-          settingsBox.className = 'ext-settings-box';
-          var settingsHead = document.createElement('div');
-          settingsHead.className = 'ext-section-head';
-          var settingsTitle = document.createElement('span');
-          settingsTitle.className = 'ext-section-label';
-          text(settingsTitle, 'Extension settings');
-          settingsHead.appendChild(settingsTitle);
-          settingsBox.appendChild(settingsHead);
-
-          var settingsGrid = document.createElement('div');
-          settingsGrid.className = 'ext-settings-grid';
-          var inputs = [];
-          for (var s = 0; s < ext.settings_schema.length; s++) {
-            var field = ext.settings_schema[s];
-            var fWrap = document.createElement('label');
-            fWrap.className = 'ext-setting-field';
-            var fLabel = document.createElement('span');
-            fLabel.className = 'ext-setting-label';
-            text(fLabel, field.label || field.key);
-            fWrap.appendChild(fLabel);
-
-            var currentVal = (ext.settings && ext.settings[field.key] != null) ? ext.settings[field.key] : (field.default || '');
-            var control;
-            if (field.kind === 'select') {
-              control = document.createElement('select');
-              var opts = field.options || [];
-              for (var o = 0; o < opts.length; o++) {
-                var optEl = document.createElement('option');
-                optEl.value = opts[o].value;
-                text(optEl, opts[o].label || opts[o].value);
-                if (String(currentVal) === String(opts[o].value)) { optEl.selected = true; }
-                control.appendChild(optEl);
-              }
-            } else if (field.kind === 'toggle') {
-              control = document.createElement('input');
-              control.type = 'checkbox';
-              control.checked = !!currentVal;
-            } else {
-              control = document.createElement('input');
-              control.type = field.kind === 'password' ? 'password' : (field.kind === 'url' ? 'url' : 'text');
-              control.value = field.secret ? '' : String(currentVal);
-              if (field.secret && ext.secret_set && ext.secret_set[field.key]) {
-                control.placeholder = 'Saved — leave blank to keep';
-              }
-            }
-            control.dataset.settingKey = field.key;
-            control.dataset.settingKind = field.kind || 'text';
-            fWrap.appendChild(control);
-            if (field.help_text) {
-              var helpEl = document.createElement('span');
-              helpEl.className = 'ext-card-meta';
-              text(helpEl, field.help_text);
-              fWrap.appendChild(helpEl);
-            }
-            inputs.push(control);
-            settingsGrid.appendChild(fWrap);
-          }
-          settingsBox.appendChild(settingsGrid);
-
-          var settingsFoot = document.createElement('div');
-          settingsFoot.className = 'ext-section-foot';
-          var settingsStatus = document.createElement('span');
-          settingsStatus.className = 'ext-card-status';
-          var saveSettingsBtn = document.createElement('button');
-          saveSettingsBtn.type = 'button';
-          saveSettingsBtn.className = 'btn';
-          text(saveSettingsBtn, 'Save settings');
-          saveSettingsBtn.addEventListener('click', (function (extId, controls, stNode) {
-            return function () {
-              var payload = {};
-              for (var c = 0; c < controls.length; c++) {
-                var el = controls[c];
-                payload[el.dataset.settingKey] = el.dataset.settingKind === 'toggle' ? !!el.checked : el.value;
-              }
-              extSetCardStatus(stNode, 'Saving…');
-              request('POST', '/api/admin/extensions/toggle', {
-                ext_id: extId,
-                settings: payload
-              }).then(function (result) {
-                if (result.ok) {
-                  showStatus('ext-installed-status', 'Saved settings for ' + extId, 'ok');
-                  extApplyPayload(result);
-                } else {
-                  extSetCardStatus(stNode, errorText(result, 'Could not save settings.'), 'error');
-                }
-              });
-            };
-          })(ext.id, inputs, settingsStatus));
-          settingsFoot.appendChild(settingsStatus);
-          settingsFoot.appendChild(saveSettingsBtn);
-          settingsBox.appendChild(settingsFoot);
-          row.appendChild(settingsBox);
-        }
-
-        if (ext.playback_defaults) {
-          var pd = ext.playback_defaults;
-          var pdParts = [];
-          if (pd.server_id) { pdParts.push('server: ' + pd.server_id); }
-          if (pd.audio_type) { pdParts.push('audio: ' + pd.audio_type.toUpperCase()); }
-          if (pd.quality) { pdParts.push('quality: ' + pd.quality); }
-          if (pd.direct_play && pd.direct_play !== 'auto') { pdParts.push('mode: ' + pd.direct_play); }
-          if (pdParts.length) {
-            var pdLine = document.createElement('div');
-            pdLine.className = 'ext-card-meta';
-            text(pdLine, 'Default playback: ' + pdParts.join(' \u00b7 ') + ' (viewers can override in /extensions \u2192 Settings)');
-            row.appendChild(pdLine);
-          }
-        }
-
         box.appendChild(row);
       })(extState.installed[i]);
     }
