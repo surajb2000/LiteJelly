@@ -363,6 +363,8 @@ class PlayerTests(unittest.TestCase):
         elif parsed.path in ("/api/thumbnail", "/api/artwork", "/favicon.ico"):
             route.fulfill(status=404, body="No fixture image")
             return
+        elif parsed.path == "/api/playback/diag":
+            data = {"ok": True}
         elif parsed.path == "/api/progress":
             body = json.loads(route.request.post_data or "{}")
             self.progress_posts = getattr(self, "progress_posts", [])
@@ -2554,6 +2556,55 @@ class PlayerTests(unittest.TestCase):
             document.getElementById('video-player').dispatchEvent(new Event('timeupdate'));
         }""")
         expect(self.page.locator("#up-next")).to_be_hidden()
+
+    def test_extension_auto_server_fallback_tries_next_once_and_stops(self):
+        from urllib.parse import parse_qs, urlparse
+
+        def make_plan(srv, label):
+            plan = playback_plan({})
+            plan.update({
+                "id": "ext:demo:fb1", "title": "Fallback Ep 1", "is_extension": True,
+                "url": ORIGIN + "/media/" + srv + ".mp4", "duration": 600,
+                "native_seek": True, "exact_seek": True, "resume": {"position": 0},
+                "server": srv, "server_label": label,
+                "servers": [{"id": "srv-a", "label": "Server A"}, {"id": "srv-b", "label": "Server B"}],
+            })
+            return plan
+
+        requested = []
+
+        def handle_playback(route):
+            srv = parse_qs(urlparse(route.request.url).query).get("server", ["srv-a"])[0]
+            requested.append(srv)
+            route.fulfill(json=make_plan(srv, "Server B" if srv == "srv-b" else "Server A"))
+
+        self.page.route("**/api/playback?*", handle_playback)
+        self.page.goto(ORIGIN + "/?watch=ext%3Ademo%3Afb1")
+        self.page.wait_for_function("window.fixturePlayer.state.playback && window.fixturePlayer.state.playback.server === 'srv-a'")
+        requested.clear()
+
+        # Unknown-duration ended event on Server A auto-switches to Server B.
+        self.page.evaluate("""() => {
+            window.fixturePlayer.state.playback.duration = 0;
+            window.fixtureMedia.time = 0;
+            const v = document.getElementById('video-player');
+            Object.defineProperty(v, 'duration', { configurable: true, get: () => 0 });
+            v.dispatchEvent(new Event('ended'));
+        }""")
+        expect(self.page.locator("#toast")).to_contain_text("Server B")
+        self.page.wait_for_function("window.fixturePlayer.state.playback && window.fixturePlayer.state.playback.server === 'srv-b'")
+        self.assertEqual(requested, ["srv-b"])
+
+        # Failing on Server B as well must NOT loop back to Server A.
+        self.page.evaluate("""() => {
+            window.fixturePlayer.state.playback.duration = 0;
+            window.fixtureMedia.time = 0;
+            const v = document.getElementById('video-player');
+            Object.defineProperty(v, 'duration', { configurable: true, get: () => 0 });
+            v.dispatchEvent(new Event('ended'));
+        }""")
+        expect(self.page.locator("#toast")).to_contain_text("stopped early")
+        self.assertEqual(requested, ["srv-b"])
 
 
 if __name__ == "__main__":

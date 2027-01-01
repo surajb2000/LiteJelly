@@ -1666,6 +1666,10 @@
    }
    if (!video) return;
 
+   if (state.extTriedVideoId !== videoId) {
+    state.extTriedVideoId = videoId;
+    state.extTriedServers = [];
+   }
    if (!(options && options.skipSave) && state.playback) saveProgress(true);
    playerSession.begin(videoId);
    resetSeekBurst();
@@ -4546,6 +4550,21 @@
    onCodecFallback: (resumeAt) => {
     showToast('Switching to compatible video mode\u2026', 3000);
     restartStream({ compat: 1 }, resumeAt).catch(() => {});
+   },
+   onServerFallback: (plan, resumeAt, reason) => {
+    if (!plan || !isExt(plan) || !Array.isArray(plan.servers) || plan.servers.length < 2) return false;
+    if (state.extTriedVideoId !== plan.id) {
+     state.extTriedVideoId = plan.id;
+     state.extTriedServers = [];
+    }
+    const tried = state.extTriedServers;
+    if (plan.server && tried.indexOf(plan.server) === -1) tried.push(plan.server);
+    const next = plan.servers.find(s => s && s.id && tried.indexOf(s.id) === -1);
+    if (!next) return false;
+    tried.push(next.id);
+    showToast('Server unavailable \u2014 trying ' + (next.label || next.id) + '\u2026', 3000);
+    restartStream({ server: next.id, audio_type: state.audioType, quality: '' }, resumeAt).catch(() => {});
+    return true;
    },
    reportDiag: payload => {
     postJSON(API.playbackDiag, payload).catch(() => {});

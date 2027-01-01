@@ -442,7 +442,71 @@ class ExtensionManager:
         self._details_refreshing: set[str] = set()
         self._details_last_refresh: dict[str, float] = {}
         self._media_tokens: dict[str, _MediaToken] = {}
+        self._health: dict[str, dict[str, Any]] = {}
         self._hosters = BaseHosterRegistry()
+
+    def _record_health(self, ext_id: str, ok: bool, latency_ms: float, error: str = "") -> None:
+        if not ext_id:
+            return
+        now = time.time()
+        ms = max(0.0, float(latency_ms))
+        with self._lock:
+            h = self._health.get(ext_id)
+            if h is None:
+                h = {
+                    "requests": 0,
+                    "errors": 0,
+                    "consecutive_errors": 0,
+                    "avg_latency_ms": 0.0,
+                    "last_latency_ms": 0.0,
+                    "last_error": "",
+                    "last_ok_at": 0.0,
+                    "last_err_at": 0.0,
+                }
+                self._health[ext_id] = h
+            h["requests"] += 1
+            if ok:
+                h["consecutive_errors"] = 0
+                h["last_ok_at"] = now
+                h["last_latency_ms"] = round(ms, 1)
+                if h["avg_latency_ms"] <= 0:
+                    h["avg_latency_ms"] = round(ms, 1)
+                else:
+                    h["avg_latency_ms"] = round(h["avg_latency_ms"] * 0.7 + ms * 0.3, 1)
+            else:
+                h["errors"] += 1
+                h["consecutive_errors"] += 1
+                h["last_err_at"] = now
+                h["last_error"] = str(error or "Request failed")[:140]
+
+    def record_playback_error(self, ext_id: str, server: str = "", reason: str = "") -> None:
+        """Record a client-reported extension playback failure in health stats."""
+        msg = f"{server}: {reason}" if server and reason else (reason or server or "Playback failed")
+        self._record_health(str(ext_id or "").strip(), False, 0.0, msg)
+
+    def health_snapshot(self, ext_id: str) -> dict[str, Any]:
+        with self._lock:
+            h = dict(self._health.get(ext_id) or {})
+        reqs = int(h.get("requests") or 0)
+        errs = int(h.get("errors") or 0)
+        consec = int(h.get("consecutive_errors") or 0)
+        if reqs == 0:
+            status = "unknown"
+        elif consec >= 3:
+            status = "down"
+        elif consec >= 1 or (errs / reqs) >= 0.25:
+            status = "degraded"
+        else:
+            status = "ok"
+        return {
+            "status": status,
+            "requests": reqs,
+            "errors": errs,
+            "consecutive_errors": consec,
+            "avg_latency_ms": float(h.get("avg_latency_ms") or 0.0),
+            "last_latency_ms": float(h.get("last_latency_ms") or 0.0),
+            "last_error": str(h.get("last_error") or ""),
+        }
 
     # --- Optional dependencies & remote fetch helper -----------------
     def dependency_status(self) -> dict[str, dict[str, Any]]:
@@ -915,6 +979,7 @@ class ExtensionManager:
                 enriched["supports_latest"] = False
                 enriched["supports_search"] = False
                 enriched["filters"] = []
+            enriched["health"] = self.health_snapshot(rec["id"])
             out.append(enriched)
         return out
 
@@ -1036,7 +1101,14 @@ class ExtensionManager:
             entry = self._catalog_cache.get(cache_key)
             if entry and (now - entry[0]) < CATALOG_TTL_SECONDS:
                 return entry[1]
-        result = fn()
+        ext_id = str(cache_key[0]) if cache_key else ""
+        t0 = time.monotonic()
+        try:
+            result = fn()
+        except Exception as exc:
+            self._record_health(ext_id, False, (time.monotonic() - t0) * 1000.0, str(exc))
+            raise
+        self._record_health(ext_id, True, (time.monotonic() - t0) * 1000.0)
         with self._lock:
             if len(self._catalog_cache) > 512:
                 self._catalog_cache.clear()
@@ -1078,8 +1150,14 @@ class ExtensionManager:
     def _fetch_and_cache_details(self, ext_id: str, item_id: str, item_key: str) -> tuple[dict[str, Any], list[dict[str, Any]], float]:
         """Fetch live details & episodes from the source and persist to SQLite cache."""
         src = self._get_source(ext_id)
-        anime: RemoteAnime = src.details(item_id)
-        episodes: list[RemoteEpisode] = src.episodes(item_id)
+        t0 = time.monotonic()
+        try:
+            anime: RemoteAnime = src.details(item_id)
+            episodes: list[RemoteEpisode] = src.episodes(item_id)
+        except Exception as exc:
+            self._record_health(ext_id, False, (time.monotonic() - t0) * 1000.0, str(exc))
+            raise
+        self._record_health(ext_id, True, (time.monotonic() - t0) * 1000.0)
         # Abort caching if the extension was uninstalled while we were fetching.
         if self.store.get_installed_extension(ext_id) is None:
             raise KeyError(f"Extension '{ext_id}' is no longer installed.")
@@ -1214,7 +1292,13 @@ class ExtensionManager:
             if cached and (now - cached[0]) < VIDEO_CACHE_TTL_SECONDS:
                 return cached[1]
         src = self._get_source(ext_id)
-        sources = src.video_links(idx["episode_id"])
+        t0 = time.monotonic()
+        try:
+            sources = src.video_links(idx["episode_id"])
+        except Exception as exc:
+            self._record_health(ext_id, False, (time.monotonic() - t0) * 1000.0, str(exc))
+            raise
+        self._record_health(ext_id, True, (time.monotonic() - t0) * 1000.0)
         rec = self.store.get_installed_extension(ext_id)
         eff_hosts = self.host_policy(rec, tuple(getattr(src, "allowed_hosts", ()) or ()))
 

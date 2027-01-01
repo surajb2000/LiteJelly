@@ -774,3 +774,14 @@ select:focus,
   font-size: 0.8rem;
   color: var(--text-muted);
 }
+
+.ext-health-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--text-muted);
+}
+.ext-health-dot.is-ok { background: var(--ok); }
+.ext-health-dot.is-degraded { background: var(--warn); }
+.ext-health-dot.is-down { background: var(--danger); }

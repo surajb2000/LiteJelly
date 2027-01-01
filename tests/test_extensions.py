@@ -1675,5 +1675,33 @@ class MismatchSource(AnimeSource):
                 store.close()
 
 
+class ExtensionHealthTests(unittest.TestCase):
+    def test_health_status_transitions_and_playback_error_recording(self):
+        from litejelly.config import load_config
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "config.json").write_text(json.dumps({"port": 0, "media_dirs": []}), encoding="utf-8")
+            cfg, _ = load_config(root)
+            store = ProgressStore(root / "progress.db")
+            try:
+                mgr = ExtensionManager(store, cfg)
+                self.assertEqual(mgr.health_snapshot("demo")["status"], "unknown")
+                mgr._record_health("demo", True, 120.0)
+                snap = mgr.health_snapshot("demo")
+                self.assertEqual(snap["status"], "ok")
+                self.assertEqual(snap["avg_latency_ms"], 120.0)
+                mgr.record_playback_error("demo", "srv-a", "timeout")
+                self.assertEqual(mgr.health_snapshot("demo")["status"], "degraded")
+                self.assertIn("srv-a", mgr.health_snapshot("demo")["last_error"])
+                mgr._record_health("demo", False, 50.0, "502")
+                mgr._record_health("demo", False, 50.0, "503")
+                self.assertEqual(mgr.health_snapshot("demo")["status"], "down")
+                # Recovery on next healthy call clears consecutive errors.
+                mgr._record_health("demo", True, 80.0)
+                self.assertEqual(mgr.health_snapshot("demo")["consecutive_errors"], 0)
+            finally:
+                store.close()
+
+
 if __name__ == "__main__":
     unittest.main()

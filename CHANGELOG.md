@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.17.0 — 2027-01-01
+- [Feature] Extensions now show live health status dots (healthy, degraded, or unreachable) with average latency and recent error details on source pills.
+- [Feature] When an extension server fails to start playback or drops out early, the player now automatically tries the next available server once each before showing an error.
+
 ## 0.16.3 — 2027-01-01
 - [Improvement] Playback diagnostics in Admin now capture extension ID, server name, and early-end events so flaky streams are easier to spot.
 - [Improvement] Extracted video streaming, HLS session, artwork, and trickplay route handlers into their own internal module and updated Admin browser tests (including backup redaction checks).

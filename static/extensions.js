@@ -415,6 +415,18 @@
         btn.setAttribute('aria-label', src.name || src.id);
         btn.setAttribute('aria-pressed', src.id === state.activeExt ? 'true' : 'false');
         setText(btn, src.name + (src.missing_dependencies && src.missing_dependencies.length ? ' (Deps missing)' : ''));
+        var hl = src.health;
+        if (hl && hl.status && hl.status !== 'unknown') {
+          var dot = document.createElement('span');
+          dot.className = 'ext-health-dot is-' + hl.status;
+          dot.setAttribute('aria-hidden', 'true');
+          btn.appendChild(dot);
+          var tipParts = [hl.status === 'ok' ? 'Healthy' : (hl.status === 'down' ? 'Unreachable' : 'Degraded')];
+          if (hl.avg_latency_ms > 0) { tipParts.push(Math.round(hl.avg_latency_ms) + ' ms avg'); }
+          if (hl.errors > 0) { tipParts.push(hl.errors + (hl.errors === 1 ? ' error' : ' errors')); }
+          if (hl.last_error) { tipParts.push(hl.last_error); }
+          btn.title = tipParts.join(' \u00b7 ');
+        }
         btn.addEventListener('click', function () {
           state.activeExt = src.id;
           state.mode = 'popular';

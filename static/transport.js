@@ -1033,6 +1033,10 @@
       if (window.console && console.warn) console.warn('HLS fallback: ' + reason);
       if (!plan) return;
       if (plan.ext_hls_vod) {
+        if (typeof deps.onServerFallback === 'function' && deps.onServerFallback(plan, target, reason || 'external HLS failed')) {
+          reportFallback('hls', 'failed', reason || 'external HLS failed', target, 'auto_server_fallback');
+          return;
+        }
         transition(STATES.FAILED, reason || 'external HLS failed');
         reportFallback('hls', 'failed', reason || 'external HLS failed', target);
         if (deps.showBuffering) deps.showBuffering(false);
@@ -1252,6 +1256,11 @@
         : 'Playback stopped early \u2014 try again';
       if (!isFinite(duration) || duration <= 0) {
         deps.showBuffering(false);
+        if (plan && plan.is_extension && typeof deps.onServerFallback === 'function' &&
+            deps.onServerFallback(plan, at, 'ended with unknown duration')) {
+          reportFallback(state.transport || 'direct', 'failed', 'ended with unknown duration', at, 'auto_server_fallback');
+          return true;
+        }
         transition(STATES.FAILED, 'playback ended with unknown duration');
         reportFallback(state.transport || 'direct', 'failed', 'ended with unknown duration', at, 'early_end');
         deps.showToast(stopMsg, 5000);

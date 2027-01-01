@@ -90,6 +90,9 @@ class MediaRoutes:
             entry["event"] = event
         with h.app.playback_diag_lock:
             h.app.playback_diag.append(entry)
+        ext_mgr = getattr(h.app, "extensions", None)
+        if ext_id and to_mode == "failed" and ext_mgr is not None and hasattr(ext_mgr, "record_playback_error"):
+            ext_mgr.record_playback_error(ext_id, server, entry["reason"])
         h.send_json({"ok": True})
 
     @staticmethod
