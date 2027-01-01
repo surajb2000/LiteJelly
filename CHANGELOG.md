@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.18.1 — 2027-01-01
+- [Improvement] Skip Intro and Skip Credits buttons now share the same 10-second left-to-right auto-dismiss fill timer as Next episode, using a subtle translucent gray fill bar.
+- [Bug] Fixed the Next episode countdown timer staying visible after seeking backward before the end-of-episode window.
+
 ## 0.18.0 — 2027-01-01
 - [Feature] Added an Activity & Stats dashboard to the User page showing hours watched, completed videos/episodes, active-day streak, books finished/pages read, music playlists/songs, and recent watch/reading history for each profile.
 

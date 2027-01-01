@@ -112,19 +112,22 @@ body.pip-active .player-container{opacity:0;pointer-events:none;visibility:hidde
 #video-player{width:100%;height:100%;object-fit:contain;background:#000;}
 .player-touch-area{position:absolute;top:0;right:0;bottom:0;left:0;z-index:var(--z-raised);cursor:pointer;}
 
-/* Up Next Button (reuses .skip-segment with Netflix-style 10s left-to-right fill timer) */
+/* Shared Netflix-style 10s translucent gray left-to-right fill timer (Skip Intro/Credits & Next episode) */
+.auto-fill-btn{overflow:hidden;isolation:isolate;white-space:nowrap;}
+.auto-fill-bar{position:absolute;inset:0;background:rgba(255,255,255,0.24);transform-origin:left center;transform:scaleX(0);pointer-events:none;z-index:0;}
+.auto-fill-btn.is-counting .auto-fill-bar,.up-next.is-counting .auto-fill-bar{animation:autoFillSweep 10s linear forwards;}
+.auto-fill-label{position:relative;z-index:1;color:inherit;}
+.auto-fill-btn:focus .auto-fill-bar{opacity:0;}
+@media (hover: hover){.auto-fill-btn:hover .auto-fill-bar{opacity:0;}}
+@keyframes autoFillSweep{from{transform:scaleX(0);}to{transform:scaleX(1);}}
+@media (prefers-reduced-motion: reduce){.auto-fill-btn.is-counting .auto-fill-bar,.up-next.is-counting .auto-fill-bar{animation:none;transform:scaleX(1);opacity:0.2;}}
+
+/* Up Next Button (reuses .skip-segment & .auto-fill-btn) */
 .up-next{position:absolute;right:var(--space-10);bottom:140px;z-index:40;}
-.up-next .up-next-btn{position:relative;right:auto;bottom:auto;overflow:hidden;isolation:isolate;white-space:nowrap;}
-.up-next-fill{position:absolute;inset:0;background:var(--accent);opacity:0.38;transform-origin:left center;transform:scaleX(0);pointer-events:none;z-index:0;}
-.up-next.is-counting .up-next-fill{animation:upNextFill 10s linear forwards;}
-.up-next-btn-label{position:relative;z-index:1;color:inherit;}
-.up-next .up-next-btn:focus .up-next-fill{opacity:0;}
-@media (hover: hover){.up-next .up-next-btn:hover .up-next-fill{opacity:0;}}
-@keyframes upNextFill{from{transform:scaleX(0);}to{transform:scaleX(1);}}
+.up-next .up-next-btn{position:relative;right:auto;bottom:auto;}
 [data-profile="tv"] .up-next{right:var(--safe-x);bottom:200px;}
 [data-profile="tv"] .up-next .up-next-btn{font-size:1.15rem;padding:var(--space-4) 30px;}
 [data-profile="phone"] .up-next{right:var(--space-4);bottom:120px;}
-@media (prefers-reduced-motion: reduce){.up-next.is-counting .up-next-fill{animation:none;transform:scaleX(1);opacity:0.28;}}
 
 /* Skip Intro / Credits */
 .skip-segment{position:absolute;right:var(--space-10);bottom:140px;z-index:35;padding:13px 26px;border-radius:var(--radius-sm);border:2px solid var(--border-strong);background:var(--player-surface);color:var(--text-primary);font-size:1rem;font-weight:600;cursor:pointer;transition:transform var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard);}

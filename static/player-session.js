@@ -81,7 +81,7 @@
     this.generation++;
     Object.keys(this.operations).forEach(kind => this.cancel(kind));
     ['seekTimer', 'osdTimer', 'stallTimer', 'subtitleTimer', 'audioApplyTimer', 'trickplayTimer',
-      'upNextTimer', 'skipRetry'].forEach(name => {
+      'upNextTimer', 'skipTimer', 'skipRetry'].forEach(name => {
       clearTimeout(this.values[name]);
       this.values[name] = null;
     });

@@ -205,6 +205,8 @@
    continueWatching: [],
    upNextTimer: null,
    skipSegment: null,
+   skipTimer: null,
+   dismissedSkipKey: '',
    skipRetry: null
  };
 
@@ -215,7 +217,7 @@
  const playerSession = new window.LiteJellyPlayerSession();
  playerSession.bind(state, ['playback', 'offset', 'restartAt', 'restartToken', 'transport',
    'pendingSeek', 'pendingForward', 'scrubbing', 'seekTimer', 'osdTimer', 'stallTimer', 'subtitleTimer',
-   'audioApplyTimer', 'trickplayTimer', 'upNextTimer', 'skipRetry', 'activeSubtitle',
+   'audioApplyTimer', 'trickplayTimer', 'upNextTimer', 'skipTimer', 'skipRetry', 'activeSubtitle',
    'quality', 'audioTrack', 'audioLevel', 'audioOffset', 'subtitleOffset', 'burnSubtitle']);
  let cardTemplate = null;
  let libraryView = null;
@@ -1796,29 +1798,57 @@
    return null;
   }
 
+ const AUTO_DISMISS_MS = 10000;
+
+ function skipSegmentKey(segment) {
+   return (segment.kind || 'intro') + ':' + segment.start + ':' + segment.end;
+  }
+
+ function hideSkipButton() {
+   clearTimeout(state.skipTimer);
+   state.skipTimer = null;
+   el.skipSegment.classList.remove('is-counting');
+   el.skipSegment.classList.add('hidden');
+   state.skipSegment = null;
+  }
+
  function syncSkipButton() {
    if (state.view !== 'PLAYER' || pendingUpNext()) {
-   el.skipSegment.classList.add('hidden');
+   hideSkipButton();
    return;
   }
    const segment = currentSkipSegment();
    if (!segment) {
-   el.skipSegment.classList.add('hidden');
-   state.skipSegment = null;
+   hideSkipButton();
+   state.dismissedSkipKey = '';
+   return;
+  }
+   const key = skipSegmentKey(segment);
+   if (key === state.dismissedSkipKey) {
+   hideSkipButton();
    return;
   }
    if (state.skipSegment !== segment) {
    state.skipSegment = segment;
-   el.skipSegment.textContent = segment.label;
-  }
+   if (el.skipSegmentLabel) el.skipSegmentLabel.textContent = segment.label;
+   el.skipSegment.setAttribute('aria-label', segment.label);
+   el.skipSegment.classList.remove('hidden', 'is-counting');
+   void el.skipSegment.offsetWidth;
+   el.skipSegment.classList.add('is-counting');
+   clearTimeout(state.skipTimer);
+   state.skipTimer = setTimeout(() => {
+    state.dismissedSkipKey = key;
+    hideSkipButton();
+   }, AUTO_DISMISS_MS);
+  } else {
    el.skipSegment.classList.remove('hidden');
+  }
   }
 
  function skipCurrentSegment() {
    const segment = state.skipSegment;
    if (!segment) return;
-   el.skipSegment.classList.add('hidden');
-   state.skipSegment = null;
+   hideSkipButton();
    // Landing before the end would put us back inside the segment.
    seekTo(segment.end, true);
   }
@@ -1918,15 +1948,16 @@
    if (remaining <= Math.max(lead, PRELOAD_PLAN_LEAD)) {
     preloadNextPlan(plan.next_id);
    }
+   if (remaining > lead) {
+    if (pendingUpNext()) cancelUpNext();
+    return;
+   }
    if (state.upNextDismissed || pendingUpNext()) return;
-   if (remaining > lead) return;
 
    const following = state.videos.find(item => item.id === plan.next_id)
     || (plan.is_extension ? { id: plan.next_id, title: plan.next_title || 'Next episode', is_extension: true } : null);
    if (following) showUpNext(following);
   }
-
- const UP_NEXT_AUTO_DISMISS_MS = 10000;
 
  function showUpNext(video) {
    const name = video.title || video.name || 'Next episode';
@@ -1946,7 +1977,7 @@
    clearTimeout(state.upNextTimer);
    state.upNextTimer = setTimeout(() => {
     dismissUpNext();
-   }, UP_NEXT_AUTO_DISMISS_MS);
+   }, AUTO_DISMISS_MS);
   }
 
  function cancelUpNext() {
@@ -2085,6 +2116,8 @@
    state.appliedAudioOffset = state.audioOffset;
    state.lastSavedPosition = -1;
    state.upNextDismissed = false;
+   state.dismissedSkipKey = '';
+   hideSkipButton();
    cancelUpNext();
    startSubtitleTicker();
    state.qualities = Array.isArray(plan.qualities) ? plan.qualities : [];
@@ -2358,8 +2391,8 @@
    cancelSkipRetry();
    resetTrickplay();
    hideScrubPreview();
-   el.skipSegment.classList.add('hidden');
-   state.skipSegment = null;
+   hideSkipButton();
+   state.dismissedSkipKey = '';
    saveProgress(true);
    playerSession.end();
    clearTimeout(state.seekTimer);
@@ -3728,6 +3761,7 @@
    el.btnPrevEpisode = $('#btn-prev-episode');
    el.btnNextEpisode = $('#btn-next-episode');
    el.skipSegment = $('#skip-segment');
+   el.skipSegmentLabel = $('#skip-segment-label');
    el.upNext = $('#up-next');
    el.upNextPlay = $('#up-next-play');
    el.upNextPlayLabel = $('#up-next-play-label');

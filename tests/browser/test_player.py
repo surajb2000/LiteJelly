@@ -2557,6 +2557,63 @@ class PlayerTests(unittest.TestCase):
         }""")
         expect(self.page.locator("#up-next")).to_be_hidden()
 
+    def test_seeking_back_cancels_up_next_and_skip_button_has_timer(self):
+        self.page.add_init_script("""(() => {
+            const orig = window.setTimeout.bind(window);
+            window.__autoTimers = [];
+            window.setTimeout = function (fn, ms, ...args) {
+                const id = orig(fn, ms, ...args);
+                if (ms === 10000) window.__autoTimers.push({ id, ms, fn });
+                return id;
+            };
+        })();""")
+        ep1 = playback_plan({})
+        ep1.update({
+            "id": "ep-seek-cancel", "title": "Seek Show", "duration": 600,
+            "native_seek": True, "exact_seek": True, "resume": {"position": 10},
+            "next_id": "ep-seek-2", "next_title": "Seek Show Ep 2",
+            "skip_segments": [{"kind": "intro", "start": 5, "end": 90, "label": "Skip intro"}],
+        })
+        self.library_videos = [
+            {"id": "ep-seek-cancel", "title": "Seek Show", "name": "Seek Show",
+             "filename": "s1.mp4", "category": "anime", "extension": "mp4",
+             "size": 1024, "modified_ts": 1, "modified": "2026-01-01T00:00:00Z", "genres": []},
+            {"id": "ep-seek-2", "title": "Seek Show Ep 2", "name": "Seek Show Ep 2",
+             "filename": "s2.mp4", "category": "anime", "extension": "mp4",
+             "size": 1024, "modified_ts": 2, "modified": "2026-01-02T00:00:00Z", "genres": []},
+        ]
+        self.page.route("**/api/playback?*", lambda route: route.fulfill(json=ep1))
+        self.page.goto(ORIGIN + "/?watch=ep-seek-cancel")
+        self.page.wait_for_function("window.fixturePlayer.state.playback && window.fixturePlayer.state.playback.id === 'ep-seek-cancel'")
+
+        # Skip Intro uses the shared translucent gray fill timer and auto-dismisses after 10s.
+        self.page.evaluate("""() => {
+            window.fixtureMedia.time = 10;
+            document.getElementById('video-player').dispatchEvent(new Event('timeupdate'));
+        }""")
+        skip = self.page.locator("#skip-segment")
+        expect(skip).to_be_visible()
+        expect(skip).to_have_class(re.compile(r"\bis-counting\b"))
+        expect(skip).to_have_class(re.compile(r"\bauto-fill-btn\b"))
+        expect(self.page.locator("#skip-segment-label")).to_have_text("Skip intro")
+        self.page.evaluate("window.__autoTimers[window.__autoTimers.length - 1].fn()")
+        expect(skip).to_be_hidden()
+
+        # Enter Up Next window, then seek back before the window -> timer cancelled & button hidden.
+        self.page.evaluate("""() => {
+            window.fixtureMedia.time = 580;
+            document.getElementById('video-player').dispatchEvent(new Event('timeupdate'));
+        }""")
+        expect(self.page.locator("#up-next")).to_be_visible()
+        expect(self.page.locator("#up-next")).to_have_class(re.compile(r"\bis-counting\b"))
+        self.page.evaluate("""() => {
+            window.fixtureMedia.time = 200;
+            document.getElementById('video-player').dispatchEvent(new Event('timeupdate'));
+        }""")
+        expect(self.page.locator("#up-next")).to_be_hidden()
+        expect(self.page.locator("#up-next")).not_to_have_class(re.compile(r"\bis-counting\b"))
+        self.assertIsNone(self.page.evaluate("window.fixturePlayer.state.upNextTimer"))
+
     def test_extension_auto_server_fallback_tries_next_once_and_stops(self):
         from urllib.parse import parse_qs, urlparse
 
