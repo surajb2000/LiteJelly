@@ -631,3 +631,41 @@ class UserAuthHttpTests(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertTrue(body["ok"])
 
+    def test_user_stats_endpoint_aggregates_and_isolates_profiles(self):
+        admin_cookie = self._admin_login()
+        st, _, _ = self._req("POST", "/api/admin/settings", {"require_viewer_login": True},
+                             cookie=admin_cookie, extra=WRITE_HEADERS)
+        self.assertEqual(st, 200)
+        st, u1_res, _ = self._req(
+            "POST", "/api/admin/users",
+            {"username": "alice_s", "display_name": "Alice S", "password": "AlicePass123!"},
+            cookie=admin_cookie, extra=WRITE_HEADERS,
+        )
+        self.assertEqual(st, 200)
+        st, u2_res, _ = self._req(
+            "POST", "/api/admin/users",
+            {"username": "bob_s", "display_name": "Bob S", "password": "BobPass123!"},
+            cookie=admin_cookie, extra=WRITE_HEADERS,
+        )
+        self.assertEqual(st, 200)
+        _, _, sc1 = self._req("POST", "/api/auth/login",
+                              {"username": "alice_s", "password": "AlicePass123!"})
+        _, _, sc2 = self._req("POST", "/api/auth/login",
+                              {"username": "bob_s", "password": "BobPass123!"})
+        c1, c2 = sc1.split(";")[0], sc2.split(";")[0]
+        self.app.progress.save(self.anime_video.id, 1800.0, 1800.0, True, profile=u1_res["user"]["profile_id"])
+        self.app.progress.save("extra_vid", 900.0, 3600.0, False, profile=u1_res["user"]["profile_id"])
+        st, body, _ = self._req("GET", "/api/user/stats", cookie=c1)
+        self.assertEqual(st, 200)
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["summary"]["completed_videos"], 1)
+        self.assertEqual(body["summary"]["in_progress_videos"], 1)
+        self.assertAlmostEqual(body["summary"]["hours_watched"], 0.8, places=1)
+        self.assertEqual(body["summary"]["streak_days"], 1)
+        self.assertEqual(len(body["recent"]), 2)
+        # Bob must not see Alice's watch history.
+        st2, body2, _ = self._req("GET", "/api/user/stats", cookie=c2)
+        self.assertEqual(st2, 200)
+        self.assertEqual(body2["summary"]["completed_videos"], 0)
+        self.assertEqual(body2["recent"], [])
+

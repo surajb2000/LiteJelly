@@ -415,6 +415,7 @@ class Application:
             ("POST", "/api/auth/quick-connect/approve"): AuthRoutes.quick_connect_approve,
             ("GET", "/api/auth/preferences"): AuthRoutes.preferences_get,
             ("POST", "/api/auth/preferences"): AuthRoutes.preferences_post,
+            ("GET", "/api/user/stats"): AuthRoutes.user_stats,
             ("GET", "/api/events"): Routes.events,
             ("GET", "/api/library"): Routes.library,
             ("GET", "/api/library/search"): Routes.library_search,

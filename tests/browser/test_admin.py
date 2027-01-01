@@ -149,6 +149,14 @@ class AdminKeyTests(unittest.TestCase):
             data = {"ok": True, "events": []}
         elif parsed.path == "/api/admin/playback/diag/clear":
             data = {"ok": True}
+        elif parsed.path == "/api/user/stats":
+            data = {
+                "ok": True,
+                "summary": {"hours_watched": 12.5, "completed_videos": 4, "books_finished": 1,
+                            "pages_read": 240, "playlists": 2, "songs_total": 40, "streak_days": 3},
+                "recent": [{"kind": "video", "title": "Sample Film", "subtitle": "Movies",
+                            "status": "Finished", "finished": True, "updated_at": 1700000000}],
+            }
         elif parsed.path == "/api/admin/library/items":
             data = getattr(self, "identify_listing", {"ok": True, "items": [], "folders": []})
         elif parsed.path == "/api/admin/suggestions":
@@ -518,7 +526,7 @@ class AdminKeyTests(unittest.TestCase):
             return { sx: s.x, cx: c.x };
         }""")
         self.assertLess(user_boxes["sx"], user_boxes["cx"])
-        expect(self.page.locator(".subnav-link")).to_have_count(4)
+        expect(self.page.locator(".subnav-link")).to_have_count(5)
 
         # Viewer can configure per-user MAL Client ID directly on /user without Admin keys.
         mal_row = self.page.locator("#tracker-accounts-list .tracker-row").nth(1)
@@ -562,6 +570,19 @@ class AdminKeyTests(unittest.TestCase):
                     overflow, 0,
                     f"{route} at {width}x{height} overflowed {overflow}px horizontally",
                 )
+
+    def test_user_activity_and_stats_dashboard_renders(self):
+        self.page.goto(ORIGIN + "/user")
+        expect(self.page.locator("#activity")).to_be_visible()
+        expect(self.page.locator("#stat-hours")).to_have_text("12.5")
+        expect(self.page.locator("#stat-completed")).to_have_text("4")
+        expect(self.page.locator("#stat-streak")).to_have_text("3-day streak")
+        expect(self.page.locator("#stat-books")).to_have_text("1")
+        expect(self.page.locator("#stat-pages")).to_have_text("240 pages")
+        expect(self.page.locator("#stat-playlists")).to_have_text("2")
+        expect(self.page.locator("#stat-songs")).to_have_text("40 songs")
+        expect(self.page.locator("#user-activity-list")).to_contain_text("Sample Film")
+        expect(self.page.locator("#user-activity-list")).to_contain_text("Finished")
 
     def test_db_backup_redacted_default_checkboxes_and_full_confirm(self):
         self.page.goto(ORIGIN + "/admin#advanced")

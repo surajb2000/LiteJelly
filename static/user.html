@@ -54,6 +54,7 @@
       </div>
       <nav class="subnav" aria-label="User settings sections">
         <a class="subnav-link" href="#account">Account</a>
+        <a class="subnav-link" href="#activity">Activity</a>
         <a class="subnav-link" href="#appearance">Appearance</a>
         <a class="subnav-link" href="#trackers">Trackers</a>
         <a class="subnav-link" href="#devices" id="nav-devices">Link a TV</a>
@@ -108,6 +109,20 @@
         </div>
       </form>
     </div>
+  </section>
+
+  <section class="card" id="activity">
+    <h2>Activity &amp; Stats</h2>
+    <p class="hint">Your personal watch, reading, and music summary for this profile.</p>
+    <div id="user-stats-grid" class="user-stats-grid">
+      <div class="user-stat-tile"><span class="user-stat-value" id="stat-hours">0</span><span class="user-stat-label">Hours watched</span></div>
+      <div class="user-stat-tile"><span class="user-stat-value" id="stat-completed">0</span><span class="user-stat-label">Completed</span><span class="user-stat-sub" id="stat-streak"></span></div>
+      <div class="user-stat-tile"><span class="user-stat-value" id="stat-books">0</span><span class="user-stat-label">Books finished</span><span class="user-stat-sub" id="stat-pages"></span></div>
+      <div class="user-stat-tile"><span class="user-stat-value" id="stat-playlists">0</span><span class="user-stat-label">Playlists</span><span class="user-stat-sub" id="stat-songs"></span></div>
+    </div>
+    <h3 class="user-activity-heading">Recent history</h3>
+    <ul id="user-activity-list" class="user-activity-list"></ul>
+    <p id="user-activity-empty" class="hint" hidden>No activity yet — start watching or reading to build your history.</p>
   </section>
 
   <section class="card" id="appearance">

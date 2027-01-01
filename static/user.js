@@ -83,6 +83,15 @@
     qcApproveCode: $('#qc-approve-code'),
     qcApproveBtn: $('#qc-approve-btn'),
     qcApproveStatus: $('#qc-approve-status'),
+    statHours: $('#stat-hours'),
+    statCompleted: $('#stat-completed'),
+    statStreak: $('#stat-streak'),
+    statBooks: $('#stat-books'),
+    statPages: $('#stat-pages'),
+    statPlaylists: $('#stat-playlists'),
+    statSongs: $('#stat-songs'),
+    activityList: $('#user-activity-list'),
+    activityEmpty: $('#user-activity-empty'),
   };
 
   function setStatus(node, text, isErr) {
@@ -219,7 +228,7 @@
       );
       if (data && data.status === 'authorized') {
         stopTraktDevicePoll();
-        await loadTrackers();
+        await Promise.all([loadTrackers(), loadStats()]);
         return;
       }
       if (data && data.status === 'expired') {
@@ -380,11 +389,11 @@
       if (acc && acc.has_token) {
         addBtn(acc.enabled ? 'Pause' : 'Resume', false, async () => {
           await apiPost('/api/trackers/connect', withProfileBody({ provider: def.id, action: 'toggle', enabled: !acc.enabled }));
-          await loadTrackers();
+          await Promise.all([loadTrackers(), loadStats()]);
         });
         addBtn('Disconnect', false, async () => {
           await apiPost('/api/trackers/disconnect', withProfileBody({ provider: def.id }));
-          await loadTrackers();
+          await Promise.all([loadTrackers(), loadStats()]);
         });
       } else if (def.id === 'anilist') {
         addBtn('Connect', true, () => {
@@ -449,6 +458,61 @@
     }
   }
 
+  function formatRelativeDate(epochSec) {
+    if (!epochSec) return '';
+    const diff = Math.max(0, Math.floor(Date.now() / 1000 - epochSec));
+    if (diff < 60) return 'Just now';
+    if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+    if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+    if (diff < 604800) return Math.floor(diff / 86400) + 'd ago';
+    return new Date(epochSec * 1000).toLocaleDateString();
+  }
+
+  async function loadStats() {
+    if (!el.statHours || !el.activityList) return;
+    try {
+      const data = await apiGet(withProfileQuery('/api/user/stats'));
+      const s = (data && data.summary) || {};
+      el.statHours.textContent = String(s.hours_watched || 0);
+      el.statCompleted.textContent = String(s.completed_videos || 0);
+      el.statStreak.textContent = s.streak_days > 0 ? (s.streak_days + '-day streak') : '';
+      el.statBooks.textContent = String(s.books_finished || 0);
+      el.statPages.textContent = s.pages_read > 0 ? (s.pages_read + ' pages') : (s.books_reading > 0 ? (s.books_reading + ' reading') : '');
+      el.statPlaylists.textContent = String(s.playlists || 0);
+      el.statSongs.textContent = s.songs_total > 0 ? (s.songs_total + ' songs') : '';
+
+      const items = (data && Array.isArray(data.recent)) ? data.recent : [];
+      el.activityList.replaceChildren();
+      if (el.activityEmpty) el.activityEmpty.hidden = items.length > 0;
+      items.forEach(item => {
+        const li = document.createElement('li');
+        li.className = 'user-activity-row';
+        const info = document.createElement('div');
+        info.className = 'user-activity-info';
+        const title = document.createElement('span');
+        title.className = 'user-activity-title';
+        title.textContent = item.title || '';
+        const meta = document.createElement('span');
+        meta.className = 'user-activity-meta';
+        const parts = [];
+        if (item.subtitle) parts.push(item.subtitle);
+        const rel = formatRelativeDate(item.updated_at);
+        if (rel) parts.push(rel);
+        meta.textContent = parts.join(' \u00b7 ');
+        info.appendChild(title);
+        info.appendChild(meta);
+        const badge = document.createElement('span');
+        badge.className = 'user-activity-badge' + (item.finished ? ' is-done' : '');
+        badge.textContent = item.status || '';
+        li.appendChild(info);
+        li.appendChild(badge);
+        el.activityList.appendChild(li);
+      });
+    } catch (err) {
+      if (el.activityEmpty) el.activityEmpty.hidden = false;
+    }
+  }
+
   async function init() {
     const params = new URLSearchParams(window.location.search);
     const pairCode = (params.get('pair') || '').trim().toUpperCase();
@@ -506,7 +570,7 @@
       return;
     }
 
-    await loadTrackers();
+    await Promise.all([loadTrackers(), loadStats()]);
 
     if (pairCode && el.qcApproveCode && !el.devicesCard.hidden) {
       el.devicesCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -624,7 +688,7 @@
       if (ok) {
         if (el.anilistTokenInput) el.anilistTokenInput.value = '';
         el.anilistTokenForm.hidden = true;
-        await loadTrackers();
+        await Promise.all([loadTrackers(), loadStats()]);
       } else {
         setStatus(el.trackerQueueNote, (data && data.error) || 'Failed to save AniList token', true);
       }
@@ -670,7 +734,7 @@
       if (ok) {
         if (el.trackerAppSecret) el.trackerAppSecret.value = '';
         el.trackerAppForm.hidden = true;
-        await loadTrackers();
+        await Promise.all([loadTrackers(), loadStats()]);
         setStatus(el.trackerQueueNote, 'Saved API credentials. Click Connect to sign in.', false);
       } else {
         setStatus(el.trackerQueueNote, (data && data.error) || 'Failed to save API credentials', true);
@@ -691,7 +755,7 @@
         if (el.trackerAppId) el.trackerAppId.value = '';
         if (el.trackerAppSecret) el.trackerAppSecret.value = '';
         el.trackerAppForm.hidden = true;
-        await loadTrackers();
+        await Promise.all([loadTrackers(), loadStats()]);
       } else {
         setStatus(el.trackerQueueNote, (data && data.error) || 'Failed to remove API key', true);
       }

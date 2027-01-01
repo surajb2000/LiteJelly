@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
+import time
 import urllib.parse
 from http import HTTPStatus
 
@@ -514,5 +515,163 @@ class AuthRoutes:
             {"ok": True, "user": public_user(updated), "accounts": accounts},
             extra_headers={"Set-Cookie": cookies},
         )
+
+    @staticmethod
+    def user_stats(h, query):
+        """Return personal watch/reading/listening summary and recent history for the active profile."""
+        ok, viewer = h.require_viewer()
+        if not ok:
+            return
+        profile_id = h.resolve_profile(query.get("profile", [""])[0], viewer=viewer)
+        if profile_id is None:
+            return
+        store = h.app.progress
+        vid_map = {v.id: v for v in (getattr(getattr(h.app, "library", None), "videos", None) or ())}
+        book_map = {}
+        books_idx = getattr(h.app, "books", None)
+        if books_idx is not None:
+            for b in (getattr(books_idx, "books", None) or ()):
+                bid = getattr(b, "id", None) or (b.get("id") if isinstance(b, dict) else None)
+                if bid:
+                    book_map[bid] = getattr(b, "title", None) or (b.get("title") if isinstance(b, dict) else "")
+
+        total_watch_sec = 0.0
+        completed = 0
+        in_progress = 0
+        books_finished = 0
+        books_reading = 0
+        pages_read = 0
+        bookmarks = 0
+        playlists = 0
+        activity_days: set[str] = set()
+        recent: list[dict] = []
+
+        with store._lock:
+            tables = {
+                row[0] for row in store._conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "progress" in tables:
+                for row in store._conn.execute(
+                    "SELECT video_id, position, duration, finished, updated_at "
+                    "FROM progress WHERE profile_id = ?",
+                    (profile_id,),
+                ).fetchall():
+                    vid, pos, dur, fin, ts = row[0], float(row[1] or 0), float(row[2] or 0), bool(row[3]), float(row[4] or 0)
+                    if fin:
+                        completed += 1
+                        total_watch_sec += dur if dur > 0 else pos
+                    elif pos > 15.0:
+                        in_progress += 1
+                        total_watch_sec += pos
+                    if ts > 0:
+                        activity_days.add(time.strftime("%Y-%m-%d", time.localtime(ts)))
+                    vobj = vid_map.get(vid)
+                    title = getattr(vobj, "title", "") or getattr(vobj, "name", "") or vid
+                    sub = getattr(vobj, "category", "") or "video"
+                    pct = 100 if fin else (int(round(min(99.0, (pos / dur) * 100.0))) if dur > 0 else 0)
+                    recent.append({
+                        "kind": "video",
+                        "title": title,
+                        "subtitle": str(sub).title(),
+                        "status": "Finished" if fin else (f"{pct}%" if pct else "In progress"),
+                        "finished": fin,
+                        "updated_at": ts,
+                    })
+            if "ext_progress" in tables:
+                for row in store._conn.execute(
+                    "SELECT video_id, title, series_title, season, episode, position, duration, finished, updated_at "
+                    "FROM ext_progress WHERE profile_id = ?",
+                    (profile_id,),
+                ).fetchall():
+                    vid, title, stitle, _sn, ep_num, pos, dur, fin, ts = (
+                        row[0], row[1] or "", row[2] or "", row[3], row[4],
+                        float(row[5] or 0), float(row[6] or 0), bool(row[7]), float(row[8] or 0),
+                    )
+                    if fin:
+                        completed += 1
+                        total_watch_sec += dur if dur > 0 else pos
+                    elif pos > 15.0:
+                        in_progress += 1
+                        total_watch_sec += pos
+                    if ts > 0:
+                        activity_days.add(time.strftime("%Y-%m-%d", time.localtime(ts)))
+                    display = stitle or title or vid
+                    sub = f"Ep {int(ep_num)}" if ep_num and float(ep_num).is_integer() else "Extension"
+                    pct = 100 if fin else (int(round(min(99.0, (pos / dur) * 100.0))) if dur > 0 else 0)
+                    recent.append({
+                        "kind": "ext",
+                        "title": display,
+                        "subtitle": sub,
+                        "status": "Finished" if fin else (f"{pct}%" if pct else "In progress"),
+                        "finished": fin,
+                        "updated_at": ts,
+                    })
+            if "book_progress" in tables:
+                for row in store._conn.execute(
+                    "SELECT book_id, page_number, total_pages, percent, finished, updated_at "
+                    "FROM book_progress WHERE profile_id = ?",
+                    (profile_id,),
+                ).fetchall():
+                    bid, page_num, _tot, pct_val, fin, ts = (
+                        row[0], int(row[1] or 0), int(row[2] or 0), float(row[3] or 0),
+                        bool(row[4]), float(row[5] or 0),
+                    )
+                    pages_read += max(0, page_num)
+                    if fin:
+                        books_finished += 1
+                    else:
+                        books_reading += 1
+                    if ts > 0:
+                        activity_days.add(time.strftime("%Y-%m-%d", time.localtime(ts)))
+                    recent.append({
+                        "kind": "book",
+                        "title": book_map.get(bid) or bid,
+                        "subtitle": "Book",
+                        "status": "Finished" if fin else f"{int(round(min(99.0, max(0.0, pct_val))))}%",
+                        "finished": fin,
+                        "updated_at": ts,
+                    })
+            if "book_bookmarks" in tables:
+                bookmarks = int(store._conn.execute(
+                    "SELECT COUNT(*) FROM book_bookmarks WHERE profile_id = ?",
+                    (profile_id,),
+                ).fetchone()[0] or 0)
+            if "music_playlists" in tables:
+                playlists = int(store._conn.execute(
+                    "SELECT COUNT(*) FROM music_playlists WHERE profile_id = ?",
+                    (profile_id,),
+                ).fetchone()[0] or 0)
+
+        music_idx = getattr(h.app, "music", None)
+        songs_total = len(getattr(music_idx, "tracks", None) or ()) if music_idx is not None else 0
+
+        # Calculate consecutive active-day streak ending today or yesterday.
+        import datetime as _dt
+        today = _dt.date.today()
+        streak = 0
+        cursor = today if today.isoformat() in activity_days else (today - _dt.timedelta(days=1))
+        while cursor.isoformat() in activity_days:
+            streak += 1
+            cursor -= _dt.timedelta(days=1)
+
+        recent.sort(key=lambda item: item["updated_at"], reverse=True)
+        h.send_json({
+            "ok": True,
+            "summary": {
+                "hours_watched": round(total_watch_sec / 3600.0, 1),
+                "completed_videos": completed,
+                "in_progress_videos": in_progress,
+                "books_finished": books_finished,
+                "books_reading": books_reading,
+                "pages_read": pages_read,
+                "bookmarks": bookmarks,
+                "playlists": playlists,
+                "songs_total": songs_total,
+                "streak_days": streak,
+            },
+            "recent": recent[:10],
+        })
 
 
