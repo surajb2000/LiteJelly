@@ -3,6 +3,9 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.24.1 — 2027-01-01
+- [Bug] Switching between Admin settings categories now always scrolls back to the top instead of keeping the previous scroll position.
+
 ## 0.24.0 — 2027-01-01
 - [Improvement] Added icons to every Admin sidebar section and a collapse toggle so the sidebar folds into a compact icon rail on desktop.
 - [Improvement] Simplified the Admin sidebar status card to show active viewer count only, displaying "Local mode" on its own line when bound to localhost.

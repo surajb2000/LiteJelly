@@ -535,6 +535,12 @@ class AdminKeyTests(unittest.TestCase):
         self.assertAlmostEqual(admin_boxes["sy"], admin_boxes["cy"], delta=20)
         expect(self.page.locator("#save-bar")).to_be_visible()
 
+        # Switching tabs after scrolling down resets scroll to the top.
+        self.page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        self.assertGreater(self.page.evaluate("window.scrollY"), 0)
+        self.page.locator('.tab[data-panel="panel-playback"]').click()
+        self.assertEqual(self.page.evaluate("window.scrollY"), 0)
+
         self.page.goto(ORIGIN + "/user")
         expect(self.page.locator("#main")).to_be_visible()
         user_boxes = self.page.evaluate("""() => {

@@ -125,6 +125,7 @@
     if (panelId === 'panel-extensions') { loadExtensions(); }
     syncDirtyState();
     setAutoRefresh(panelId === 'panel-logs' && $('log-auto').checked);
+    window.scrollTo(0, 0);
   }
 
   function initTabs() {
