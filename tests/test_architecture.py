@@ -88,6 +88,7 @@ MODULE_TIERS: dict[str, int] = {
     "auth_routes": 3,
     "book_routes": 3,
     "ext_routes": 3,
+    "media_routes": 3,
     "music_routes": 3,
     "tracker_routes": 3,
     "web": 3,

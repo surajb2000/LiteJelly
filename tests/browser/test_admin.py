@@ -145,6 +145,10 @@ class AdminKeyTests(unittest.TestCase):
                 route.fulfill(status=502, json={"ok": False,
                                                 "error": "You cannot consume this service"})
                 return
+        elif parsed.path == "/api/admin/playback/diag":
+            data = {"ok": True, "events": []}
+        elif parsed.path == "/api/admin/playback/diag/clear":
+            data = {"ok": True}
         elif parsed.path == "/api/admin/library/items":
             data = getattr(self, "identify_listing", {"ok": True, "items": [], "folders": []})
         elif parsed.path == "/api/admin/suggestions":
@@ -558,6 +562,29 @@ class AdminKeyTests(unittest.TestCase):
                     overflow, 0,
                     f"{route} at {width}x{height} overflowed {overflow}px horizontally",
                 )
+
+    def test_db_backup_redacted_default_checkboxes_and_full_confirm(self):
+        self.page.goto(ORIGIN + "/admin#advanced")
+        btn = self.page.locator("#db-export")
+        expect(btn).to_be_visible()
+        expect(btn).to_have_text("Download redacted backup")
+        for cid in ("#db-inc-sessions", "#db-inc-passwords", "#db-inc-trackers", "#db-inc-ext-secrets"):
+            expect(self.page.locator(cid)).not_to_be_checked()
+
+        # Check partial secrets -> button reflects custom backup.
+        self.page.locator("#db-inc-passwords").check()
+        self.page.locator("#db-inc-trackers").check()
+        expect(btn).to_have_text("Download custom backup")
+
+        # Declining confirmation must not trigger download navigation.
+        dialogs = []
+        self.page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
+        btn.click()
+        self.assertEqual(len(dialogs), 1)
+        self.assertIn("passwords, trackers", dialogs[0])
+        self.page.locator("#db-export-full").click()
+        self.assertEqual(len(dialogs), 2)
+        self.assertIn("Full backups contain", dialogs[1])
 
 
 if __name__ == "__main__":

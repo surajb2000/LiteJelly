@@ -760,6 +760,8 @@
       var li = document.createElement('li');
       var ts = ev.at ? new Date(ev.at * 1000).toLocaleTimeString() : '--:--:--';
       var parts = [ts, (ev.from_mode || '?') + ' → ' + (ev.to_mode || '?')];
+      if (ev.ext_id) { parts.push(ev.ext_id + (ev.server ? ' (' + ev.server + ')' : '')); }
+      if (ev.event) { parts.push(ev.event); }
       if (ev.codec) { parts.push(ev.codec); }
       if (ev.resume_sec) { parts.push('@ ' + ev.resume_sec + 's'); }
       if (ev.reason) { parts.push(ev.reason); }

@@ -986,20 +986,27 @@
       }
     }
 
-    function reportFallback(fromMode, toMode, reason, resumeAt) {
+    function reportFallback(fromMode, toMode, reason, resumeAt, eventName) {
       if (typeof deps.reportDiag !== 'function') return;
       const plan = state.playback;
       const codec = plan
         ? ((plan.video_codec || '') + (plan.audio_codec ? '/' + plan.audio_codec : ''))
         : '';
+      const extId = (plan && plan.id && plan.id.indexOf('ext:') === 0)
+        ? (plan.id.split(':')[1] || '')
+        : '';
+      const payload = {
+        from_mode: String(fromMode || '').slice(0, 24),
+        to_mode: String(toMode || '').slice(0, 24),
+        reason: String(reason || '').slice(0, 120),
+        codec: codec.slice(0, 32),
+        resume_sec: Math.max(0, Math.round((typeof resumeAt === 'number' ? resumeAt : 0) * 10) / 10)
+      };
+      if (extId) payload.ext_id = extId.slice(0, 48);
+      if (plan && plan.server) payload.server = String(plan.server).slice(0, 48);
+      if (eventName) payload.event = String(eventName).slice(0, 32);
       try {
-        deps.reportDiag({
-          from_mode: String(fromMode || '').slice(0, 24),
-          to_mode: String(toMode || '').slice(0, 24),
-          reason: String(reason || '').slice(0, 120),
-          codec: codec.slice(0, 32),
-          resume_sec: Math.max(0, Math.round((typeof resumeAt === 'number' ? resumeAt : 0) * 10) / 10)
-        });
+        deps.reportDiag(payload);
       } catch (err) { /* diagnostics never break playback */ }
     }
 
@@ -1246,6 +1253,7 @@
       if (!isFinite(duration) || duration <= 0) {
         deps.showBuffering(false);
         transition(STATES.FAILED, 'playback ended with unknown duration');
+        reportFallback(state.transport || 'direct', 'failed', 'ended with unknown duration', at, 'early_end');
         deps.showToast(stopMsg, 5000);
         return true;
       }
@@ -1265,6 +1273,7 @@
           hls.recoverFn(at, 'HLS ended early');
         } else if (idleState) {
           transition(STATES.FAILED, 'playback ended early');
+          reportFallback(state.transport || 'direct', 'failed', 'playback ended early', at, 'early_end');
           deps.showToast(stopMsg, 5000);
         }
         return true;

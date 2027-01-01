@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.16.3 — 2027-01-01
+- [Improvement] Playback diagnostics in Admin now capture extension ID, server name, and early-end events so flaky streams are easier to spot.
+- [Improvement] Extracted video streaming, HLS session, artwork, and trickplay route handlers into their own internal module and updated Admin browser tests (including backup redaction checks).
+
 ## 0.16.2 — 2027-01-01
 - [Improvement] Simplified the Up Next prompt into a single compact Next episode button matching Skip Credits, with a 10-second left-to-right fill timer that automatically dismisses it.
 
