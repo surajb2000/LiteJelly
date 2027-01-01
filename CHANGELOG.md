@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.19.0 — 2027-01-01
+- [Improvement] Redesigned the Admin settings console with clear section headers, uniform toggle switches, balanced multi-column forms, instant-save and restart badges, and a compact server status overview at the top of General.
+- [Improvement] Reorganized scattered settings into their natural sections: active viewer sessions now have their own card, all transcoding controls live under Playback, log rotation lives under Logs, and Advanced holds only buffers, cache budgets, and binary paths.
+- [Feature] Added Admin controls for automatic video deinterlacing and custom transcoding video/audio codecs (security-sensitive proxy and HTTPS certificate paths remain startup-only).
+- [Bug] Fixed broken warning box colors on the Extensions tab, missing divider styles, and uneven checkbox/input alignment across Admin forms.
+
 ## 0.18.2 — 2027-01-01
 - [Improvement] Local server configuration files are now ignored by Git so pulling updates won't conflict with your custom settings.
 

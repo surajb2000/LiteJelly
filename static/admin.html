@@ -218,52 +218,88 @@
 
     <!-- General -->
     <div class="panel" id="panel-general" role="tabpanel">
+      <div class="panel-head">
+        <h2>General</h2>
+        <p class="panel-sub">Server status, network identity, admin credentials, and backups.</p>
+      </div>
+
       <section class="card">
-        <h2>Server</h2>
+        <div class="card-head">
+          <div>
+            <h3>Server status</h3>
+            <p class="card-desc">Runtime health and version check. Run <code>python3 start.py</code> to apply updates.</p>
+          </div>
+          <button type="button" class="btn" id="updates-check">Check for updates</button>
+        </div>
+        <dl class="status-grid">
+          <div class="status-cell"><dt>Version</dt><dd id="stat-version" class="mono-val">—</dd></div>
+          <div class="status-cell"><dt>Videos indexed</dt><dd id="stat-videos" class="mono-val">—</dd></div>
+          <div class="status-cell"><dt>Image optimizer</dt><dd id="stat-images">—</dd></div>
+          <div class="status-cell status-wide"><dt>mDNS (.local)</dt><dd id="stat-mdns" class="mono-val">—</dd></div>
+          <div class="status-cell"><dt>ffmpeg</dt><dd id="stat-ffmpeg" class="mono-val">—</dd></div>
+          <div class="status-cell"><dt>ffprobe</dt><dd id="stat-ffprobe" class="mono-val">—</dd></div>
+          <div class="status-cell status-wide"><dt>Settings file</dt><dd id="stat-settings" class="mono-val">—</dd></div>
+        </dl>
+        <div class="status-foot">
+          <span id="updates-status" class="save-status" role="status"></span>
+          <div id="updates-detail" class="hint" hidden></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h3>Identity &amp; network</h3>
+            <p class="card-desc">How devices on your LAN find and label this server.</p>
+          </div>
+        </div>
         <div class="field">
           <label for="server_name">Server name</label>
           <input type="text" id="server_name" name="server_name" maxlength="64">
           <p class="hint">Shown in the library header and used as your <code>.local</code> mDNS name.</p>
         </div>
-        <div class="field check">
-          <label>
-            <input type="checkbox" id="mdns_enabled" name="mdns_enabled">
-            Advertise <code>.local</code> hostname via mDNS (zero-config LAN name)
+        <div class="toggle-group">
+          <label class="toggle-row" for="mdns_enabled">
+            <span class="toggle-copy">
+              <span class="toggle-title">Advertise <code>.local</code> hostname via mDNS</span>
+              <span class="toggle-desc">Keeps one URL (like <code>http://litejelly.local:8000</code>) even when Wi-Fi changes your IP, so browser logins stay active.</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="mdns_enabled" name="mdns_enabled">
           </label>
-          <p class="hint">
-            Keeps one URL (like <code>http://litejelly.local:8000</code>) even when Wi-Fi changes your IP, so browser logins stay active.
-          </p>
         </div>
-        <div class="row">
+        <hr class="card-sep">
+        <div class="form-grid">
           <div class="field">
-            <label for="host">Bind address</label>
-            <input type="text" id="host" name="host">
-            <p class="hint">Restart required. 0.0.0.0 listens on every interface.</p>
+            <label for="host">Bind address <span class="label-badge">Restart</span></label>
+            <input type="text" id="host" name="host" class="mono-input">
+            <p class="hint"><code>0.0.0.0</code> listens on every interface.</p>
           </div>
           <div class="field">
-            <label for="port">Port</label>
-            <input type="number" id="port" name="port" min="1" max="65535">
-            <p class="hint">Restart required.</p>
+            <label for="port">Port <span class="label-badge">Restart</span></label>
+            <input type="number" id="port" name="port" class="mono-input" min="1" max="65535">
+            <p class="hint">Default is <code>8000</code>.</p>
           </div>
         </div>
       </section>
 
       <section class="card">
-        <h2>Admin account</h2>
-        <p class="hint">
-          These settings are reachable from any device on the network, so they
-          are protected by this account rather than by where you are.
-        </p>
+        <div class="card-head">
+          <div>
+            <h3>Admin account</h3>
+            <p class="card-desc">Protects these settings from every device on the network. Changing this signs out other devices.</p>
+          </div>
+          <span class="scope-pill is-instant">Saves immediately</span>
+        </div>
         <div id="account-fields">
-          <div class="field">
-            <label for="acct-username">Username</label>
-            <input type="text" id="acct-username" autocomplete="username" spellcheck="false">
-          </div>
-          <div class="field">
-            <label for="acct-current">Current password</label>
-            <input type="password" id="acct-current" autocomplete="current-password">
-          </div>
-          <div class="row">
+          <div class="form-grid">
+            <div class="field">
+              <label for="acct-username">Username</label>
+              <input type="text" id="acct-username" autocomplete="username" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="acct-current">Current password</label>
+              <input type="password" id="acct-current" autocomplete="current-password">
+            </div>
             <div class="field">
               <label for="acct-new">New password</label>
               <input type="password" id="acct-new" autocomplete="new-password">
@@ -273,96 +309,82 @@
               <input type="password" id="acct-confirm" autocomplete="new-password">
             </div>
           </div>
-          <button type="button" class="btn" id="acct-save">Update account</button>
-          <span id="acct-status" class="save-status" role="status"></span>
-          <p class="hint">Changing this signs out every other device.</p>
+          <div class="actions">
+            <button type="button" class="btn" id="acct-save">Update account</button>
+            <span id="acct-status" class="save-status" role="status"></span>
+          </div>
         </div>
       </section>
 
       <section class="card">
-        <h2>Backup</h2>
-        <p class="hint">
-          Everything on these tabs, as a file. The admin username and password
-          are stored separately and are never included.
-        </p>
-        <div class="actions">
-          <button type="button" class="btn" id="settings-export">Download settings</button>
-          <button type="button" class="btn" id="settings-import">Restore from file</button>
-          <input type="file" id="settings-file" accept="application/json,.json" hidden>
-          <span id="backup-status" class="save-status" role="status"></span>
+        <div class="card-head">
+          <div>
+            <h3>Backup &amp; restore</h3>
+            <p class="card-desc">Export settings or your SQLite database before upgrades or migrations.</p>
+          </div>
+          <span class="scope-pill is-instant">Saves immediately</span>
         </div>
-        <hr class="card-sep">
-        <p class="hint">
-          Database backup includes watch history, viewer accounts, profiles, playlists,
-          book bookmarks, and tracker links. Exports are <strong>redacted by default</strong>
-          (safe to share or archive without credentials). Select any sensitive sections below
-          to include them, or download a full backup. A safety copy is saved before restoring.
-        </p>
-        <div class="field check">
-          <label><input type="checkbox" id="db-inc-sessions"> Include active login sessions</label>
+        <div class="subsection">
+          <h4 class="sub-title">Server settings (JSON)</h4>
+          <p class="hint">Includes everything saved from these tabs. Admin username and password are stored separately and never included.</p>
+          <div class="actions">
+            <button type="button" class="btn" id="settings-export">Download settings</button>
+            <button type="button" class="btn" id="settings-import">Restore from file</button>
+            <input type="file" id="settings-file" accept="application/json,.json" hidden>
+            <span id="backup-status" class="save-status" role="status"></span>
+          </div>
         </div>
-        <div class="field check">
-          <label><input type="checkbox" id="db-inc-passwords"> Include account password hashes</label>
+        <div class="subsection">
+          <h4 class="sub-title">Database backup (SQLite)</h4>
+          <p class="hint">
+            Includes watch history, viewer accounts, profiles, playlists, book bookmarks, and tracker links.
+            Exports are <strong>redacted by default</strong> so they are safe to share. A safety copy is saved before restoring.
+          </p>
+          <div class="check-grid">
+            <label class="check-pill" for="db-inc-sessions"><input type="checkbox" id="db-inc-sessions"><span>Include active login sessions</span></label>
+            <label class="check-pill" for="db-inc-passwords"><input type="checkbox" id="db-inc-passwords"><span>Include account password hashes</span></label>
+            <label class="check-pill" for="db-inc-trackers"><input type="checkbox" id="db-inc-trackers"><span>Include tracker accounts &amp; API credentials</span></label>
+            <label class="check-pill" for="db-inc-ext-secrets"><input type="checkbox" id="db-inc-ext-secrets"><span>Include secret fields in extension settings</span></label>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn" id="db-export">Download redacted backup</button>
+            <button type="button" class="btn" id="db-export-full">Download full backup</button>
+            <button type="button" class="btn" id="db-import">Restore database</button>
+            <input type="file" id="db-file" accept=".db,.sqlite,.sqlite3,application/x-sqlite3" hidden>
+            <span id="db-backup-status" class="save-status" role="status"></span>
+          </div>
         </div>
-        <div class="field check">
-          <label><input type="checkbox" id="db-inc-trackers"> Include tracker accounts &amp; API credentials</label>
-        </div>
-        <div class="field check">
-          <label><input type="checkbox" id="db-inc-ext-secrets"> Include secret fields in extension settings</label>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn primary" id="db-export">Download redacted backup</button>
-          <button type="button" class="btn" id="db-export-full">Download full backup</button>
-          <button type="button" class="btn" id="db-import">Restore database</button>
-          <input type="file" id="db-file" accept=".db,.sqlite,.sqlite3,application/x-sqlite3" hidden>
-          <span id="db-backup-status" class="save-status" role="status"></span>
-        </div>
-      </section>
-
-      <section class="card">
-        <h2>Updates</h2>
-        <p class="hint">
-          Check if a newer version of LiteJelly is available and view its release notes.
-          To apply updates, run <code>python3 start.py</code> and restart the server.
-        </p>
-        <div class="actions">
-          <button type="button" class="btn" id="updates-check">Check for updates</button>
-          <span id="updates-status" class="save-status" role="status"></span>
-        </div>
-        <div id="updates-detail" class="hint" hidden></div>
-      </section>
-
-      <section class="card">
-        <h2>Status</h2>
-        <dl class="status">
-          <dt>Version</dt><dd id="stat-version">—</dd>
-          <dt>mDNS (.local)</dt><dd id="stat-mdns">—</dd>
-          <dt>Videos indexed</dt><dd id="stat-videos">—</dd>
-          <dt>ffmpeg</dt><dd id="stat-ffmpeg">—</dd>
-          <dt>ffprobe</dt><dd id="stat-ffprobe">—</dd>
-          <dt>Image optimizer</dt><dd id="stat-images">—</dd>
-          <dt>Settings file</dt><dd id="stat-settings">—</dd>
-        </dl>
       </section>
     </div>
 
     <!-- Users -->
     <div class="panel" id="panel-users" role="tabpanel" hidden>
+      <div class="panel-head">
+        <h2>Users</h2>
+        <p class="panel-sub">Manage viewer access, active sessions, and local profiles.</p>
+      </div>
+
       <section class="card">
-        <h2>Users &amp; Access</h2>
-        <div class="field check">
-          <label>
-            <input type="checkbox" id="require_viewer_login" name="require_viewer_login">
-            Require login for library access (User Mode)
+        <div class="card-head">
+          <div>
+            <h3>Access control &amp; viewer accounts</h3>
+            <p class="card-desc">Viewers sign in with username &amp; password or Quick-Connect QR/code on TVs.</p>
+          </div>
+          <span class="scope-pill is-instant">Accounts save immediately</span>
+        </div>
+        <div class="toggle-group">
+          <label class="toggle-row" for="require_viewer_login">
+            <span class="toggle-copy">
+              <span class="toggle-title">Require login for library access (User Mode)</span>
+              <span class="toggle-desc">On by default once an account exists. Keeps watch progress, themes, and trackers separate per person.</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="require_viewer_login" name="require_viewer_login">
           </label>
-          <p class="hint">
-            On by default once an account exists. Viewers sign in with username &amp;
-            password or Quick-Connect QR/code on TVs, and keep persistent sessions.
-          </p>
         </div>
         <ul class="profiles" id="users-list"></ul>
-        <div id="user-create-box">
-          <div class="row">
+        <div id="user-create-box" class="subsection">
+          <h4 class="sub-title">Create viewer account</h4>
+          <div class="form-grid">
             <div class="field">
               <label for="user-new-username">Username</label>
               <input type="text" id="user-new-username" maxlength="32" autocomplete="off" spellcheck="false" placeholder="alice">
@@ -371,8 +393,6 @@
               <label for="user-new-display">Display name</label>
               <input type="text" id="user-new-display" maxlength="24" autocomplete="off" placeholder="Alice">
             </div>
-          </div>
-          <div class="row">
             <div class="field">
               <label for="user-new-password">Password</label>
               <input type="password" id="user-new-password" autocomplete="new-password" placeholder="At least 8 characters">
@@ -385,26 +405,24 @@
               </select>
             </div>
           </div>
-          <div class="field check">
-            <label>
-              <input type="checkbox" id="user-new-all-dirs" checked>
-              Allow all media folders
+          <div class="toggle-group">
+            <label class="toggle-row" for="user-new-all-dirs">
+              <span class="toggle-copy"><span class="toggle-title">Allow all media folders</span></span>
+              <input type="checkbox" class="toggle-input" id="user-new-all-dirs" checked>
             </label>
-          </div>
-          <div class="field check">
-            <label>
-              <input type="checkbox" id="user-new-subtitles" checked>
-              Allow OpenSubtitles downloads
+            <label class="toggle-row" for="user-new-subtitles">
+              <span class="toggle-copy"><span class="toggle-title">Allow OpenSubtitles downloads</span></span>
+              <input type="checkbox" class="toggle-input" id="user-new-subtitles" checked>
             </label>
           </div>
           <div id="user-new-roots" class="field" hidden></div>
           <div class="field">
             <label>Allowed categories</label>
-            <div class="actions">
-              <label class="inline-field checkbox"><input type="checkbox" class="user-cat" value="movies" checked><span>Films</span></label>
-              <label class="inline-field checkbox"><input type="checkbox" class="user-cat" value="shows" checked><span>Shows</span></label>
-              <label class="inline-field checkbox"><input type="checkbox" class="user-cat" value="anime" checked><span>Anime</span></label>
-              <label class="inline-field checkbox"><input type="checkbox" class="user-cat" value="unrecognized" checked><span>Unrecognized</span></label>
+            <div class="check-grid">
+              <label class="check-pill"><input type="checkbox" class="user-cat" value="movies" checked><span>Films</span></label>
+              <label class="check-pill"><input type="checkbox" class="user-cat" value="shows" checked><span>Shows</span></label>
+              <label class="check-pill"><input type="checkbox" class="user-cat" value="anime" checked><span>Anime</span></label>
+              <label class="check-pill"><input type="checkbox" class="user-cat" value="unrecognized" checked><span>Unrecognized</span></label>
             </div>
           </div>
           <div class="actions">
@@ -412,22 +430,31 @@
             <span id="user-status" class="save-status" role="status"></span>
           </div>
         </div>
-        <h3 class="provider-group-title" style="margin-top:18px">Active viewer sessions</h3>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h3>Active viewer sessions</h3>
+            <p class="card-desc">Devices currently signed in across your network.</p>
+          </div>
+        </div>
         <ul class="profiles" id="sessions-list"></ul>
       </section>
 
       <section class="card" id="card-profiles">
-        <h2>Profiles</h2>
-        <p class="hint">
-          Each profile keeps its own watch history and Continue Watching when
-          User Mode is off. Profiles are not passwords: anyone on the network
-          can pick any of them.
-        </p>
+        <div class="card-head">
+          <div>
+            <h3>Profiles</h3>
+            <p class="card-desc">Used only when User Mode is off. Anyone on the network can switch between profiles without a password.</p>
+          </div>
+          <span class="scope-pill is-instant">Saves immediately</span>
+        </div>
         <ul class="profiles" id="profiles"></ul>
         <div class="field">
           <label for="profile-new">New profile</label>
           <div class="profile-row">
-            <input type="text" id="profile-new" maxlength="24" autocomplete="off" spellcheck="false">
+            <input type="text" id="profile-new" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Living room">
             <button type="button" class="btn" id="profile-add">Add profile</button>
           </div>
         </div>
@@ -437,13 +464,18 @@
 
     <!-- Library -->
     <div class="panel" id="panel-library" role="tabpanel" hidden>
+      <div class="panel-head">
+        <h2>Library</h2>
+        <p class="panel-sub">Manage media folders, background scanning, identification, and cached metadata.</p>
+      </div>
+
       <section class="card">
-        <h2>Media directories</h2>
-        <p class="hint">
-          The content type decides how a folder is grouped in the library. Add a
-          folder with type <strong>Music</strong> or <strong>Books / Comics</strong>
-          and save to show those tabs in the library bar.
-        </p>
+        <div class="card-head">
+          <div>
+            <h3>Media directories</h3>
+            <p class="card-desc">Folder content type controls library grouping. Adding <strong>Music</strong> or <strong>Books / Comics</strong> unlocks those tabs after saving.</p>
+          </div>
+        </div>
         <ul class="dirs" id="dirs"></ul>
         <div class="actions">
           <button type="button" class="btn" id="add-dir">Add directory</button>
@@ -452,18 +484,32 @@
       </section>
 
       <section class="card">
-        <h2>Scanning</h2>
-        <div class="field">
-          <label for="scan_interval">Scan interval (seconds)</label>
-          <input type="number" id="scan_interval" name="scan_interval" min="5" max="86400">
-          <p class="hint">How often folders are checked for new files.</p>
+        <div class="card-head">
+          <div>
+            <h3>Scanning &amp; indexing</h3>
+            <p class="card-desc">Control how often LiteJelly checks folders and generates artwork thumbnails.</p>
+          </div>
         </div>
-        <div class="field check">
-          <label>
-            <input type="checkbox" id="auto_scan" name="auto_scan">
-            Watch folders in the background
+        <div class="toggle-group">
+          <label class="toggle-row" for="auto_scan">
+            <span class="toggle-copy">
+              <span class="toggle-title">Watch folders in the background</span>
+              <span class="toggle-desc">Turn off to scan only on startup and manual rescan (saves battery on phones).</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="auto_scan" name="auto_scan">
           </label>
-          <p class="hint">Disable to scan only on startup and manual rescan (saves battery on phones).</p>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="scan_interval">Scan interval (seconds)</label>
+            <input type="number" id="scan_interval" name="scan_interval" class="mono-input" min="5" max="86400">
+            <p class="hint">How often folders are checked for new files.</p>
+          </div>
+          <div class="field">
+            <label for="thumbnail_workers">Thumbnail workers</label>
+            <input type="number" id="thumbnail_workers" name="thumbnail_workers" class="mono-input" min="1" max="16">
+            <p class="hint">Parallel workers generating episode frames and posters.</p>
+          </div>
         </div>
         <div class="actions">
           <button type="button" class="btn" id="rescan">Rescan now</button>
@@ -472,56 +518,58 @@
       </section>
 
       <section class="card">
-        <h2>Identify media</h2>
-        <div class="field check">
-          <label>
-            <input type="checkbox" id="allow_viewer_identify" name="allow_viewer_identify">
-            Allow viewers to identify unrecognized files from the library
+        <div class="card-head">
+          <div>
+            <h3>Identify media</h3>
+            <p class="card-desc">Fix badly named files or review viewer edit suggestions. Saves a <code>.nfo</code> file beside the media so matches survive rescans.</p>
+          </div>
+          <span class="scope-pill is-instant">Saves immediately</span>
+        </div>
+        <div class="toggle-group">
+          <label class="toggle-row" for="allow_viewer_identify">
+            <span class="toggle-copy">
+              <span class="toggle-title">Allow viewers to identify unrecognized files</span>
+              <span class="toggle-desc">Unrecognized items match directly; edits for already recognized items wait below for approval.</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="allow_viewer_identify" name="allow_viewer_identify">
           </label>
-          <p class="hint">
-            Lets viewers match items in the Unrecognized bucket directly; edits
-            suggested for already recognized films, shows and anime wait in the
-            Suggested edits queue below for admin approval.
-          </p>
         </div>
         <div class="field" id="suggestions-wrap">
           <label>Suggested edits</label>
           <p id="suggestions-status" class="save-status" role="status"></p>
           <div id="suggestions-list" class="users-list"></div>
         </div>
-        <p class="hint">
-          Fix badly named files or assign a whole folder to a series, anime, or
-          movie. Saves a <code>.nfo</code> file inside the media folder so the
-          match survives rescans.
-        </p>
-        <div class="field">
-          <label for="id-scope">Apply to</label>
-          <select id="id-scope">
-            <option value="folder">Whole folder</option>
-            <option value="file">Single file</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="id-target">Folder or file</label>
-          <select id="id-target"></select>
-        </div>
-        <div class="field">
-          <label for="id-kind">Category</label>
-          <select id="id-kind">
-            <option value="anime">Anime</option>
-            <option value="shows">Show</option>
-            <option value="movies">Movie</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="id-title">Series or movie title</label>
-          <input type="text" id="id-title" placeholder="Exact series or movie name">
+        <hr class="card-sep">
+        <div class="form-grid">
+          <div class="field">
+            <label for="id-scope">Apply to</label>
+            <select id="id-scope">
+              <option value="folder">Whole folder</option>
+              <option value="file">Single file</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="id-kind">Category</label>
+            <select id="id-kind">
+              <option value="anime">Anime</option>
+              <option value="shows">Show</option>
+              <option value="movies">Movie</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="id-target">Folder or file</label>
+            <select id="id-target"></select>
+          </div>
+          <div class="field">
+            <label for="id-title">Series or movie title</label>
+            <input type="text" id="id-title" placeholder="Exact series or movie name">
+          </div>
         </div>
         <div class="field" id="id-ep-fields" hidden>
           <label for="id-season">Season / Episode / Episode title</label>
-          <div class="actions">
-            <input type="number" id="id-season" min="0" placeholder="Season" style="max-width:110px">
-            <input type="number" id="id-episode" min="0" placeholder="Episode" style="max-width:110px">
+          <div class="id-ep-grid">
+            <input type="number" id="id-season" class="mono-input" min="0" placeholder="Season">
+            <input type="number" id="id-episode" class="mono-input" min="0" placeholder="Episode">
             <input type="text" id="id-ep-title" placeholder="Episode title (optional)">
           </div>
         </div>
@@ -532,13 +580,15 @@
       </section>
 
       <section class="card">
-        <h2>Metadata cache</h2>
-        <p class="hint">
-          Answers are kept on disk so a scan never waits on a third party.
-          Clear a show when it was matched to the wrong title.
-        </p>
-        <dl class="status">
-          <dt>Records stored</dt><dd id="meta-count">—</dd>
+        <div class="card-head">
+          <div>
+            <h3>Metadata cache</h3>
+            <p class="card-desc">Cached responses avoid waiting on third parties during scans. Forget a show to re-match it.</p>
+          </div>
+          <span class="scope-pill is-instant">Saves immediately</span>
+        </div>
+        <dl class="status-grid status-compact">
+          <div class="status-cell"><dt>Records stored</dt><dd id="meta-count" class="mono-val">—</dd></div>
         </dl>
         <div class="field">
           <label for="meta-show">Refresh one show</label>
@@ -554,22 +604,31 @@
 
     <!-- Integrations -->
     <div class="panel" id="panel-integrations" role="tabpanel" hidden>
+      <div class="panel-head">
+        <h2>Integrations</h2>
+        <p class="panel-sub">Connect metadata providers, watch-progress trackers, and OpenSubtitles.</p>
+      </div>
+
       <section class="card">
-        <h2>Online metadata</h2>
-        <div class="field check">
-          <label>
-            <input type="checkbox" id="online_metadata" name="online_metadata">
-            Look up artwork, episode names and ratings online
+        <div class="card-head">
+          <div>
+            <h3>Online metadata</h3>
+            <p class="card-desc">Off by default so show titles are never sent to third parties. Local <code>.nfo</code> and poster files always win.</p>
+          </div>
+        </div>
+        <div class="toggle-group">
+          <label class="toggle-row" for="online_metadata">
+            <span class="toggle-copy">
+              <span class="toggle-title">Look up artwork, episode names, and ratings online</span>
+              <span class="toggle-desc">Automatically fills missing plots, cast, skip markers, and posters in the background.</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="online_metadata" name="online_metadata">
           </label>
-          <p class="hint">
-            Off by default because it sends your show titles to a third party.
-            Anything found in a local .nfo or poster file still wins.
-          </p>
         </div>
 
         <div id="providers">
           <div class="provider-group" data-provider-category="tv">
-            <h3 class="provider-group-title">TV</h3>
+            <h4 class="sub-title">TV</h4>
             <div class="provider" data-provider-row="tvmaze">
               <div class="provider-main">
                 <span class="provider-name">TVmaze</span>
@@ -627,7 +686,7 @@
           </div>
 
           <div class="provider-group" data-provider-category="movies">
-            <h3 class="provider-group-title">Film</h3>
+            <h4 class="sub-title">Film</h4>
             <div class="provider" data-provider-row="tmdb">
               <div class="provider-main">
                 <span class="provider-name">TMDb</span>
@@ -672,7 +731,7 @@
           </div>
 
           <div class="provider-group" data-provider-category="anime">
-            <h3 class="provider-group-title">Anime</h3>
+            <h4 class="sub-title">Anime</h4>
             <div class="provider" data-provider-row="anilist">
               <div class="provider-main">
                 <span class="provider-name">AniList</span>
@@ -713,10 +772,7 @@
             <button type="button" class="btn" id="tmdb-cancel">Cancel</button>
             <span id="tmdb-check" class="save-status" role="status"></span>
           </div>
-          <p class="hint">
-            Verified with TMDb before saving. A free key from themoviedb.org adds
-            film posters, plots and ratings.
-          </p>
+          <p class="hint">Verified with TMDb before saving. Adds film posters, plots, and ratings.</p>
         </div>
 
         <div class="provider-key-drawer" id="omdb-drawer" hidden>
@@ -729,95 +785,84 @@
             <button type="button" class="btn" id="omdb-cancel">Cancel</button>
             <span id="omdb-check" class="save-status" role="status"></span>
           </div>
-          <p class="hint">
-            Verified with OMDb before saving. Adds actual IMDb ratings via a free key
-            from omdbapi.com.
-          </p>
+          <p class="hint">Verified with OMDb before saving. Adds IMDb ratings via a free key from omdbapi.com.</p>
         </div>
       </section>
 
       <section class="card" id="card-trackers">
-        <h2>Watch-progress trackers</h2>
-        <p class="hint">
-          AniList, MyAnimeList &amp; Trakt.tv sync per viewer account and work
-          even when online metadata lookups are off.
-        </p>
-        <div class="field">
-          <label for="tracker_scrobble_percent">Auto-scrobble threshold (%)</label>
-          <input type="number" id="tracker_scrobble_percent" name="tracker_scrobble_percent"
-                 min="50" max="100" step="1" placeholder="85">
-          <p class="hint">
-            Percentage of an episode or film watched before auto-syncing to AniList,
-            MyAnimeList, or Trakt.tv (50–100, default 85).
-          </p>
+        <div class="card-head">
+          <div>
+            <h3>Watch-progress trackers</h3>
+            <p class="card-desc">AniList, MyAnimeList &amp; Trakt.tv sync per viewer even when online metadata lookups are off.</p>
+          </div>
         </div>
-        <div class="field">
-          <label for="anilist_client_id">AniList Client ID</label>
-          <input type="text" id="anilist_client_id" name="anilist_client_id" spellcheck="false"
-                 autocomplete="off" placeholder="Required for users to connect AniList">
-          <p class="hint">
-            Create a client at <code>anilist.co/settings/developer</code>
-            with redirect URL <code>https://anilist.co/api/v2/oauth/pin</code>. Users then get a link
-            to fetch their access token. The secret isn't needed.
-          </p>
-        </div>
-        <div class="field">
-          <label for="anilist_client_secret">AniList Client Secret (optional)</label>
-          <input type="password" id="anilist_client_secret" name="anilist_client_secret" spellcheck="false"
-                 autocomplete="off" placeholder="Optional (manual token always works)">
-        </div>
-        <div class="field">
-          <label for="mal_client_id">MyAnimeList Client ID</label>
-          <input type="text" id="mal_client_id" name="mal_client_id" spellcheck="false"
-                 autocomplete="off" placeholder="Required for MAL OAuth2 PKCE">
-        </div>
-        <div class="field">
-          <label for="trakt_client_id">Trakt Client ID</label>
-          <input type="text" id="trakt_client_id" name="trakt_client_id" spellcheck="false"
-                 autocomplete="off" placeholder="Required for Trakt films &amp; shows">
-        </div>
-        <div class="field">
-          <label for="trakt_client_secret">Trakt Client Secret</label>
-          <input type="password" id="trakt_client_secret" name="trakt_client_secret" spellcheck="false"
-                 autocomplete="off" placeholder="Required for Trakt device code auth">
+        <div class="form-grid">
+          <div class="field">
+            <label for="tracker_scrobble_percent">Auto-scrobble threshold (%)</label>
+            <input type="number" id="tracker_scrobble_percent" name="tracker_scrobble_percent" class="mono-input"
+                   min="50" max="100" step="1" placeholder="85">
+            <p class="hint">50–100% watched before auto-syncing (default 85).</p>
+          </div>
+          <div class="field">
+            <label for="mal_client_id">MyAnimeList Client ID</label>
+            <input type="text" id="mal_client_id" name="mal_client_id" spellcheck="false"
+                   autocomplete="off" placeholder="Required for MAL OAuth2 PKCE">
+          </div>
+          <div class="field">
+            <label for="anilist_client_id">AniList Client ID</label>
+            <input type="text" id="anilist_client_id" name="anilist_client_id" spellcheck="false"
+                   autocomplete="off" placeholder="Required for users to connect AniList">
+            <p class="hint">Redirect URL: <code>https://anilist.co/api/v2/oauth/pin</code>.</p>
+          </div>
+          <div class="field">
+            <label for="anilist_client_secret">AniList Client Secret (optional)</label>
+            <input type="password" id="anilist_client_secret" name="anilist_client_secret" spellcheck="false"
+                   autocomplete="off" placeholder="Optional (manual token always works)">
+          </div>
+          <div class="field">
+            <label for="trakt_client_id">Trakt Client ID</label>
+            <input type="text" id="trakt_client_id" name="trakt_client_id" spellcheck="false"
+                   autocomplete="off" placeholder="Required for Trakt films &amp; shows">
+          </div>
+          <div class="field">
+            <label for="trakt_client_secret">Trakt Client Secret</label>
+            <input type="password" id="trakt_client_secret" name="trakt_client_secret" spellcheck="false"
+                   autocomplete="off" placeholder="Required for Trakt device code auth">
+          </div>
         </div>
       </section>
 
       <section class="card">
-        <h2>OpenSubtitles</h2>
-        <p class="hint">
-          Lets the player search for subtitles and keep one beside the video.
-          It needs a free consumer API key from opensubtitles.com and the
-          account the key belongs to, because downloads are counted against
-          that account's daily quota. These are kept in their own file rather
-          than in the settings, so exporting your settings never carries the
-          password with it.
-        </p>
-        <dl class="status">
-          <dt>Status</dt><dd id="os-state">—</dd>
+        <div class="card-head">
+          <div>
+            <h3>OpenSubtitles</h3>
+            <p class="card-desc">Stored in <code>opensubtitles.json</code> so exporting settings never carries your password.</p>
+          </div>
+          <span class="scope-pill is-instant">Saves immediately</span>
+        </div>
+        <dl class="status-grid status-compact">
+          <div class="status-cell"><dt>Status</dt><dd id="os-state">—</dd></div>
         </dl>
         <div class="field">
           <label for="os_api_key">API key</label>
           <input type="password" id="os_api_key" autocomplete="off"
                  placeholder="Leave blank to keep the saved one">
         </div>
-        <div class="field">
-          <label for="os_username">Username</label>
-          <input type="text" id="os_username" autocomplete="off">
-        </div>
-        <div class="field">
-          <label for="os_password">Password</label>
-          <input type="password" id="os_password" autocomplete="new-password"
-                 placeholder="Leave blank to keep the saved one">
-          <p class="hint">
-            Stored so the server can sign in for itself; a download token only
-            lasts a day. It is never sent back to this page.
-          </p>
+        <div class="form-grid">
+          <div class="field">
+            <label for="os_username">Username</label>
+            <input type="text" id="os_username" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="os_password">Password</label>
+            <input type="password" id="os_password" autocomplete="new-password"
+                   placeholder="Leave blank to keep the saved one">
+          </div>
         </div>
         <div class="actions">
           <button type="button" class="btn" id="os-save">Save</button>
           <button type="button" class="btn" id="os-test">Test sign-in</button>
-          <button type="button" class="btn danger" id="os-forget">Forget these</button>
+          <button type="button" class="btn danger" id="os-forget">Forget credentials</button>
           <span id="os-status" class="save-status" role="status"></span>
         </div>
       </section>
@@ -825,46 +870,57 @@
 
     <!-- Extensions -->
     <div class="panel" id="panel-extensions" role="tabpanel" hidden>
+      <div class="panel-head">
+        <h2>Extensions</h2>
+        <p class="panel-sub">Manage extension runtime, installed sources, repositories, and custom feeds.</p>
+      </div>
+
       <section class="card">
-        <div class="ext-card-title-row">
-          <h2>Extension runtime</h2>
+        <div class="card-head">
+          <div>
+            <h3>Extension runtime</h3>
+            <p class="card-desc">Allows permitted viewer profiles to browse external sources through LiteJelly's proxy.</p>
+          </div>
           <a class="btn" href="/extensions">Open Extensions hub ↗</a>
         </div>
-        <div class="field check">
-          <label>
-            <input type="checkbox" id="extensions_enabled" name="extensions_enabled">
-            Enable Aniyomi-style extensions hub (<code>/extensions</code>)
+        <div class="toggle-group">
+          <label class="toggle-row" for="extensions_enabled">
+            <span class="toggle-copy">
+              <span class="toggle-title">Enable extensions hub (<code>/extensions</code>)</span>
+              <span class="toggle-desc">Changes save with the Save bar below.</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="extensions_enabled" name="extensions_enabled">
           </label>
-          <p class="hint">
-            Lets permitted viewer profiles browse external Python extension repositories
-            and stream through LiteJelly's server proxy. Toggle changes use the Save bar when modified.
-          </p>
-        </div>
-        <div class="field check">
-          <label>
-            <input type="checkbox" id="extensions_allow_nsfw" name="extensions_allow_nsfw">
-            Allow 18+ extensions
+          <label class="toggle-row" for="extensions_allow_nsfw">
+            <span class="toggle-copy">
+              <span class="toggle-title">Allow 18+ extensions</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="extensions_allow_nsfw" name="extensions_allow_nsfw">
           </label>
         </div>
-        <h3 class="ext-subhead">Optional Python packages</h3>
+        <h4 class="sub-title">Optional Python packages</h4>
         <div id="ext-deps-list" class="ext-deps-list"></div>
       </section>
 
       <section class="card">
-        <div class="ext-card-title-row">
-          <h2>Installed extensions</h2>
-          <span class="ext-save-note">Access &amp; settings save per card</span>
+        <div class="card-head">
+          <div>
+            <h3>Installed extensions</h3>
+            <p class="card-desc">Toggle sources, viewer permissions, and mirror settings. New accounts start without access until granted here.</p>
+          </div>
+          <span class="scope-pill is-instant">Saves per card</span>
         </div>
-        <p class="hint lead">
-          Manage enabled state, viewer permissions, and extension settings (such as site mirrors)
-          for each installed source. New viewer accounts created later start with no access until granted here.
-        </p>
         <div id="ext-installed-status" class="save-status" role="status"></div>
         <div id="ext-installed-list" class="ext-list"></div>
       </section>
 
       <section class="card">
-        <h2>Repositories &amp; packages</h2>
+        <div class="card-head">
+          <div>
+            <h3>Repositories &amp; packages</h3>
+            <p class="card-desc">Connect a <code>repo.json</code> index to browse and install packages.</p>
+          </div>
+        </div>
         <div class="ext-repo-grid">
           <div class="field">
             <label for="ext-repo-url">Repository index URL (<code>repo.json</code>)</label>
@@ -880,12 +936,12 @@
           <span id="ext-repo-status" class="save-status" role="status"></span>
         </div>
 
-        <h3 class="ext-subhead">Connected repositories</h3>
+        <h4 class="sub-title">Connected repositories</h4>
         <div id="ext-repo-list" class="ext-list"></div>
 
         <div id="ext-install-access-wrap">
           <div class="ext-section-head">
-            <h3 class="ext-subhead" style="margin:0;">Default access for newly installed extensions</h3>
+            <h4 class="sub-title no-margin">Default access for newly installed extensions</h4>
             <div class="ext-quick-links">
               <button type="button" class="ext-link-btn" id="ext-install-all">Select all</button>
               <button type="button" class="ext-link-btn" id="ext-install-none">None</button>
@@ -895,29 +951,34 @@
         </div>
 
         <div id="ext-available-wrap">
-          <h3 class="ext-subhead">Available packages</h3>
+          <h4 class="sub-title">Available packages</h4>
           <div id="ext-install-status" class="save-status" role="status"></div>
           <div id="ext-available-list" class="ext-list"></div>
         </div>
       </section>
 
       <section class="card">
-        <h2>Install from file or custom feed</h2>
-        <div class="ext-subsection">
-          <h3>Sideload extension archive</h3>
+        <div class="card-head">
+          <div>
+            <h3>Install from file or custom feed</h3>
+            <p class="card-desc">Sideload a local bundle or attach an HTTPS M3U / JSON playlist.</p>
+          </div>
+        </div>
+        <div class="subsection">
+          <h4 class="sub-title">Sideload extension archive</h4>
           <p class="hint">Upload a <code>.zip</code> or <code>.ljext</code> bundle containing <code>manifest.json</code> and your source module.</p>
           <div class="field">
             <label for="ext-zip-file">Extension archive (<code>.zip</code> / <code>.ljext</code>)</label>
             <input type="file" id="ext-zip-file" class="ext-file-input" accept=".zip,.ljext">
           </div>
           <div class="actions">
-            <button type="button" class="btn primary" id="ext-zip-install">Install uploaded bundle</button>
+            <button type="button" class="btn" id="ext-zip-install">Install uploaded bundle</button>
             <span id="ext-zip-status" class="save-status" role="status"></span>
           </div>
         </div>
 
-        <div class="ext-subsection">
-          <h3>Custom M3U / JSON feed</h3>
+        <div class="subsection">
+          <h4 class="sub-title">Custom M3U / JSON feed</h4>
           <p class="hint">Add an HTTPS playlist or catalog JSON feed without writing Python.</p>
           <div class="ext-repo-grid">
             <div class="field">
@@ -939,159 +1000,166 @@
 
     <!-- Playback -->
     <div class="panel" id="panel-playback" role="tabpanel" hidden>
-      <section class="card">
+      <div class="panel-head">
         <h2>Playback</h2>
-        <div class="field check">
-          <label>
-            <input type="checkbox" id="allow_hevc_direct" name="allow_hevc_direct">
-            Allow HEVC direct play
-          </label>
-          <p class="hint">
-            Turn this on only if your TV decodes HEVC. When off, HEVC is
-            re-encoded to H.264, which costs CPU but plays anywhere.
-          </p>
-        </div>
-        <div class="field">
-          <label for="tc_resolution">Default quality when transcoding</label>
-          <select id="tc_resolution" name="resolution">
-            <option value="1920x1080">1080p</option>
-            <option value="1280x720">720p</option>
-            <option value="854x480">480p</option>
-            <option value="640x360">360p</option>
-          </select>
-          <p class="hint">
-            Never upscales; smaller sources keep their own size. Viewers can
-            still pick a different quality while watching.
-          </p>
-        </div>
-      </section>
+        <p class="panel-sub">Configure direct play, HLS streaming, transcoding, and scrub previews.</p>
+      </div>
 
       <section class="card">
-        <h2>HLS Streaming &amp; Cache</h2>
-        <div class="field check">
-          <label>
-            <input type="checkbox" id="hls_enabled" name="hls_enabled">
-            Segmented HLS streaming (Recommended)
-          </label>
-          <p class="hint">
-            Streams remuxed and transcoded videos as continuous 4 s chunks so network
-            stalls and internal reconnects stay locked in sync. Direct Play stays unchanged.
-          </p>
+        <div class="card-head">
+          <div>
+            <h3>Direct play &amp; streaming</h3>
+            <p class="card-desc">Choose when LiteJelly copies streams directly versus segmenting or re-encoding.</p>
+          </div>
         </div>
-        <div class="field">
-          <label for="hls_max_cache_mb">HLS stream cache limit (MB)</label>
-          <input type="number" id="hls_max_cache_mb" name="hls_max_cache_mb" min="128" max="102400">
-          <p class="hint">
-            Oldest inactive streams and old segments behind the playhead are automatically
-            deleted so HLS segments never exceed this disk allocation.
-          </p>
+        <div class="toggle-group">
+          <label class="toggle-row" for="hls_enabled">
+            <span class="toggle-copy">
+              <span class="toggle-title">Segmented HLS streaming (Recommended)</span>
+              <span class="toggle-desc">Streams remuxed and transcoded videos as 4 s chunks so network stalls stay locked in sync.</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="hls_enabled" name="hls_enabled">
+          </label>
+          <label class="toggle-row" for="allow_hevc_direct">
+            <span class="toggle-copy">
+              <span class="toggle-title">Allow HEVC direct play</span>
+              <span class="toggle-desc">Enable only if your TV decodes HEVC. When off, HEVC re-encodes to H.264 for broad compatibility.</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="allow_hevc_direct" name="allow_hevc_direct">
+          </label>
+          <label class="toggle-row" for="auto_deinterlace">
+            <span class="toggle-copy">
+              <span class="toggle-title">Auto-deinterlace interlaced video</span>
+              <span class="toggle-desc">Forces a transcode with deinterlacing when interlaced frames are detected (useful for older TV/DVD rips).</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="auto_deinterlace" name="auto_deinterlace">
+          </label>
+        </div>
+        <hr class="card-sep">
+        <div class="form-grid">
+          <div class="field">
+            <label for="tc_resolution">Default transcode quality</label>
+            <select id="tc_resolution" name="resolution">
+              <option value="1920x1080">1080p</option>
+              <option value="1280x720">720p</option>
+              <option value="854x480">480p</option>
+              <option value="640x360">360p</option>
+            </select>
+            <p class="hint">Never upscales. Viewers can override quality while watching.</p>
+          </div>
+          <div class="field">
+            <label for="hls_max_cache_mb">HLS cache limit (MB)</label>
+            <input type="number" id="hls_max_cache_mb" name="hls_max_cache_mb" class="mono-input" min="128" max="102400">
+            <p class="hint" id="hls-cache-usage">Usage: —</p>
+          </div>
         </div>
         <div class="actions">
           <button type="button" class="btn" id="hls-clear">Clear HLS cache</button>
           <span id="hls-status" class="save-status" role="status"></span>
         </div>
-        <p class="hint" id="hls-cache-usage">Usage: —</p>
       </section>
 
       <section class="card">
-        <h2>Recent playback fallbacks</h2>
-        <p class="hint">
-          In-memory summary of the last 50 automatic playback fallbacks (cleared on restart;
-          no personal info, IP addresses, or file paths are stored).
-        </p>
-        <div class="actions">
-          <button type="button" class="btn" id="diag-refresh">Refresh</button>
-          <button type="button" class="btn" id="diag-clear">Clear list</button>
-          <span id="diag-status" class="save-status" role="status"></span>
+        <div class="card-head">
+          <div>
+            <h3>Encoder &amp; transcoding</h3>
+            <p class="card-desc">Hardware isn't always faster than CPU — run the benchmark before switching.</p>
+          </div>
         </div>
-        <div id="diag-list" class="hint">No fallbacks recorded.</div>
-      </section>
-
-      <section class="card">
-        <h2>Encoder</h2>
-        <div class="field">
-          <label for="tc_hwaccel">Use hardware for encoding</label>
-          <select id="tc_hwaccel" name="hwaccel"></select>
-          <p class="hint">
-            Hardware is not automatically faster: on one laptop the software
-            encoder beat Quick Sync, 7.2x against 5.4x. Test before trusting
-            it. Auto measures once in the background and keeps the quickest.
-          </p>
+        <div class="form-grid">
+          <div class="field">
+            <label for="tc_hwaccel">Hardware acceleration</label>
+            <select id="tc_hwaccel" name="hwaccel"></select>
+          </div>
+          <div class="field">
+            <label for="tc_preset">Encoding preset</label>
+            <select id="tc_preset" name="preset"></select>
+            <p class="hint">Slower presets look better at the same bitrate.</p>
+          </div>
+          <div class="field">
+            <label for="tc_video_codec">Video codec</label>
+            <input type="text" id="tc_video_codec" name="video_codec" class="mono-input" placeholder="libx264">
+          </div>
+          <div class="field">
+            <label for="tc_audio_codec">Audio codec</label>
+            <input type="text" id="tc_audio_codec" name="audio_codec" class="mono-input" placeholder="aac">
+          </div>
+          <div class="field">
+            <label for="tc_crf">CRF quality</label>
+            <input type="number" id="tc_crf" name="crf" class="mono-input" min="0" max="51">
+            <p class="hint">Lower is sharper. 18–24 is the sweet spot.</p>
+          </div>
+          <div class="field">
+            <label for="tc_max_concurrent">Concurrent transcodes</label>
+            <input type="number" id="tc_max_concurrent" name="max_concurrent" class="mono-input" min="1" max="16">
+          </div>
+          <div class="field">
+            <label for="tc_max_video_bitrate">Max video bitrate</label>
+            <input type="text" id="tc_max_video_bitrate" name="max_video_bitrate" class="mono-input" placeholder="3000k">
+          </div>
+          <div class="field">
+            <label for="tc_audio_bitrate">Audio bitrate</label>
+            <input type="text" id="tc_audio_bitrate" name="audio_bitrate" class="mono-input" placeholder="160k">
+          </div>
         </div>
         <div class="actions">
           <button type="button" class="btn" id="encoder-test">Test this encoder</button>
           <span id="encoder-status" class="save-status" role="status"></span>
         </div>
-        <p class="hint">
-          The test encodes ten seconds of test pattern and reports how many
-          times faster than real time it managed. Anything under about 1.5x
-          will struggle to keep up with playback.
-        </p>
       </section>
 
       <section class="card">
-        <h2>Scrub previews</h2>
-        <div class="field check">
-          <label>
-            <input type="checkbox" id="trickplay" name="trickplay">
-            Show a picture while seeking
+        <div class="card-head">
+          <div>
+            <h3>Scrub previews</h3>
+            <p class="card-desc">Thumbnail sprite sheets built in the background on first play (~224 KB for a 24 min episode).</p>
+          </div>
+        </div>
+        <div class="toggle-group">
+          <label class="toggle-row" for="trickplay">
+            <span class="toggle-copy">
+              <span class="toggle-title">Show a preview picture while seeking</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="trickplay" name="trickplay">
           </label>
-          <p class="hint">
-            One sheet of small frames is built per file the first time it is
-            played, in the background. Measured on a desktop: about seven
-            seconds and 224 KB for a 24 minute episode.
-          </p>
         </div>
         <div class="field">
           <label for="trickplay_interval">Seconds between preview frames</label>
-          <input type="number" id="trickplay_interval" name="trickplay_interval"
-                 min="2" max="120">
-          <p class="hint">
-            Smaller means a finer preview and a larger sheet. Existing sheets
-            are rebuilt on next play after a change.
-          </p>
+          <input type="number" id="trickplay_interval" name="trickplay_interval" class="mono-input" min="2" max="120">
+          <p class="hint">Smaller values give finer previews and larger sprite sheets.</p>
         </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h3>Recent playback fallbacks</h3>
+            <p class="card-desc">Last 50 automatic fallbacks kept in memory (cleared on restart; no IPs or file paths stored).</p>
+          </div>
+          <div class="head-actions">
+            <button type="button" class="btn btn-compact" id="diag-refresh">Refresh</button>
+            <button type="button" class="btn btn-compact" id="diag-clear">Clear list</button>
+          </div>
+        </div>
+        <span id="diag-status" class="save-status" role="status"></span>
+        <div id="diag-list" class="hint">No fallbacks recorded.</div>
       </section>
     </div>
 
     <!-- Logs -->
     <div class="panel" id="panel-logs" role="tabpanel" hidden>
-      <section class="card">
-        <h2>Detail level</h2>
-        <div class="field">
-          <label for="log_verbosity">Record</label>
-          <select id="log_verbosity" name="log_verbosity">
-            <option value="info">Normal — activity, warnings and errors</option>
-            <option value="debug">Debug — plus diagnostic detail</option>
-            <option value="trace">Trace — everything, very noisy</option>
-          </select>
-          <p class="hint">
-            Warnings and errors are always recorded. Debug and trace are for
-            chasing a specific problem; leave them off for day-to-day use.
-            Takes effect immediately.
-          </p>
-        </div>
-        <div class="field check">
-          <label>
-            <input type="checkbox" id="log_to_file" name="log_to_file">
-            Write logs to a file
-          </label>
-          <p class="hint" id="log-path">Restart required to start or stop the file.</p>
-        </div>
-        <div class="field check">
-          <label>
-            <input type="checkbox" id="log_to_console" name="log_to_console">
-            Also print logs to the terminal
-          </label>
-          <p class="hint">
-            Off by default so the terminal stays quiet. Warnings and errors are
-            printed either way. Takes effect immediately.
-          </p>
-        </div>
-      </section>
+      <div class="panel-head">
+        <h2>Logs</h2>
+        <p class="panel-sub">Inspect recent server activity and configure log detail and rotation.</p>
+      </div>
 
       <section class="card">
-        <h2>Recent logs</h2>
+        <div class="card-head">
+          <div>
+            <h3>Recent logs</h3>
+            <p class="card-desc">Live tail of the server log buffer.</p>
+          </div>
+        </div>
         <div class="log-tools">
           <label class="inline-field">
             <span>Show</span>
@@ -1120,109 +1188,123 @@
         <pre class="log-view" id="log-view" tabindex="0" aria-live="off"></pre>
         <p class="hint" id="log-meta"></p>
       </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h3>Logging &amp; rotation</h3>
+            <p class="card-desc">Warnings and errors are always recorded. Debug and trace are best kept for troubleshooting.</p>
+          </div>
+        </div>
+        <div class="field">
+          <label for="log_verbosity">Detail level</label>
+          <select id="log_verbosity" name="log_verbosity">
+            <option value="info">Normal — activity, warnings and errors</option>
+            <option value="debug">Debug — plus diagnostic detail</option>
+            <option value="trace">Trace — everything, very noisy</option>
+          </select>
+        </div>
+        <div class="toggle-group">
+          <label class="toggle-row" for="log_to_file">
+            <span class="toggle-copy">
+              <span class="toggle-title">Write logs to a file <span class="label-badge">Restart</span></span>
+              <span class="toggle-desc" id="log-path">Restart required to start or stop the file.</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="log_to_file" name="log_to_file">
+          </label>
+          <label class="toggle-row" for="log_to_console">
+            <span class="toggle-copy">
+              <span class="toggle-title">Also print logs to the terminal</span>
+              <span class="toggle-desc">Off by default so the terminal stays quiet. Takes effect immediately.</span>
+            </span>
+            <input type="checkbox" class="toggle-input" id="log_to_console" name="log_to_console">
+          </label>
+        </div>
+        <hr class="card-sep">
+        <div class="form-grid">
+          <div class="field">
+            <label for="log_max_mb">Rotate at (MB) <span class="label-badge">Restart</span></label>
+            <input type="number" id="log_max_mb" name="log_max_mb" class="mono-input" min="1" max="512">
+          </div>
+          <div class="field">
+            <label for="log_backups">Old files to keep <span class="label-badge">Restart</span></label>
+            <input type="number" id="log_backups" name="log_backups" class="mono-input" min="0" max="20">
+            <p class="hint">0 discards the log once it fills.</p>
+          </div>
+        </div>
+      </section>
     </div>
 
     <!-- Advanced -->
     <div class="panel" id="panel-advanced" role="tabpanel" hidden>
-      <p class="hint lead">
-        The defaults suit most setups. Change these only if you are working
-        around a specific problem.
-      </p>
+      <div class="panel-head">
+        <h2>Advanced</h2>
+        <p class="panel-sub">Tune memory buffers, disk cache budgets, and external media binaries.</p>
+      </div>
 
       <section class="card">
-        <h2>Transcoding</h2>
-        <div class="row">
-          <div class="field">
-            <label for="tc_preset">x264 preset</label>
-            <select id="tc_preset" name="preset"></select>
-            <p class="hint">Slower presets look better at the same bitrate.</p>
-          </div>
-          <div class="field">
-            <label for="tc_crf">CRF</label>
-            <input type="number" id="tc_crf" name="crf" min="0" max="51">
-            <p class="hint">Lower is better quality. 18–24 is the useful range.</p>
+        <div class="card-head">
+          <div>
+            <h3>Buffers &amp; cache budgets</h3>
+            <p class="card-desc">Defaults suit most setups. Adjust only for slow networks or tight storage.</p>
           </div>
         </div>
-        <div class="row">
+        <div class="form-grid form-grid-3">
           <div class="field">
-            <label for="tc_max_video_bitrate">Max video bitrate</label>
-            <input type="text" id="tc_max_video_bitrate" name="max_video_bitrate" placeholder="3000k">
+            <label for="stream_buffer_mb">Stream buffer (MB)</label>
+            <input type="number" id="stream_buffer_mb" name="stream_buffer_mb" class="mono-input" min="1" max="512">
+            <p class="hint">Read-ahead per active transcode.</p>
           </div>
           <div class="field">
-            <label for="tc_audio_bitrate">Audio bitrate</label>
-            <input type="text" id="tc_audio_bitrate" name="audio_bitrate" placeholder="160k">
-          </div>
-        </div>
-        <div class="row">
-          <div class="field">
-            <label for="tc_max_concurrent">Concurrent transcodes</label>
-            <input type="number" id="tc_max_concurrent" name="max_concurrent" min="1" max="16">
-            <p class="hint">Each one costs a large slice of CPU.</p>
+            <label for="max_cache_mb">Thumbnail cache (MB)</label>
+            <input type="number" id="max_cache_mb" name="max_cache_mb" class="mono-input" min="64" max="65536">
+            <p class="hint">Thumbnails &amp; trickplay sprites.</p>
           </div>
           <div class="field">
-            <label for="thumbnail_workers">Thumbnail workers</label>
-            <input type="number" id="thumbnail_workers" name="thumbnail_workers" min="1" max="16">
+            <label for="image_max_cache_mb">Artwork cache (MB)</label>
+            <input type="number" id="image_max_cache_mb" name="image_max_cache_mb" class="mono-input" min="32" max="16384">
+            <p class="hint" id="image-cache-usage">Usage: —</p>
           </div>
-        </div>
-      </section>
-
-      <section class="card">
-        <h2>Streaming</h2>
-        <div class="field">
-          <label for="stream_buffer_mb">Stream buffer (MB)</label>
-          <input type="number" id="stream_buffer_mb" name="stream_buffer_mb" min="1" max="512">
-          <p class="hint">
-            Read-ahead held in memory per active transcode. Raise it if playback
-            stutters on a slow network; lower it on a memory-constrained device.
-          </p>
-        </div>
-        <div class="field">
-          <label for="max_cache_mb">Thumbnail &amp; preview cache budget (MB)</label>
-          <input type="number" id="max_cache_mb" name="max_cache_mb" min="64" max="65536">
-          <p class="hint">
-            Oldest generated thumbnails and trickplay sheets are evicted once cache exceeds this limit.
-          </p>
-        </div>
-        <div class="field">
-          <label for="image_max_cache_mb">Optimized artwork cache limit (MB)</label>
-          <input type="number" id="image_max_cache_mb" name="image_max_cache_mb" min="32" max="16384">
-          <p class="hint">
-            Resized WebP posters, backdrops, and cast avatars cached on disk when Pillow is installed.
-          </p>
         </div>
         <div class="actions">
           <button type="button" class="btn" id="image-cache-clear">Clear image cache</button>
           <span id="image-cache-status" class="save-status" role="status"></span>
         </div>
-        <p class="hint" id="image-cache-usage">Usage: —</p>
       </section>
 
       <section class="card">
-        <h2>Log file</h2>
-        <div class="row">
+        <div class="card-head">
+          <div>
+            <h3>Media binaries</h3>
+            <p class="card-desc">Leave blank to auto-detect next to the app, then <code>bin/</code>, then <code>PATH</code>.</p>
+          </div>
+        </div>
+        <div class="form-grid">
           <div class="field">
-            <label for="log_max_mb">Rotate at (MB)</label>
-            <input type="number" id="log_max_mb" name="log_max_mb" min="1" max="512">
+            <label for="ffmpeg_path">ffmpeg path</label>
+            <input type="text" id="ffmpeg_path" name="ffmpeg_path" class="mono-input" placeholder="Auto-detect">
           </div>
           <div class="field">
-            <label for="log_backups">Old files to keep</label>
-            <input type="number" id="log_backups" name="log_backups" min="0" max="20">
-            <p class="hint">Restart required. 0 discards the log once it fills.</p>
+            <label for="ffprobe_path">ffprobe path</label>
+            <input type="text" id="ffprobe_path" name="ffprobe_path" class="mono-input" placeholder="Auto-detect">
           </div>
         </div>
       </section>
 
-      <section class="card">
-        <h2>ffmpeg</h2>
-        <div class="field">
-          <label for="ffmpeg_path">ffmpeg path</label>
-          <input type="text" id="ffmpeg_path" name="ffmpeg_path" placeholder="Auto-detect">
+      <section class="card card-muted">
+        <div class="card-head">
+          <div>
+            <h3>Startup-only security options (<code>config.json</code>)</h3>
+            <p class="card-desc">Intentionally kept out of the web panel so a browser session cannot alter TLS keys or trusted proxies.</p>
+          </div>
+          <span class="scope-pill">File only</span>
         </div>
-        <div class="field">
-          <label for="ffprobe_path">ffprobe path</label>
-          <input type="text" id="ffprobe_path" name="ffprobe_path" placeholder="Auto-detect">
-          <p class="hint">Leave both empty to search next to the app, then bin/, then PATH.</p>
-        </div>
+        <p class="hint">
+          Optional keys in your git-ignored <code>config.json</code>:
+          <code>trusted_hosts</code> (custom domains for Host check),
+          <code>trusted_proxies</code> (IPs/CIDRs for <code>X-Forwarded-Proto</code>),
+          <code>tls_cert</code>, and <code>tls_key</code> (PEM files for HTTPS).
+        </p>
       </section>
     </div>
 

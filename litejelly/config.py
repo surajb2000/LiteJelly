@@ -164,6 +164,7 @@ class Config:
             "hls_enabled": self.hls_enabled,
             "hls_max_cache_mb": self.hls_max_cache_mb,
             "allow_hevc_direct": self.allow_hevc_direct,
+            "auto_deinterlace": self.auto_deinterlace,
             "trickplay": self.trickplay,
             "trickplay_interval": self.trickplay_interval,
             "online_metadata": self.online_metadata,

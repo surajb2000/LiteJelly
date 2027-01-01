@@ -533,6 +533,7 @@
     ['hls_enabled', true],
     ['mdns_enabled', true],
     ['allow_hevc_direct', false],
+    ['auto_deinterlace', false],
     ['trickplay', true],
     ['online_metadata', false],
     ['allow_viewer_identify', true],
@@ -563,7 +564,7 @@
     bar.classList.toggle('is-dirty', dirty);
     var onExt = $('panel-extensions') && !$('panel-extensions').hidden;
     bar.hidden = onExt && !dirty;
-    text(hint, dirty ? 'Unsaved runtime changes' : 'Saves form fields above');
+    text(hint, dirty ? 'Unsaved changes — press Save settings to apply' : 'All changes saved');
   }
 
   function fillForm(settings) {
@@ -589,6 +590,8 @@
     var tc = settings.transcode || {};
     fillSelect($('tc_preset'), state.presets, tc.preset);
     fillSelect($('tc_hwaccel'), state.hwaccels, tc.hwaccel || 'none');
+    $('tc_video_codec').value = tc.video_codec || 'libx264';
+    $('tc_audio_codec').value = tc.audio_codec || 'aac';
     $('tc_crf').value = tc.crf == null ? '' : tc.crf;
     $('tc_max_concurrent').value = tc.max_concurrent == null ? '' : tc.max_concurrent;
     $('tc_max_video_bitrate').value = tc.max_video_bitrate || '';
@@ -631,6 +634,8 @@
     var payload = {
       media_dirs: readDirs(),
       transcode: {
+        video_codec: $('tc_video_codec').value.trim(),
+        audio_codec: $('tc_audio_codec').value.trim(),
         preset: $('tc_preset').value,
         hwaccel: $('tc_hwaccel').value,
         resolution: $('tc_resolution').value.trim(),

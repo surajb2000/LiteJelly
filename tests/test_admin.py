@@ -250,6 +250,19 @@ class RestartRequiredTests(unittest.TestCase):
         self.assertIn('id="card-profiles"', admin_html)
         self.assertIn("function syncProfilesCard()", admin_js)
 
+    def test_auto_deinterlace_and_codecs_exposed_in_admin_config(self):
+        from litejelly.config import Config
+        clean, errors = settings.validate({
+            "auto_deinterlace": True,
+            "transcode": {"video_codec": "libx265", "audio_codec": "libopus"},
+        })
+        self.assertEqual(errors, [])
+        self.assertTrue(clean["auto_deinterlace"])
+        self.assertEqual(clean["transcode"]["video_codec"], "libx265")
+        self.assertEqual(clean["transcode"]["audio_codec"], "libopus")
+        cfg = Config(auto_deinterlace=True)
+        self.assertTrue(cfg.to_admin_dict()["auto_deinterlace"])
+
     def test_admin_tab_order_has_general_first_and_dedicated_users_and_integrations(self):
         import re
         static_dir = Path(__file__).resolve().parent.parent / "static"
