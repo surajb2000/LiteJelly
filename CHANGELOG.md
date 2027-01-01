@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.24.5 — 2027-01-01
+- [Improvement] Moved Admin account editing, database backup sensitive-section options (now with Select all / Unselect all), OpenSubtitles configuration, Add repository, and Add custom feed into clean focused modals to reduce clutter across Admin settings.
+- [Improvement] Simplified the mDNS status display under Admin → General by removing the inline IP address list.
+- [Improvement] Moved Forget this show next to the show selector in Admin → Library → Metadata cache so Clear everything stands clearly on its own as a global action.
+- [Improvement] Placed Choose File and Install uploaded bundle side by side on one row in Admin → Extensions and removed the redundant upload hint text.
+
 ## 0.24.4 — 2027-01-01
 - [Improvement] Redesigned the Admin sidebar into a full-height left-edge rail with the LiteJelly logo and a clean panel toggle icon at the top, removing the wasted left margin and redundant desktop top bar.
 - [Improvement] Moved Sign out to the bottom of the Admin sidebar and moved Back to library into the bottom Save settings bar.

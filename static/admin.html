@@ -310,46 +310,9 @@
             <h3>Admin account</h3>
             <p class="card-desc">Protects these settings from every device on the network. Changing this signs out other devices.</p>
           </div>
-          <span class="scope-pill is-instant">Saves immediately</span>
-        </div>
-        <div id="account-fields">
-          <div class="toggle-group">
-            <div class="setting-row">
-              <label class="toggle-copy" for="acct-username">
-                <span class="toggle-title">Username</span>
-              </label>
-              <div class="setting-control setting-control-wide">
-                <input type="text" id="acct-username" autocomplete="username" spellcheck="false">
-              </div>
-            </div>
-            <div class="setting-row">
-              <label class="toggle-copy" for="acct-current">
-                <span class="toggle-title">Current password</span>
-              </label>
-              <div class="setting-control setting-control-wide">
-                <input type="password" id="acct-current" autocomplete="current-password">
-              </div>
-            </div>
-            <div class="setting-row">
-              <label class="toggle-copy" for="acct-new">
-                <span class="toggle-title">New password</span>
-              </label>
-              <div class="setting-control setting-control-wide">
-                <input type="password" id="acct-new" autocomplete="new-password">
-              </div>
-            </div>
-            <div class="setting-row">
-              <label class="toggle-copy" for="acct-confirm">
-                <span class="toggle-title">Confirm new password</span>
-              </label>
-              <div class="setting-control setting-control-wide">
-                <input type="password" id="acct-confirm" autocomplete="new-password">
-              </div>
-            </div>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn" id="acct-save">Update account</button>
-            <span id="acct-status" class="save-status" role="status"></span>
+          <div class="head-actions">
+            <span class="scope-pill is-instant">Saves immediately</span>
+            <button type="button" class="btn" id="acct-modal-open">Update account</button>
           </div>
         </div>
       </section>
@@ -378,15 +341,8 @@
             Includes watch history, viewer accounts, profiles, playlists, book bookmarks, and tracker links.
             Exports are <strong>redacted by default</strong> so they are safe to share. A safety copy is saved before restoring.
           </p>
-          <div class="check-grid">
-            <label class="check-pill" for="db-inc-sessions"><input type="checkbox" id="db-inc-sessions"><span>Include active login sessions</span></label>
-            <label class="check-pill" for="db-inc-passwords"><input type="checkbox" id="db-inc-passwords"><span>Include account password hashes</span></label>
-            <label class="check-pill" for="db-inc-trackers"><input type="checkbox" id="db-inc-trackers"><span>Include tracker accounts &amp; API credentials</span></label>
-            <label class="check-pill" for="db-inc-ext-secrets"><input type="checkbox" id="db-inc-ext-secrets"><span>Include secret fields in extension settings</span></label>
-          </div>
           <div class="actions">
-            <button type="button" class="btn" id="db-export">Download redacted backup</button>
-            <button type="button" class="btn" id="db-export-full">Download full backup</button>
+            <button type="button" class="btn" id="db-backup-open">Download backup</button>
             <button type="button" class="btn" id="db-import">Restore database</button>
             <input type="file" id="db-file" accept=".db,.sqlite,.sqlite3,application/x-sqlite3" hidden>
             <span id="db-backup-status" class="save-status" role="status"></span>
@@ -601,14 +557,15 @@
           <div class="setting-row">
             <label class="toggle-copy" for="meta-show">
               <span class="toggle-title">Refresh one show</span>
+              <span class="toggle-desc">Forgets cached metadata for only the selected show.</span>
             </label>
-            <div class="setting-control setting-control-wide">
+            <div class="setting-control setting-control-stack">
+              <button type="button" class="btn setting-action-btn" id="meta-forget">Forget this show</button>
               <select id="meta-show"></select>
             </div>
           </div>
         </div>
         <div class="actions">
-          <button type="button" class="btn" id="meta-forget">Forget this show</button>
           <button type="button" class="btn danger" id="meta-clear">Clear everything</button>
           <span id="meta-status" class="save-status" role="status"></span>
         </div>
@@ -830,45 +787,14 @@
             <h3>OpenSubtitles</h3>
             <p class="card-desc">Stored in <code>opensubtitles.json</code> so exporting settings never carries your password.</p>
           </div>
-          <span class="scope-pill is-instant">Saves immediately</span>
+          <div class="head-actions">
+            <span class="scope-pill is-instant">Saves immediately</span>
+            <button type="button" class="btn" id="os-modal-open">Configure</button>
+          </div>
         </div>
         <dl class="status-grid status-compact">
           <div class="status-cell"><dt>Status</dt><dd id="os-state">—</dd></div>
         </dl>
-        <div class="toggle-group">
-          <div class="setting-row">
-            <label class="toggle-copy" for="os_api_key">
-              <span class="toggle-title">API key</span>
-            </label>
-            <div class="setting-control setting-control-wide">
-              <input type="password" id="os_api_key" autocomplete="off"
-                     placeholder="Leave blank to keep the saved one">
-            </div>
-          </div>
-          <div class="setting-row">
-            <label class="toggle-copy" for="os_username">
-              <span class="toggle-title">Username</span>
-            </label>
-            <div class="setting-control setting-control-wide">
-              <input type="text" id="os_username" autocomplete="off">
-            </div>
-          </div>
-          <div class="setting-row">
-            <label class="toggle-copy" for="os_password">
-              <span class="toggle-title">Password</span>
-            </label>
-            <div class="setting-control setting-control-wide">
-              <input type="password" id="os_password" autocomplete="new-password"
-                     placeholder="Leave blank to keep the saved one">
-            </div>
-          </div>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn" id="os-save">Save</button>
-          <button type="button" class="btn" id="os-test">Test sign-in</button>
-          <button type="button" class="btn danger" id="os-forget">Forget credentials</button>
-          <span id="os-status" class="save-status" role="status"></span>
-        </div>
       </section>
     </div>
 
@@ -920,28 +846,7 @@
             <h3>Repositories &amp; packages</h3>
             <p class="card-desc">Connect a <code>repo.json</code> index to browse and install packages.</p>
           </div>
-        </div>
-        <div class="toggle-group">
-          <div class="setting-row">
-            <label class="toggle-copy" for="ext-repo-url">
-              <span class="toggle-title">Repository index URL (<code>repo.json</code>)</span>
-            </label>
-            <div class="setting-control setting-control-wide">
-              <input type="url" id="ext-repo-url" placeholder="https://example.com/repo.json" spellcheck="false">
-            </div>
-          </div>
-          <div class="setting-row">
-            <label class="toggle-copy" for="ext-repo-name">
-              <span class="toggle-title">Label (optional)</span>
-            </label>
-            <div class="setting-control setting-control-wide">
-              <input type="text" id="ext-repo-name" placeholder="My Extensions Repo" maxlength="64">
-            </div>
-          </div>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn primary" id="ext-repo-add">Add &amp; sync repo</button>
-          <span id="ext-repo-status" class="save-status" role="status"></span>
+          <button type="button" class="btn primary" id="ext-repo-open">Add repository</button>
         </div>
 
         <h4 class="sub-title">Connected repositories</h4>
@@ -974,41 +879,20 @@
         </div>
         <div class="subsection">
           <h4 class="sub-title">Sideload extension archive</h4>
-          <p class="hint">Upload a <code>.zip</code> or <code>.ljext</code> bundle containing <code>manifest.json</code> and your source module.</p>
-          <div class="field">
-            <label for="ext-zip-file">Extension archive (<code>.zip</code> / <code>.ljext</code>)</label>
-            <input type="file" id="ext-zip-file" class="ext-file-input" accept=".zip,.ljext">
-          </div>
-          <div class="actions">
+          <div class="ext-upload-row">
+            <input type="file" id="ext-zip-file" class="ext-file-input" accept=".zip,.ljext" aria-label="Extension archive (.zip or .ljext)">
             <button type="button" class="btn" id="ext-zip-install">Install uploaded bundle</button>
-            <span id="ext-zip-status" class="save-status" role="status"></span>
           </div>
+          <span id="ext-zip-status" class="save-status" role="status"></span>
         </div>
 
         <div class="subsection">
-          <h4 class="sub-title">Custom M3U / JSON feed</h4>
-          <p class="hint">Add an HTTPS playlist or catalog JSON feed without writing Python.</p>
-          <div class="toggle-group">
-            <div class="setting-row">
-              <label class="toggle-copy" for="ext-feed-url">
-                <span class="toggle-title">Feed URL (HTTPS)</span>
-              </label>
-              <div class="setting-control setting-control-wide">
-                <input type="url" id="ext-feed-url" placeholder="https://example.com/playlist.m3u8" spellcheck="false">
-              </div>
+          <div class="card-head">
+            <div>
+              <h4 class="sub-title no-margin">Custom M3U / JSON feed</h4>
+              <p class="hint">Add an HTTPS playlist or catalog JSON feed without writing Python.</p>
             </div>
-            <div class="setting-row">
-              <label class="toggle-copy" for="ext-feed-name">
-                <span class="toggle-title">Display name</span>
-              </label>
-              <div class="setting-control setting-control-wide">
-                <input type="text" id="ext-feed-name" value="Custom M3U / JSON Feed" maxlength="64">
-              </div>
-            </div>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn" id="ext-feed-install">Add custom feed extension</button>
-            <span id="ext-feed-status" class="save-status" role="status"></span>
+            <button type="button" class="btn" id="ext-feed-open">Add custom feed</button>
           </div>
         </div>
       </section>
@@ -1714,6 +1598,212 @@
       <div class="head-actions">
         <button type="button" class="btn primary" id="dir-modal-save">Add folder</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- Update Admin Account modal -->
+<div id="acct-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="acct-modal-title" hidden>
+  <div class="modal-box modal-narrow">
+    <div class="picker-head">
+      <div>
+        <h2 id="acct-modal-title">Update admin account</h2>
+        <p class="hint modal-sub">Changing this signs out other devices.</p>
+      </div>
+      <button type="button" class="btn btn-compact" id="acct-modal-close" aria-label="Close admin account dialog">Close</button>
+    </div>
+    <div id="account-fields">
+      <div class="toggle-group">
+        <div class="setting-row">
+          <label class="toggle-copy" for="acct-username">
+            <span class="toggle-title">Username</span>
+          </label>
+          <div class="setting-control setting-control-wide">
+            <input type="text" id="acct-username" autocomplete="username" spellcheck="false">
+          </div>
+        </div>
+        <div class="setting-row">
+          <label class="toggle-copy" for="acct-current">
+            <span class="toggle-title">Current password</span>
+          </label>
+          <div class="setting-control setting-control-wide">
+            <input type="password" id="acct-current" autocomplete="current-password">
+          </div>
+        </div>
+        <div class="setting-row">
+          <label class="toggle-copy" for="acct-new">
+            <span class="toggle-title">New password</span>
+          </label>
+          <div class="setting-control setting-control-wide">
+            <input type="password" id="acct-new" autocomplete="new-password">
+          </div>
+        </div>
+        <div class="setting-row">
+          <label class="toggle-copy" for="acct-confirm">
+            <span class="toggle-title">Confirm new password</span>
+          </label>
+          <div class="setting-control setting-control-wide">
+            <input type="password" id="acct-confirm" autocomplete="new-password">
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span id="acct-status" class="save-status" role="status"></span>
+        <span class="modal-foot-spacer"></span>
+        <button type="button" class="btn primary" id="acct-save">Update account</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Download Database Backup modal -->
+<div id="db-backup-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="db-backup-modal-title" hidden>
+  <div class="modal-box modal-narrow">
+    <div class="picker-head">
+      <div>
+        <h2 id="db-backup-modal-title">Download database backup</h2>
+        <p class="hint modal-sub">Redacted by default so backups are safe to share.</p>
+      </div>
+      <button type="button" class="btn btn-compact" id="db-backup-close" aria-label="Close database backup dialog">Close</button>
+    </div>
+    <div class="modal-check-head">
+      <span class="ext-section-label">Sensitive sections to include</span>
+      <div class="ext-quick-links">
+        <button type="button" class="ext-link-btn" id="db-inc-all">Select all</button>
+        <button type="button" class="ext-link-btn" id="db-inc-none">Unselect all</button>
+      </div>
+    </div>
+    <div class="check-grid">
+      <label class="check-pill" for="db-inc-sessions"><input type="checkbox" id="db-inc-sessions"><span>Include active login sessions</span></label>
+      <label class="check-pill" for="db-inc-passwords"><input type="checkbox" id="db-inc-passwords"><span>Include account password hashes</span></label>
+      <label class="check-pill" for="db-inc-trackers"><input type="checkbox" id="db-inc-trackers"><span>Include tracker accounts &amp; API credentials</span></label>
+      <label class="check-pill" for="db-inc-ext-secrets"><input type="checkbox" id="db-inc-ext-secrets"><span>Include secret fields in extension settings</span></label>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn" id="db-export-full">Download full backup</button>
+      <span class="modal-foot-spacer"></span>
+      <button type="button" class="btn primary" id="db-export">Download redacted backup</button>
+    </div>
+  </div>
+</div>
+
+<!-- Configure OpenSubtitles modal -->
+<div id="os-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="os-modal-title" hidden>
+  <div class="modal-box modal-narrow">
+    <div class="picker-head">
+      <div>
+        <h2 id="os-modal-title">OpenSubtitles</h2>
+        <p class="hint modal-sub">Credentials are saved separately in <code>opensubtitles.json</code>.</p>
+      </div>
+      <button type="button" class="btn btn-compact" id="os-modal-close" aria-label="Close OpenSubtitles dialog">Close</button>
+    </div>
+    <div class="toggle-group">
+      <div class="setting-row">
+        <label class="toggle-copy" for="os_api_key">
+          <span class="toggle-title">API key</span>
+        </label>
+        <div class="setting-control setting-control-wide">
+          <input type="password" id="os_api_key" autocomplete="off"
+                 placeholder="Leave blank to keep the saved one">
+        </div>
+      </div>
+      <div class="setting-row">
+        <label class="toggle-copy" for="os_username">
+          <span class="toggle-title">Username</span>
+        </label>
+        <div class="setting-control setting-control-wide">
+          <input type="text" id="os_username" autocomplete="off">
+        </div>
+      </div>
+      <div class="setting-row">
+        <label class="toggle-copy" for="os_password">
+          <span class="toggle-title">Password</span>
+        </label>
+        <div class="setting-control setting-control-wide">
+          <input type="password" id="os_password" autocomplete="new-password"
+                 placeholder="Leave blank to keep the saved one">
+        </div>
+      </div>
+    </div>
+    <span id="os-status" class="save-status modal-status-foot" role="status"></span>
+    <div class="modal-foot modal-foot-split">
+      <button type="button" class="btn danger" id="os-forget">Forget credentials</button>
+      <div class="head-actions">
+        <button type="button" class="btn" id="os-test">Test sign-in</button>
+        <button type="button" class="btn primary" id="os-save">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Add Extension Repository modal -->
+<div id="ext-repo-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="ext-repo-modal-title" hidden>
+  <div class="modal-box modal-narrow">
+    <div class="picker-head">
+      <div>
+        <h2 id="ext-repo-modal-title">Add repository</h2>
+        <p class="hint modal-sub">Connect a <code>repo.json</code> index to browse and install packages.</p>
+      </div>
+      <button type="button" class="btn btn-compact" id="ext-repo-close" aria-label="Close add repository dialog">Close</button>
+    </div>
+    <div class="toggle-group">
+      <div class="setting-row">
+        <label class="toggle-copy" for="ext-repo-url">
+          <span class="toggle-title">Repository index URL (<code>repo.json</code>)</span>
+        </label>
+        <div class="setting-control setting-control-wide">
+          <input type="url" id="ext-repo-url" placeholder="https://example.com/repo.json" spellcheck="false">
+        </div>
+      </div>
+      <div class="setting-row">
+        <label class="toggle-copy" for="ext-repo-name">
+          <span class="toggle-title">Label (optional)</span>
+        </label>
+        <div class="setting-control setting-control-wide">
+          <input type="text" id="ext-repo-name" placeholder="My Extensions Repo" maxlength="64">
+        </div>
+      </div>
+    </div>
+    <span id="ext-repo-status" class="save-status modal-status-foot" role="status"></span>
+    <div class="modal-foot">
+      <span class="modal-foot-spacer"></span>
+      <button type="button" class="btn primary" id="ext-repo-add">Add &amp; sync repo</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add Custom M3U / JSON Feed modal -->
+<div id="ext-feed-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="ext-feed-modal-title" hidden>
+  <div class="modal-box modal-narrow">
+    <div class="picker-head">
+      <div>
+        <h2 id="ext-feed-modal-title">Add custom feed</h2>
+        <p class="hint modal-sub">Attach an HTTPS M3U playlist or catalog JSON feed.</p>
+      </div>
+      <button type="button" class="btn btn-compact" id="ext-feed-close" aria-label="Close add custom feed dialog">Close</button>
+    </div>
+    <div class="toggle-group">
+      <div class="setting-row">
+        <label class="toggle-copy" for="ext-feed-url">
+          <span class="toggle-title">Feed URL (HTTPS)</span>
+        </label>
+        <div class="setting-control setting-control-wide">
+          <input type="url" id="ext-feed-url" placeholder="https://example.com/playlist.m3u8" spellcheck="false">
+        </div>
+      </div>
+      <div class="setting-row">
+        <label class="toggle-copy" for="ext-feed-name">
+          <span class="toggle-title">Display name</span>
+        </label>
+        <div class="setting-control setting-control-wide">
+          <input type="text" id="ext-feed-name" value="Custom M3U / JSON Feed" maxlength="64">
+        </div>
+      </div>
+    </div>
+    <span id="ext-feed-status" class="save-status modal-status-foot" role="status"></span>
+    <div class="modal-foot">
+      <span class="modal-foot-spacer"></span>
+      <button type="button" class="btn primary" id="ext-feed-install">Add custom feed extension</button>
     </div>
   </div>
 </div>

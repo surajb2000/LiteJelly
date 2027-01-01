@@ -300,6 +300,8 @@ class AdminKeyTests(unittest.TestCase):
         self.open_admin()
         state = self.page.locator("#os-state")
         expect(state).to_have_text("Saved, not checked yet")
+        self.page.locator("#os-modal-open").click()
+        expect(self.page.locator("#os-modal")).to_be_visible()
         self.page.locator("#os-test").click()
         expect(state).to_have_text("Ready, signed in as viewer")
         self.sign_in_ok = False
@@ -611,11 +613,21 @@ class AdminKeyTests(unittest.TestCase):
 
     def test_db_backup_redacted_default_checkboxes_and_full_confirm(self):
         self.page.goto(ORIGIN + "/admin#advanced")
+        self.page.locator("#db-backup-open").click()
+        expect(self.page.locator("#db-backup-modal")).to_be_visible()
         btn = self.page.locator("#db-export")
         expect(btn).to_be_visible()
         expect(btn).to_have_text("Download redacted backup")
         for cid in ("#db-inc-sessions", "#db-inc-passwords", "#db-inc-trackers", "#db-inc-ext-secrets"):
             expect(self.page.locator(cid)).not_to_be_checked()
+
+        # Select all / Unselect all buttons toggle all checkboxes and label.
+        self.page.locator("#db-inc-all").click()
+        for cid in ("#db-inc-sessions", "#db-inc-passwords", "#db-inc-trackers", "#db-inc-ext-secrets"):
+            expect(self.page.locator(cid)).to_be_checked()
+        expect(btn).to_have_text("Download full backup")
+        self.page.locator("#db-inc-none").click()
+        expect(btn).to_have_text("Download redacted backup")
 
         # Check partial secrets -> button reflects custom backup.
         self.page.locator("#db-inc-passwords").check()

@@ -566,6 +566,51 @@
     pre.textContent = JSON.stringify(obj, null, 2);
   }
 
+  function openSimpleModal(id, focusId) {
+    var modal = $(id);
+    if (!modal) { return; }
+    modal.hidden = false;
+    var f = focusId && $(focusId);
+    if (f) { f.focus(); }
+  }
+
+  function closeSimpleModal(id) {
+    var modal = $(id);
+    if (modal) { modal.hidden = true; }
+  }
+
+  function wireSimpleModal(modalId, openId, closeId, focusId) {
+    var modal = $(modalId);
+    if (!modal) { return; }
+    if ($(openId)) {
+      $(openId).addEventListener('click', function () { openSimpleModal(modalId, focusId); });
+    }
+    if ($(closeId)) {
+      $(closeId).addEventListener('click', function () { closeSimpleModal(modalId); });
+    }
+    modal.addEventListener('click', function (ev) {
+      if (ev.target === modal) { closeSimpleModal(modalId); }
+    });
+  }
+
+  function setAllDbSecretChecks(checked) {
+    for (var i = 0; i < DB_SECRET_CHECKS.length; i++) {
+      var box = $(DB_SECRET_CHECKS[i][0]);
+      if (box) { box.checked = !!checked; }
+    }
+    syncDbExportLabel();
+  }
+
+  var SIMPLE_MODALS = ['acct-modal', 'db-backup-modal', 'os-modal', 'ext-repo-modal', 'ext-feed-modal'];
+
+  function closeAnySimpleModal() {
+    for (var i = 0; i < SIMPLE_MODALS.length; i++) {
+      var el = $(SIMPLE_MODALS[i]);
+      if (el && !el.hidden) { el.hidden = true; return true; }
+    }
+    return false;
+  }
+
   function setSidebarCollapsed(collapsed) {
     var layout = $('settings-layout');
     var btn = $('sidebar-collapse');
@@ -799,7 +844,7 @@
         : ' · ' + mdns.queries + ' lookups, last ' + mdns.last_query_age + 's ago from ' + mdns.last_query_from;
     }
     text($('stat-mdns'), mdns.active
-      ? (mdns.url + (mdns.ips && mdns.ips.length ? ' (' + mdns.ips.join(', ') + ')' : '') + mdnsSeen)
+      ? (mdns.url + mdnsSeen)
       : (mdns.enabled ? ('Unavailable' + (mdns.error ? ' — ' + mdns.error : '')) : 'Disabled'));
     var library = data.library || {};
     text($('stat-videos'), library.count == null ? '—' :
@@ -2983,6 +3028,17 @@
       importSettings(this.files && this.files[0]);
       this.value = '';
     });
+    wireSimpleModal('acct-modal', 'acct-modal-open', 'acct-modal-close', 'acct-current');
+    wireSimpleModal('db-backup-modal', 'db-backup-open', 'db-backup-close', 'db-export');
+    wireSimpleModal('os-modal', 'os-modal-open', 'os-modal-close', 'os_api_key');
+    wireSimpleModal('ext-repo-modal', 'ext-repo-open', 'ext-repo-close', 'ext-repo-url');
+    wireSimpleModal('ext-feed-modal', 'ext-feed-open', 'ext-feed-close', 'ext-feed-url');
+    if ($('db-inc-all')) {
+      $('db-inc-all').addEventListener('click', function () { setAllDbSecretChecks(true); });
+    }
+    if ($('db-inc-none')) {
+      $('db-inc-none').addEventListener('click', function () { setAllDbSecretChecks(false); });
+    }
     $('db-export').addEventListener('click', function () { exportDbBackup(false); });
     if ($('db-export-full')) {
       $('db-export-full').addEventListener('click', function () { exportDbBackup(true); });
@@ -3017,6 +3073,7 @@
     document.addEventListener('keydown', function (event) {
       if (event.key !== 'Escape') { return; }
       if (!$('picker').hidden) { closePicker(); }
+      else if (closeAnySimpleModal()) { /* closed modal */ }
       else if (!$('ext-edit-modal').hidden) { closeExtEditModal(); }
       else if (!$('dir-modal').hidden) { closeDirModal(); }
       else if (!$('unsaved-modal').hidden) { closeUnsavedModal(); }
@@ -3616,6 +3673,7 @@
         $('ext-repo-url').value = '';
         $('ext-repo-name').value = '';
         showStatus('ext-repo-status', 'Synced repository.', 'ok');
+        closeSimpleModal('ext-repo-modal');
         extApplyPayload(result);
       });
     });
@@ -3664,6 +3722,7 @@
       }
       $('ext-feed-url').value = '';
       showStatus('ext-feed-status', 'Added custom feed.', 'ok');
+      closeSimpleModal('ext-feed-modal');
       extApplyPayload(result);
     });
   }

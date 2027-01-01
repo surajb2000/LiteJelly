@@ -247,6 +247,7 @@ class ExtensionsBrowserTests(unittest.TestCase):
         expect(admin_page.locator("#ext-deps-list")).to_contain_text("cryptography")
 
         # Sync mock repo & install demo_source via button
+        admin_page.click("#ext-repo-open")
         admin_page.fill("#ext-repo-url", "https://repo.example.test/index.json")
         admin_page.click("#ext-repo-add")
         expect(admin_page.locator("#ext-available-list")).to_contain_text("Demo Community Source")
