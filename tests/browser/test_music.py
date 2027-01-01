@@ -32,7 +32,6 @@ class MusicBrowserTests(unittest.TestCase):
             port=0,
             host="127.0.0.1",
             media_dirs=[MediaDir(path=str(root / "music"), content_type="music")],
-            require_viewer_login=True,
         )
         cfg.cache_dir.mkdir(parents=True, exist_ok=True)
         self.app = Application(cfg)

@@ -194,7 +194,6 @@ class MusicHttpRoutesTests(unittest.TestCase):
                 MediaDir(path=str(root / "music_a"), content_type="music"),
                 MediaDir(path=str(root / "music_b"), content_type="music"),
             ],
-            require_viewer_login=True,
         )
         cfg.cache_dir.mkdir(parents=True, exist_ok=True)
         self.app = Application(cfg)

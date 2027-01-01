@@ -413,7 +413,6 @@ class RouteTests(unittest.TestCase):
             port=0,
             host="127.0.0.1",
             media_dirs=[MediaDir(path=str(media), content_type="movies")],
-            require_viewer_login=True,
         )
         cfg.cache_dir.mkdir(parents=True, exist_ok=True)
         self.app = Application(cfg)

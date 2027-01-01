@@ -537,7 +537,6 @@
     ['trickplay', true],
     ['online_metadata', false],
     ['allow_viewer_identify', true],
-    ['require_viewer_login', true],
     ['extensions_enabled', true],
     ['extensions_allow_nsfw', false],
     ['auto_scan', true],
@@ -1283,9 +1282,8 @@
 
   function syncProfilesCard() {
     var card = $('card-profiles');
-    var req = $('require_viewer_login');
-    if (!card || !req) { return; }
-    card.hidden = req.checked && state.userCount > 0;
+    if (!card) { return; }
+    card.hidden = state.userCount > 0;
   }
 
   function makeChevronSvg() {
@@ -2694,9 +2692,6 @@
     $('os-test').addEventListener('click', testOpenSubtitles);
     $('os-forget').addEventListener('click', forgetOpenSubtitles);
     $('profile-add').addEventListener('click', addProfile);
-    if ($('require_viewer_login')) {
-      $('require_viewer_login').addEventListener('change', syncProfilesCard);
-    }
     if ($('user-create-open')) { $('user-create-open').addEventListener('click', openUserCreateModal); }
     if ($('user-create-close')) { $('user-create-close').addEventListener('click', closeUserCreateModal); }
     if ($('user-create-back')) {

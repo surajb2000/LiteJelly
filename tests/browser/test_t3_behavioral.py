@@ -59,7 +59,6 @@ class T3BehavioralTests(unittest.TestCase):
             port=0,
             host="127.0.0.1",
             media_dirs=[MediaDir(path=str(movies), content_type="movies")],
-            require_viewer_login=False,
             hls_enabled=True,
         )
         cfg.cache_dir.mkdir(parents=True, exist_ok=True)

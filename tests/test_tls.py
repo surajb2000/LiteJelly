@@ -94,7 +94,6 @@ class TlsTests(unittest.TestCase):
                 host="127.0.0.1",
                 tls_cert=str(cert),
                 tls_key=str(key),
-                require_viewer_login=True,
             )
             cfg.cache_dir.mkdir(parents=True, exist_ok=True)
             app = Application(cfg)
@@ -179,7 +178,6 @@ class TlsTests(unittest.TestCase):
                 port=0,
                 host="127.0.0.1",
                 trusted_proxies=["127.0.0.1"],
-                require_viewer_login=True,
             )
             cfg.cache_dir.mkdir(parents=True, exist_ok=True)
             app = Application(cfg)

@@ -375,15 +375,6 @@
             <button type="button" class="btn primary" id="user-create-open">Create user</button>
           </div>
         </div>
-        <div class="toggle-group">
-          <label class="toggle-row" for="require_viewer_login">
-            <span class="toggle-copy">
-              <span class="toggle-title">Require login for library access (User Mode)</span>
-              <span class="toggle-desc">On by default once an account exists. Keeps watch progress, themes, and trackers separate per person.</span>
-            </span>
-            <input type="checkbox" class="toggle-input" id="require_viewer_login" name="require_viewer_login">
-          </label>
-        </div>
         <ul class="entity-list" id="users-list"></ul>
         <span id="user-status" class="save-status" role="status"></span>
       </section>
@@ -402,7 +393,7 @@
         <div class="card-head">
           <div>
             <h3>Profiles</h3>
-            <p class="card-desc">Used only when User Mode is off. Anyone on the network can switch between profiles without a password.</p>
+            <p class="card-desc">Legacy local profiles shown before viewer accounts are created. Once a user account exists, sign-in is required for every viewer.</p>
           </div>
           <span class="scope-pill is-instant">Saves immediately</span>
         </div>

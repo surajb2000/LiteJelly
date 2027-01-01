@@ -226,7 +226,6 @@ class BooksHttpRoutesTests(unittest.TestCase):
                 MediaDir(path=str(root / "comics_a"), content_type="comics"),
                 MediaDir(path=str(root / "comics_b"), content_type="comics"),
             ],
-            require_viewer_login=True,
         )
         cfg.cache_dir.mkdir(parents=True, exist_ok=True)
         self.app = Application(cfg)

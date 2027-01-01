@@ -215,7 +215,6 @@ class ProfileHttpTests(unittest.TestCase):
         (media / "Some.Show.S01E01.mkv").write_bytes(b"x" * 1024)
         (root / "config.json").write_text(json.dumps({
             "port": 0, "host": "127.0.0.1", "media_dirs": [str(media)],
-            "require_viewer_login": False,
         }), encoding="utf-8")
         config, _ = load_config(root)
         config.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -230,9 +229,13 @@ class ProfileHttpTests(unittest.TestCase):
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()
         cls.video = cls.app.library.videos[0]
+        # These tests exercise the legacy unauthenticated profile-picker contract directly.
+        cls._auth_patch = mock.patch.object(cls.app, "viewer_auth_required", return_value=False)
+        cls._auth_patch.start()
 
     @classmethod
     def tearDownClass(cls):
+        cls._auth_patch.stop()
         cls.httpd.shutdown()
         cls.httpd.server_close()
         cls.app.shutdown()

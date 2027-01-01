@@ -52,7 +52,6 @@ class LiveServerTests(unittest.TestCase):
             "port": 0,
             "host": "127.0.0.1",
             "media_dirs": [str(media)],
-            "require_viewer_login": False,
         }), encoding="utf-8")
 
         config, _ = load_config(root)
@@ -71,6 +70,23 @@ class LiveServerTests(unittest.TestCase):
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()
 
+        # Viewer login is mandatory once setup completes; sign in a real viewer for tests.
+        viewer_user = cls.app.progress.create_user(
+            "viewer", auth.hash_password("viewer-pass-1", iterations=1000),
+            display_name="Viewer", role="member",
+        )
+        cls.viewer_profile_id = int(viewer_user["profile_id"])
+        _vc = http.client.HTTPConnection("127.0.0.1", cls.port, timeout=10)
+        _vc.request(
+            "POST", "/api/auth/login",
+            body=json.dumps({"username": "viewer", "password": "viewer-pass-1"}),
+            headers=WRITE_HEADERS,
+        )
+        _vr = _vc.getresponse()
+        _vr.read()
+        cls.viewer_cookie = (_vr.getheader("Set-Cookie") or "").split(";", 1)[0]
+        _vc.close()
+
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
@@ -83,7 +99,17 @@ class LiveServerTests(unittest.TestCase):
         self.app._last_rescan = None
 
     def connect(self):
-        return http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        viewer_cookie = self.viewer_cookie
+
+        class _ViewerConn(http.client.HTTPConnection):
+            def request(self, method, url, body=None, headers=None, *, encode_chunked=False):
+                hdrs = dict(headers or {})
+                has_cookie = any(k.lower() == "cookie" for k in hdrs)
+                if viewer_cookie and not has_cookie and not url.startswith("/api/admin/"):
+                    hdrs["Cookie"] = viewer_cookie
+                return super().request(method, url, body=body, headers=hdrs, encode_chunked=encode_chunked)
+
+        return _ViewerConn("127.0.0.1", self.port, timeout=10)
 
     def sign_in(self, conn, password=ADMIN_PASSWORD, username=ADMIN_USER):
         """Returns the session cookie header value, or None when refused."""
@@ -161,12 +187,12 @@ class LiveServerTests(unittest.TestCase):
         body = json.loads(response.read())
         self.assertEqual(response.status, 200)
         self.assertEqual(body["updated"], [video.id])
-        self.assertTrue(self.app.progress.get(video.id)["finished"])
+        self.assertTrue(self.app.progress.get(video.id, profile=self.viewer_profile_id)["finished"])
 
         conn.request("POST", "/api/progress/bulk", headers=WRITE_HEADERS,
                      body=json.dumps({"items": [{"id": video.id}], "finished": False}))
         json.loads(conn.getresponse().read())
-        self.assertFalse(self.app.progress.get(video.id)["finished"])
+        self.assertFalse(self.app.progress.get(video.id, profile=self.viewer_profile_id)["finished"])
 
     def test_library_is_served(self):
         conn = self.connect()

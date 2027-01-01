@@ -209,7 +209,7 @@ class AdminKeyTests(unittest.TestCase):
                 self.user_posts.append(body)
                 data = {"ok": True, "user": {"id": 1, "username": body.get("username", "")}}
             else:
-                data = {"ok": True, "users": [], "sessions": [], "require_viewer_login": True}
+                data = {"ok": True, "users": [], "sessions": []}
         elif parsed.path == "/api/admin/hls/clear":
             data = {"ok": True, "removed_bytes": 0,
                     "hls": {"bytes": 0, "sessions": 0, "active": 0}}

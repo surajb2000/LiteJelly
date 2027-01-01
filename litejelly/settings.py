@@ -135,7 +135,7 @@ _INT_BOUNDS: dict[str, tuple[int, int]] = {
 }
 _BOOL_FIELDS = (
     "auto_scan", "mdns_enabled", "hls_enabled", "allow_hevc_direct", "auto_deinterlace", "trickplay", "online_metadata",
-    "allow_viewer_identify", "require_viewer_login", "extensions_enabled",
+    "allow_viewer_identify", "extensions_enabled",
     "extensions_allow_nsfw", "log_to_file", "log_to_console",
 )
 _TRANSCODE_NONEMPTY = ("video_codec", "audio_codec", "max_video_bitrate", "audio_bitrate")

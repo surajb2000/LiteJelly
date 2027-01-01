@@ -994,7 +994,7 @@
     const name = (el.serverName && el.serverName.textContent) || 'LiteJelly';
     const ver = state.serverVersion ? (' v' + state.serverVersion) : '';
     el.authGateFooter.textContent = showProfiles
-     ? 'All folders available \u2022 User Mode enabled'
+     ? 'All folders available'
      : (name + ver);
    }
    if (showProfiles) {

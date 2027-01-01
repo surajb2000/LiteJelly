@@ -1308,7 +1308,6 @@ class AdminRoutes:
             })
         h.send_json({
             "ok": True,
-            "require_viewer_login": bool(getattr(app.config, "require_viewer_login", True)),
             "users": app.progress.list_users(),
             "sessions": app.progress.list_sessions(),
             "media_dirs": dirs,

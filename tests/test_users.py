@@ -194,7 +194,7 @@ class UserAuthHttpTests(unittest.TestCase):
         return cookie.split(";")[0]
 
     def test_default_user_mode_isolation_persistence_and_quick_connect(self):
-        # 1. User Mode is ON by default once an account exists, and reports has_users=False.
+        # 1. Viewer authentication is mandatory once an account exists, and reports has_users=False.
         status, sess, _ = self._req("GET", "/api/auth/session")
         self.assertEqual(status, 200)
         self.assertFalse(sess["authenticated"])
@@ -381,7 +381,7 @@ class UserAuthHttpTests(unittest.TestCase):
         st, _, _ = self._req("GET", "/api/library", cookie=alice_cookie)
         self.assertEqual(st, 401)
 
-        # 8. Turning require_viewer_login off opens the library to LAN access.
+        # 8. Viewer authentication stays mandatory even if a client tries to disable require_viewer_login.
         admin_cookie = self._admin_login()
         self.assertTrue(self.app.viewer_auth_required())
         st, _, _ = self._req(
@@ -389,10 +389,10 @@ class UserAuthHttpTests(unittest.TestCase):
             {"require_viewer_login": False},
             cookie=admin_cookie, extra=WRITE_HEADERS,
         )
-        self.assertEqual(st, 200)
-        self.assertFalse(self.app.viewer_auth_required())
+        self.assertEqual(st, 400)
+        self.assertTrue(self.app.viewer_auth_required())
         st, _, _ = self._req("GET", "/api/library")
-        self.assertEqual(st, 200)
+        self.assertEqual(st, 401)
 
     def test_multi_account_vault_switch_and_selective_logout(self):
         admin_cookie = self._admin_login()
@@ -567,10 +567,7 @@ class UserAuthHttpTests(unittest.TestCase):
         admin_cookie = self._admin_login()
         self.assertFalse((self.app.config.app_dir / "admin_sessions.json").exists())
 
-        # Enable User Mode and create viewer with OpenSubtitles download disabled.
-        st, _, _ = self._req("POST", "/api/admin/settings", {"require_viewer_login": True},
-                             cookie=admin_cookie, extra=WRITE_HEADERS)
-        self.assertEqual(st, 200)
+        # Create viewer with OpenSubtitles download disabled.
         st, created, _ = self._req(
             "POST", "/api/admin/users",
             {
@@ -633,9 +630,6 @@ class UserAuthHttpTests(unittest.TestCase):
 
     def test_user_stats_endpoint_aggregates_and_isolates_profiles(self):
         admin_cookie = self._admin_login()
-        st, _, _ = self._req("POST", "/api/admin/settings", {"require_viewer_login": True},
-                             cookie=admin_cookie, extra=WRITE_HEADERS)
-        self.assertEqual(st, 200)
         st, u1_res, _ = self._req(
             "POST", "/api/admin/users",
             {"username": "alice_s", "display_name": "Alice S", "password": "AlicePass123!"},

@@ -134,7 +134,6 @@ class MobileViewportAuditTests(unittest.TestCase):
                     MediaDir(path=str(music), content_type="music"),
                     MediaDir(path=str(books), content_type="books"),
                 ],
-                require_viewer_login=True,
             )
             cfg.cache_dir.mkdir(parents=True, exist_ok=True)
             app = Application(cfg)

@@ -361,7 +361,6 @@ class TrackerHttpRoutesTests(unittest.TestCase):
             mal_client_id="mc-id",
             trakt_client_id="tc-id",
             trakt_client_secret="secret-trakt-999",
-            require_viewer_login=True,
         )
         cfg.cache_dir.mkdir(parents=True, exist_ok=True)
         self.app = Application(cfg)
@@ -660,7 +659,7 @@ class TrackerSheetTests(unittest.TestCase):
             (show / f"Frieren.S01E0{ep}.mkv").write_bytes(b"0" * 1024)
         cfg = Config(app_dir=root, port=0, host="127.0.0.1",
                      media_dirs=[MediaDir(path=str(root / "anime"), content_type="anime")],
-                     anilist_client_id="ac-id", require_viewer_login=True)
+                     anilist_client_id="ac-id")
         cfg.cache_dir.mkdir(parents=True, exist_ok=True)
         self.app = Application(cfg)
         self.app.trackers._auto_start = False

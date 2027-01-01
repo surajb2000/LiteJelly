@@ -653,9 +653,7 @@ class Application:
         log_setup.set_verbosity(new_config.log_verbosity, new_config.log_to_console)
 
     def viewer_auth_required(self) -> bool:
-        """True when User Mode is enabled and at least one account exists."""
-        if not getattr(self.config, "require_viewer_login", True):
-            return False
+        """True once initial setup completes (admin or viewer account exists)."""
         return self.credentials is not None or self.progress.has_users()
 
     def user_allows_video(self, viewer: dict | None, video) -> bool:
@@ -756,7 +754,6 @@ class Routes:
             "allow_viewer_identify": bool(getattr(h.app.config, "allow_viewer_identify", True)),
             "has_music": bool(h.app.music.has_dirs),
             "has_books": bool(h.app.books.has_dirs),
-            "require_viewer_login": bool(getattr(h.app.config, "require_viewer_login", True)),
             "viewer_auth_required": h.app.viewer_auth_required(),
             "is_admin": h.is_admin(),
         })
@@ -788,9 +785,10 @@ class Routes:
     @staticmethod
     def events(h, query):
         """Lightweight Server-Sent Events stream for scan/enrichment/thumbnail updates."""
-        ok, _viewer = h.require_viewer()
-        if not ok:
-            return
+        if not h.is_admin():
+            ok, _viewer = h.require_viewer()
+            if not ok:
+                return
         q = h.app.events.subscribe()
         if q is None:
             h.send_api_error(HTTPStatus.SERVICE_UNAVAILABLE, "Too many event listeners")
@@ -892,9 +890,10 @@ class Routes:
     def rescan(h, query):
         if h.cross_site_write():
             return
-        ok, _viewer = h.require_viewer()
-        if not ok:
-            return
+        if not h.is_admin():
+            ok, _viewer = h.require_viewer()
+            if not ok:
+                return
         app = h.app
         # A forced rescan walks every media folder, so it cannot be free to
         # ask for: without this one page could keep the disk busy for ever.
@@ -1420,9 +1419,10 @@ class Routes:
     @staticmethod
     def image(h, query):
         """Serve a downloaded image by digest, for cast portraits and search previews."""
-        ok, _viewer = h.require_viewer()
-        if not ok:
-            return
+        if not h.is_admin():
+            ok, _viewer = h.require_viewer()
+            if not ok:
+                return
         app = h.app
         providers = app.metadata or app.search_providers
         if providers is None:
@@ -2048,7 +2048,7 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
         return info
 
     def require_viewer(self) -> tuple[bool, dict | None]:
-        """Enforce persistent viewer auth when User Mode is enabled."""
+        """Enforce persistent viewer auth once server setup is complete."""
         viewer = self.current_viewer()
         if not self.app.viewer_auth_required():
             return True, viewer
