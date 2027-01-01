@@ -978,28 +978,33 @@
             </span>
             <input type="checkbox" class="toggle-input" id="auto_deinterlace" name="auto_deinterlace">
           </label>
-        </div>
-        <hr class="card-sep">
-        <div class="form-grid">
-          <div class="field">
-            <label for="tc_resolution">Default transcode quality</label>
-            <select id="tc_resolution" name="resolution">
-              <option value="1920x1080">1080p</option>
-              <option value="1280x720">720p</option>
-              <option value="854x480">480p</option>
-              <option value="640x360">360p</option>
-            </select>
-            <p class="hint">Never upscales. Viewers can override quality while watching.</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="tc_resolution">
+              <span class="toggle-title">Default transcode quality</span>
+              <span class="toggle-desc">Never upscales. Viewers can override quality while watching.</span>
+            </label>
+            <div class="setting-control">
+              <select id="tc_resolution" name="resolution">
+                <option value="1920x1080">1080p</option>
+                <option value="1280x720">720p</option>
+                <option value="854x480">480p</option>
+                <option value="640x360">360p</option>
+              </select>
+            </div>
           </div>
-          <div class="field">
-            <label for="hls_max_cache_mb">HLS cache limit (MB)</label>
-            <input type="number" id="hls_max_cache_mb" name="hls_max_cache_mb" class="mono-input" min="128" max="102400">
-            <p class="hint" id="hls-cache-usage">Usage: —</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="hls_max_cache_mb">
+              <span class="toggle-title">HLS cache limit (MB)</span>
+              <span class="toggle-desc" id="hls-cache-usage">Usage: —</span>
+              <span id="hls-status" class="save-status setting-status" role="status"></span>
+            </label>
+            <div class="setting-control">
+              <button type="button" class="dir-icon-btn dir-remove setting-icon-btn" id="hls-clear" aria-label="Clear HLS cache" title="Clear HLS cache">
+                <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+              </button>
+              <input type="number" id="hls_max_cache_mb" name="hls_max_cache_mb" class="mono-input" min="128" max="102400">
+            </div>
           </div>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn" id="hls-clear">Clear HLS cache</button>
-          <span id="hls-status" class="save-status" role="status"></span>
         </div>
       </section>
 
@@ -1010,45 +1015,75 @@
             <p class="card-desc">Hardware isn't always faster than CPU — run the benchmark before switching.</p>
           </div>
         </div>
-        <div class="form-grid">
-          <div class="field">
-            <label for="tc_hwaccel">Hardware acceleration</label>
-            <select id="tc_hwaccel" name="hwaccel"></select>
+        <div class="toggle-group">
+          <div class="setting-row">
+            <label class="toggle-copy" for="tc_hwaccel">
+              <span class="toggle-title">Hardware acceleration</span>
+              <span id="encoder-status" class="save-status setting-status" role="status"></span>
+            </label>
+            <div class="setting-control setting-control-stack">
+              <button type="button" class="btn setting-action-btn" id="encoder-test">Test this encoder</button>
+              <select id="tc_hwaccel" name="hwaccel"></select>
+            </div>
           </div>
-          <div class="field">
-            <label for="tc_preset">Encoding preset</label>
-            <select id="tc_preset" name="preset"></select>
-            <p class="hint">Slower presets look better at the same bitrate.</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="tc_preset">
+              <span class="toggle-title">Encoding preset</span>
+              <span class="toggle-desc">Slower presets look better at the same bitrate.</span>
+            </label>
+            <div class="setting-control">
+              <select id="tc_preset" name="preset"></select>
+            </div>
           </div>
-          <div class="field">
-            <label for="tc_video_codec">Video codec</label>
-            <input type="text" id="tc_video_codec" name="video_codec" class="mono-input" placeholder="libx264">
+          <div class="setting-row">
+            <label class="toggle-copy" for="tc_video_codec">
+              <span class="toggle-title">Video codec</span>
+            </label>
+            <div class="setting-control">
+              <input type="text" id="tc_video_codec" name="video_codec" class="mono-input" placeholder="libx264">
+            </div>
           </div>
-          <div class="field">
-            <label for="tc_audio_codec">Audio codec</label>
-            <input type="text" id="tc_audio_codec" name="audio_codec" class="mono-input" placeholder="aac">
+          <div class="setting-row">
+            <label class="toggle-copy" for="tc_audio_codec">
+              <span class="toggle-title">Audio codec</span>
+            </label>
+            <div class="setting-control">
+              <input type="text" id="tc_audio_codec" name="audio_codec" class="mono-input" placeholder="aac">
+            </div>
           </div>
-          <div class="field">
-            <label for="tc_crf">CRF quality</label>
-            <input type="number" id="tc_crf" name="crf" class="mono-input" min="0" max="51">
-            <p class="hint">Lower is sharper. 18–24 is the sweet spot.</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="tc_crf">
+              <span class="toggle-title">CRF quality</span>
+              <span class="toggle-desc">Lower is sharper. 18–24 is the sweet spot.</span>
+            </label>
+            <div class="setting-control">
+              <input type="number" id="tc_crf" name="crf" class="mono-input" min="0" max="51">
+            </div>
           </div>
-          <div class="field">
-            <label for="tc_max_concurrent">Concurrent transcodes</label>
-            <input type="number" id="tc_max_concurrent" name="max_concurrent" class="mono-input" min="1" max="16">
+          <div class="setting-row">
+            <label class="toggle-copy" for="tc_max_concurrent">
+              <span class="toggle-title">Concurrent transcodes</span>
+            </label>
+            <div class="setting-control">
+              <input type="number" id="tc_max_concurrent" name="max_concurrent" class="mono-input" min="1" max="16">
+            </div>
           </div>
-          <div class="field">
-            <label for="tc_max_video_bitrate">Max video bitrate</label>
-            <input type="text" id="tc_max_video_bitrate" name="max_video_bitrate" class="mono-input" placeholder="3000k">
+          <div class="setting-row">
+            <label class="toggle-copy" for="tc_max_video_bitrate">
+              <span class="toggle-title">Max video bitrate</span>
+            </label>
+            <div class="setting-control">
+              <input type="text" id="tc_max_video_bitrate" name="max_video_bitrate" class="mono-input" placeholder="3000k">
+            </div>
           </div>
-          <div class="field">
-            <label for="tc_audio_bitrate">Audio bitrate</label>
-            <input type="text" id="tc_audio_bitrate" name="audio_bitrate" class="mono-input" placeholder="160k">
+          <div class="setting-row">
+            <label class="toggle-copy" for="tc_audio_bitrate">
+              <span class="toggle-title">Audio bitrate</span>
+            </label>
+            <div class="setting-control">
+              <input type="text" id="tc_audio_bitrate" name="audio_bitrate" class="mono-input" placeholder="160k">
+            </div>
           </div>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn" id="encoder-test">Test this encoder</button>
-          <span id="encoder-status" class="save-status" role="status"></span>
         </div>
       </section>
 
@@ -1066,11 +1101,15 @@
             </span>
             <input type="checkbox" class="toggle-input" id="trickplay" name="trickplay">
           </label>
-        </div>
-        <div class="field">
-          <label for="trickplay_interval">Seconds between preview frames</label>
-          <input type="number" id="trickplay_interval" name="trickplay_interval" class="mono-input" min="2" max="120">
-          <p class="hint">Smaller values give finer previews and larger sprite sheets.</p>
+          <div class="setting-row">
+            <label class="toggle-copy" for="trickplay_interval">
+              <span class="toggle-title">Seconds between preview frames</span>
+              <span class="toggle-desc">Smaller values give finer previews and larger sprite sheets.</span>
+            </label>
+            <div class="setting-control">
+              <input type="number" id="trickplay_interval" name="trickplay_interval" class="mono-input" min="2" max="120">
+            </div>
+          </div>
         </div>
       </section>
 

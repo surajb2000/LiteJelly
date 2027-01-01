@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.24.2 — 2027-01-01
+- [Improvement] Unified all three Playback settings sections (Direct play & streaming, Encoder & transcoding, and Scrub previews) into bordered left-label / right-control groups for consistent scanning and alignment.
+- [Improvement] Moved the Clear HLS cache action to a trash-icon button beside the cache limit input and placed Test this encoder directly beside the hardware acceleration selector (stacking cleanly on narrow mobile screens).
+
 ## 0.24.1 — 2027-01-01
 - [Bug] Switching between Admin settings categories now always scrolls back to the top instead of keeping the previous scroll position.
 
