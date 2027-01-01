@@ -12,6 +12,9 @@ bin/
 .thumbnails/
 data/
 
+# Local config overrides (optional; per-install, not shared)
+config.json
+
 # Settings written by the admin page (per-install, not shared)
 settings.json
 

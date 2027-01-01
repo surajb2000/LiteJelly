@@ -132,7 +132,7 @@ python start.py
 For scripts or background services, run `server.py` directly:
 
 ```bash
-python3 server.py                      # Start using saved config.json / settings.json
+python3 server.py                      # Start using defaults and saved settings.json (plus optional config.json)
 python3 server.py --port 8096          # Listen on a different port
 python3 server.py --local              # Bind to 127.0.0.1 only
 python3 server.py --dir "/path/Media"  # Serve temporary folder(s) for this run only
@@ -171,7 +171,7 @@ Optional online metadata (**Admin → Library → Online metadata**, off by defa
 
 ## Configuration, Storage & Security
 
-* **Settings:** `config.json` holds startup basics (`host`, `port`, optional `trusted_hosts`). Changes made in `/admin` save to `settings.json` and apply live (except `host` and `port`, which require a restart).
+* **Settings:** Changes made in `/admin` save to `settings.json` and apply live (except `host`, `port`, and file-logging limits, which require a restart). An optional git-ignored `config.json` can be created beside `server.py` for startup-only overrides (`trusted_hosts`, `trusted_proxies`, `tls_cert`, `tls_key`, `auto_deinterlace`, and `transcode.video_codec`/`audio_codec`). If you previously pulled a tracked `config.json`, back up any custom values before pulling the update that untracks it.
 * **Data vs. Cache:** Watch history, viewer accounts, playlists, and tracker links live in `data/litejelly.db` (SQLite WAL). Everything in `.cache/` (thumbnails, trickplay sprites, resized images, HLS segments, metadata cache) is disposable and safe to clear.
 * **Security model:** LiteJelly is designed for a **trusted home LAN** (or private VPN like Tailscale/WireGuard).
   * First-time admin creation is loopback-only (`127.0.0.1`).
