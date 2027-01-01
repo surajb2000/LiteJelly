@@ -1431,6 +1431,13 @@ class AdminRoutes:
             return
         if body.get("all"):
             removed = h.app.progress.revoke_all_sessions()
+        elif body.get("user_id") is not None:
+            try:
+                uid = int(body.get("user_id"))
+            except (TypeError, ValueError):
+                h.send_api_error(HTTPStatus.BAD_REQUEST, "Invalid user_id")
+                return
+            removed = h.app.progress.revoke_all_sessions(user_id=uid)
         else:
             removed = h.app.progress.revoke_session_prefix(body.get("sid"))
         h.send_json({

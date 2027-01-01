@@ -607,6 +607,115 @@ class AdminKeyTests(unittest.TestCase):
         self.assertEqual(len(dialogs), 2)
         self.assertIn("Full backups contain", dialogs[1])
 
+    def test_users_modals_sessions_grouped_and_unsaved_warning(self):
+        revoked = []
+        created = []
+        deleted = []
+        users_db = [
+            {
+                "id": 7, "username": "alice", "display_name": "Alice", "role": "member",
+                "disabled": False, "allow_all_dirs": True, "allowed_roots": [],
+                "allowed_categories": ["movies", "shows"], "can_download_subtitles": True,
+            },
+        ]
+        sessions_db = [
+            {"sid": "aaaa1111bbbb", "user_id": 7, "username": "alice", "display_name": "Alice",
+             "device_label": "Living Room TV", "last_seen_at": 1700000000},
+            {"sid": "cccc2222dddd", "user_id": 7, "username": "alice", "display_name": "Alice",
+             "device_label": "Phone Browser", "last_seen_at": 1700000100},
+        ]
+
+        def handle_users(route):
+            if route.request.method == "POST":
+                body = route.request.post_data_json
+                created.append(body)
+                users_db.append({
+                    "id": 8, "username": body["username"], "display_name": body["display_name"],
+                    "role": body["role"], "disabled": False, "allow_all_dirs": body["allow_all_dirs"],
+                    "allowed_roots": body["allowed_roots"], "allowed_categories": body["allowed_categories"],
+                    "can_download_subtitles": body["can_download_subtitles"],
+                })
+                route.fulfill(json={"ok": True, "users": users_db, "sessions": sessions_db})
+                return
+            route.fulfill(json={"users": users_db, "sessions": sessions_db})
+
+        def handle_delete(route):
+            deleted.append(route.request.post_data_json)
+            users_db[:] = [u for u in users_db if u["id"] != route.request.post_data_json["id"]]
+            route.fulfill(json={"ok": True, "users": users_db, "sessions": sessions_db})
+
+        def handle_revoke(route):
+            body = route.request.post_data_json
+            revoked.append(body)
+            if body.get("user_id") == 7:
+                sessions_db.clear()
+            route.fulfill(json={"ok": True, "removed": 2, "sessions": sessions_db})
+
+        self.page.route("**/api/admin/users", handle_users)
+        self.page.route("**/api/admin/users/delete", handle_delete)
+        self.page.route("**/api/admin/sessions/revoke", handle_revoke)
+
+        self.open_admin("panel-users")
+        # Sessions card shows only one grouped row for Alice (not device names inline).
+        sess_rows = self.page.locator("#sessions-list .entity-row")
+        expect(sess_rows).to_have_count(1)
+        expect(sess_rows.first).to_contain_text("Alice")
+        expect(sess_rows.first).to_contain_text("2 sessions")
+        expect(sess_rows.first).not_to_contain_text("Living Room TV")
+
+        # Clicking Alice opens her active sessions modal with Revoke all.
+        sess_rows.first.click()
+        expect(self.page.locator("#sessions-modal")).to_be_visible()
+        expect(self.page.locator("#sessions-modal-list")).to_contain_text("Living Room TV")
+        expect(self.page.locator("#sessions-modal-list")).to_contain_text("Phone Browser")
+        self.page.locator("#sessions-revoke-all").click()
+        expect(self.page.locator("#sessions-modal-list")).to_contain_text("No active sessions")
+        self.assertEqual(revoked[-1], {"user_id": 7})
+        self.page.locator("#sessions-modal-close").click()
+
+        # 3-step Create User modal.
+        self.page.locator("#user-create-open").click()
+        expect(self.page.locator("#user-create-modal")).to_be_visible()
+        self.page.locator("#user-new-username").fill("bob")
+        self.page.locator("#user-new-password").fill("short")
+        self.page.locator("#user-create-next").click()
+        expect(self.page.locator("#user-create-error")).to_contain_text("8 characters")
+        self.page.locator("#user-new-password").fill("StrongPass1!")
+        self.page.locator("#user-create-next").click()
+        expect(self.page.locator("#user-new-display")).to_have_value("Bob")
+        self.page.locator("#user-create-next").click()
+        self.page.locator("#user-add").click()
+        expect(self.page.locator("#user-create-modal")).to_be_hidden()
+        self.assertEqual(created[0]["username"], "bob")
+
+        # Click user row -> edit modal -> Hold-to-delete (short press cancels, 1.6s hold deletes).
+        self.page.locator("#users-list .entity-row").first.click()
+        expect(self.page.locator("#user-edit-modal")).to_be_visible()
+        del_btn = self.page.locator("#user-edit-delete")
+        box = del_btn.bounding_box()
+        self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        self.page.mouse.down()
+        self.page.wait_for_timeout(300)
+        self.page.mouse.up()
+        self.assertEqual(deleted, [])
+        self.page.mouse.down()
+        self.page.wait_for_timeout(1700)
+        self.page.mouse.up()
+        expect(self.page.locator("#user-edit-modal")).to_be_hidden()
+        self.assertEqual(deleted[0]["id"], 7)
+
+        # Unsaved changes warning modal on Back to library and Sign out.
+        self.page.locator('.tab[data-panel="panel-general"]').click()
+        self.page.locator("#server_name").fill("Changed Name")
+        self.page.locator("#server_name").dispatch_event("input")
+        self.page.locator(".bar-nav-btn").click()
+        expect(self.page.locator("#unsaved-modal")).to_be_visible()
+        self.page.locator("#unsaved-stay").click()
+        expect(self.page.locator("#unsaved-modal")).to_be_hidden()
+        self.page.locator("#sign-out").click()
+        expect(self.page.locator("#unsaved-modal")).to_be_visible()
+        self.page.locator("#unsaved-stay").click()
+
 
 if __name__ == "__main__":
     unittest.main()

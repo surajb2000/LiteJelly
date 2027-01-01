@@ -3,6 +3,12 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.21.0 — 2027-01-01
+- [Improvement] Active viewer sessions in Admin are now grouped by user; clicking a user opens their active devices with individual Revoke and Revoke all actions.
+- [Improvement] Viewer accounts in Admin are now clickable rows that open an Edit modal with all permissions, password reset, and a safety Hold-to-delete button.
+- [Improvement] Creating a viewer account now opens a guided 3-step modal (Account, Profile, Access) with clear descriptions of folder access vs. media type filters.
+- [Feature] Added an unsaved-changes warning modal when leaving Admin settings or signing out with unsaved edits (plus browser tab-close protection).
+
 ## 0.20.0 — 2027-01-01
 - [Feature] Added per-extension playback settings on the Extensions page so viewers can set their preferred server, audio version (Sub/Dub/Raw), quality, and direct play vs. proxy mode per source — with a one-click reset back to the extension's own defaults.
 - [Feature] Extensions can now declare default playback preferences and automatically seed non-secret setting defaults on first install without overwriting existing custom settings on updates.

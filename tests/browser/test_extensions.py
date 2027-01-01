@@ -232,9 +232,12 @@ class ExtensionsBrowserTests(unittest.TestCase):
 
         # Create Alice BEFORE installing extension -> Alice gets access by default
         admin_page.click('button[data-panel="panel-users"]')
+        admin_page.click("#user-create-open")
         admin_page.fill("#user-new-username", "alice")
-        admin_page.fill("#user-new-display", "Alice")
         admin_page.fill("#user-new-password", "Password123!")
+        admin_page.click("#user-create-next")
+        admin_page.fill("#user-new-display", "Alice")
+        admin_page.click("#user-create-next")
         admin_page.click("#user-add")
         expect(admin_page.locator("#users-list")).to_contain_text("Alice")
 
@@ -256,9 +259,12 @@ class ExtensionsBrowserTests(unittest.TestCase):
 
         # Create Charlie AFTER installation via Users tab -> verify Charlie starts denied!
         admin_page.click('button[data-panel="panel-users"]')
+        admin_page.click("#user-create-open")
         admin_page.fill("#user-new-username", "charlie")
-        admin_page.fill("#user-new-display", "Charlie")
         admin_page.fill("#user-new-password", "Password123!")
+        admin_page.click("#user-create-next")
+        admin_page.fill("#user-new-display", "Charlie")
+        admin_page.click("#user-create-next")
         admin_page.click("#user-add")
         expect(admin_page.locator("#users-list")).to_contain_text("Charlie")
 

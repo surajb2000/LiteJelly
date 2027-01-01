@@ -556,11 +556,15 @@
     return value === '' ? null : Number(value);
   }
 
+  function isDirty() {
+    return !!state.savedSnapshot && JSON.stringify(collect()) !== state.savedSnapshot;
+  }
+
   function syncDirtyState() {
     var bar = $('save-bar');
     var hint = $('save-hint');
     if (!bar || !hint) { return; }
-    var dirty = !!state.savedSnapshot && JSON.stringify(collect()) !== state.savedSnapshot;
+    var dirty = isDirty();
     bar.classList.toggle('is-dirty', dirty);
     var onExt = $('panel-extensions') && !$('panel-extensions').hidden;
     bar.hidden = onExt && !dirty;
@@ -1233,25 +1237,30 @@
 
   // -- users & sessions ----------------------------------------------------
 
-  function renderUserRootChoices(dirs) {
-    var host = $('user-new-roots');
+  function renderRootCheckboxes(host, dirs, className, selectedRoots, allowAllChecked) {
     if (!host) { return; }
     clear(host);
     var label = document.createElement('label');
     label.textContent = 'Allowed folders';
     host.appendChild(label);
+    var selectedMap = {};
+    if (selectedRoots && selectedRoots.length) {
+      for (var s = 0; s < selectedRoots.length; s++) {
+        selectedMap[String(selectedRoots[s])] = true;
+      }
+    }
     var list = document.createElement('div');
-    list.className = 'actions';
+    list.className = 'check-grid';
     for (var i = 0; i < (dirs || []).length; i++) {
       var dir = dirs[i];
       if (!dir || !dir.path) { continue; }
       var wrap = document.createElement('label');
-      wrap.className = 'inline-field checkbox';
+      wrap.className = 'check-pill';
       var cb = document.createElement('input');
       cb.type = 'checkbox';
-      cb.className = 'user-root-cb';
+      cb.className = className;
       cb.value = dir.path;
-      cb.checked = true;
+      cb.checked = allowAllChecked || !!selectedMap[String(dir.path)];
       var span = document.createElement('span');
       span.textContent = dir.label || dir.path;
       wrap.appendChild(cb);
@@ -1261,11 +1270,15 @@
     if (!list.childNodes.length) {
       var empty = document.createElement('p');
       empty.className = 'hint';
-      empty.textContent = 'Save media directories above first to pick individual folders.';
+      empty.textContent = 'Save media directories on the Library tab first to pick individual folders.';
       host.appendChild(empty);
     } else {
       host.appendChild(list);
     }
+  }
+
+  function renderUserRootChoices(dirs) {
+    renderRootCheckboxes($('user-new-roots'), dirs, 'user-root-cb', null, true);
   }
 
   function syncProfilesCard() {
@@ -1275,8 +1288,26 @@
     card.hidden = req.checked && state.userCount > 0;
   }
 
+  function makeChevronSvg() {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    var poly = document.createElementNS(ns, 'polyline');
+    poly.setAttribute('points', '9 18 15 12 9 6');
+    svg.appendChild(poly);
+    return svg;
+  }
+
   function renderUsers(users, sessions) {
-    state.userCount = (users || []).length;
+    state.users = users || [];
+    state.sessions = sessions || [];
+    state.userCount = state.users.length;
     if ($('tab-users-count')) {
       text($('tab-users-count'), String(state.userCount));
       $('tab-users-count').hidden = state.userCount === 0;
@@ -1292,126 +1323,404 @@
     var host = $('users-list');
     if (host) {
       clear(host);
-      if (!users || !users.length) {
+      if (!state.users.length) {
         var none = document.createElement('li');
         none.className = 'hint';
-        none.textContent = 'No viewer accounts yet. Create one below so people can sign in and watch (the server Admin account is only for Settings).';
+        none.textContent = 'No viewer accounts yet. Click Create user to add one (the server Admin account is only for Settings).';
         host.appendChild(none);
       } else {
-        for (var i = 0; i < users.length; i++) {
-          host.appendChild(userRow(users[i]));
+        for (var i = 0; i < state.users.length; i++) {
+          host.appendChild(userRow(state.users[i]));
         }
       }
     }
-    var sessHost = $('sessions-list');
-    if (sessHost) {
-      clear(sessHost);
-      if (!sessions || !sessions.length) {
-        var emptySess = document.createElement('li');
-        emptySess.className = 'hint';
-        emptySess.textContent = 'No active viewer sessions.';
-        sessHost.appendChild(emptySess);
-      } else {
-        for (var j = 0; j < sessions.length; j++) {
-          sessHost.appendChild(sessionRow(sessions[j]));
-        }
-      }
+    renderSessionsGrouped(state.sessions);
+    if (sessionModalState.userId != null && !$('sessions-modal').hidden) {
+      fillSessionsModal(sessionModalState.userId, sessionModalState.displayName, sessionModalState.username);
     }
   }
 
   function userRow(user) {
-    var row = document.createElement('li');
-    row.className = 'profile-row';
-    var info = document.createElement('span');
-    info.style.flex = '1 1 auto';
-    var scope = user.allow_all_dirs ? 'all folders' : ((user.allowed_roots || []).length + ' folder(s)');
-    var cats = (user.allowed_categories || []).join(', ');
-    var stateText = user.disabled ? ' [disabled]' : '';
-    var subText = user.can_download_subtitles === false ? 'no subtitles' : 'subtitles';
-    info.textContent = user.display_name + ' (@' + user.username + ') — ' +
-      user.role + ', ' + scope + ', ' + subText + ' [' + cats + ']' + stateText;
-    var subToggle = document.createElement('button');
-    subToggle.type = 'button';
-    subToggle.className = 'btn';
-    var subsAllowed = user.can_download_subtitles !== false;
-    subToggle.textContent = subsAllowed ? 'Subtitles: On' : 'Subtitles: Off';
-    subToggle.addEventListener('click', function () {
-      request('POST', '/api/admin/users/update', {
-        id: user.id,
-        can_download_subtitles: !subsAllowed
-      }).then(function (result) {
-        if (!result.ok) {
-          showStatus('user-status', errorText(result, 'Update failed'), 'error');
-          return;
-        }
-        loadUsers();
-        showStatus('user-status', (subsAllowed ? 'Disabled' : 'Enabled') + ' OpenSubtitles for ' + user.username, 'ok');
-      });
-    });
-    var toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'btn';
-    toggle.textContent = user.disabled ? 'Enable' : 'Disable';
-    toggle.addEventListener('click', function () {
-      request('POST', '/api/admin/users/update', {
-        id: user.id,
-        disabled: !user.disabled
-      }).then(function (result) {
-        if (!result.ok) {
-          showStatus('user-status', errorText(result, 'Update failed'), 'error');
-          return;
-        }
-        loadUsers();
-        showStatus('user-status', (user.disabled ? 'Enabled ' : 'Disabled ') + user.username, 'ok');
-      });
-    });
-    var remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'btn danger';
-    remove.textContent = 'Delete';
-    remove.addEventListener('click', function () {
-      if (!window.confirm('Delete user @' + user.username + ' and their watch history?')) {
-        return;
-      }
-      request('POST', '/api/admin/users/delete', { id: user.id }).then(function (result) {
-        if (!result.ok) {
-          showStatus('user-status', errorText(result, 'Delete failed'), 'error');
-          return;
-        }
-        loadUsers();
-        loadProfiles();
-        showStatus('user-status', 'Deleted ' + user.username, 'ok');
-      });
-    });
-    row.appendChild(info);
-    row.appendChild(subToggle);
-    row.appendChild(toggle);
-    row.appendChild(remove);
-    return row;
+    var li = document.createElement('li');
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'entity-row';
+
+    var main = document.createElement('span');
+    main.className = 'entity-main';
+    var titleLine = document.createElement('span');
+    titleLine.className = 'entity-title-line';
+    var nameEl = document.createElement('span');
+    nameEl.className = 'entity-name';
+    nameEl.textContent = user.display_name || user.username;
+    titleLine.appendChild(nameEl);
+
+    var rolePill = document.createElement('span');
+    rolePill.className = user.disabled ? 'pill rejected' : 'pill unchecked';
+    rolePill.textContent = user.disabled ? 'Disabled' : (user.role || 'member');
+    titleLine.appendChild(rolePill);
+    main.appendChild(titleLine);
+
+    var meta = document.createElement('span');
+    meta.className = 'entity-meta';
+    var scope = user.allow_all_dirs ? 'All folders' : ((user.allowed_roots || []).length + ' folder(s)');
+    var subText = user.can_download_subtitles === false ? 'Subtitles off' : 'Subtitles on';
+    meta.textContent = '@' + user.username + ' \u00b7 ' + scope + ' \u00b7 ' + subText;
+    main.appendChild(meta);
+
+    var tail = document.createElement('span');
+    tail.className = 'entity-tail';
+    tail.appendChild(makeChevronSvg());
+
+    btn.appendChild(main);
+    btn.appendChild(tail);
+    btn.addEventListener('click', function () { openUserEditModal(user); });
+    li.appendChild(btn);
+    return li;
   }
 
-  function sessionRow(sess) {
-    var row = document.createElement('li');
-    row.className = 'profile-row';
-    var info = document.createElement('span');
-    info.style.flex = '1 1 auto';
-    info.textContent = sess.display_name + ' (@' + sess.username + ') — ' +
-      (sess.device_label || 'Browser');
-    var revoke = document.createElement('button');
-    revoke.type = 'button';
-    revoke.className = 'btn danger';
-    revoke.textContent = 'Revoke';
-    revoke.addEventListener('click', function () {
-      request('POST', '/api/admin/sessions/revoke', { sid: sess.sid }).then(function (result) {
-        if (result.ok) {
-          loadUsers();
-          showStatus('user-status', 'Session revoked', 'ok');
+  function renderSessionsGrouped(sessions) {
+    var sessHost = $('sessions-list');
+    if (!sessHost) { return; }
+    clear(sessHost);
+    if (!sessions || !sessions.length) {
+      var emptySess = document.createElement('li');
+      emptySess.className = 'hint';
+      emptySess.textContent = 'No active viewer sessions.';
+      sessHost.appendChild(emptySess);
+      return;
+    }
+    var groups = {};
+    var order = [];
+    for (var i = 0; i < sessions.length; i++) {
+      var s = sessions[i];
+      var key = String(s.user_id != null ? s.user_id : s.username);
+      if (!groups[key]) {
+        groups[key] = {
+          user_id: s.user_id,
+          username: s.username,
+          display_name: s.display_name || s.username,
+          items: []
+        };
+        order.push(key);
+      }
+      groups[key].items.push(s);
+    }
+    for (var j = 0; j < order.length; j++) {
+      (function (grp) {
+        var li = document.createElement('li');
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'entity-row';
+        var main = document.createElement('span');
+        main.className = 'entity-main';
+        var nameEl = document.createElement('span');
+        nameEl.className = 'entity-name';
+        nameEl.textContent = grp.display_name;
+        main.appendChild(nameEl);
+        var tail = document.createElement('span');
+        tail.className = 'entity-tail';
+        var countPill = document.createElement('span');
+        countPill.className = 'pill unchecked';
+        countPill.textContent = grp.items.length + (grp.items.length === 1 ? ' session' : ' sessions');
+        tail.appendChild(countPill);
+        tail.appendChild(makeChevronSvg());
+        btn.appendChild(main);
+        btn.appendChild(tail);
+        btn.addEventListener('click', function () {
+          openSessionsModal(grp.user_id, grp.display_name, grp.username);
+        });
+        li.appendChild(btn);
+        sessHost.appendChild(li);
+      })(groups[order[j]]);
+    }
+  }
+
+  var sessionModalState = { userId: null, username: '', displayName: '', opener: null };
+
+  function fillSessionsModal(userId, displayName, username) {
+    var list = $('sessions-modal-list');
+    clear(list);
+    text($('sessions-modal-title'), displayName || username || 'Active sessions');
+    text($('sessions-modal-sub'), username ? ('@' + username) : '');
+    var matched = [];
+    for (var i = 0; i < (state.sessions || []).length; i++) {
+      var s = state.sessions[i];
+      var match = userId != null ? (s.user_id === userId) : (s.username === username);
+      if (match) { matched.push(s); }
+    }
+    var revokeAll = $('sessions-revoke-all');
+    if (revokeAll) { revokeAll.disabled = matched.length === 0; }
+    if (!matched.length) {
+      var empty = document.createElement('li');
+      empty.className = 'hint';
+      empty.textContent = 'No active sessions for this user.';
+      list.appendChild(empty);
+      return;
+    }
+    for (var j = 0; j < matched.length; j++) {
+      (function (sess) {
+        var row = document.createElement('li');
+        row.className = 'sess-detail-row';
+        var info = document.createElement('span');
+        info.className = 'entity-main';
+        var dev = document.createElement('span');
+        dev.className = 'entity-name';
+        dev.textContent = sess.device_label || 'Browser';
+        info.appendChild(dev);
+        var meta = document.createElement('span');
+        meta.className = 'entity-meta';
+        var seen = sess.last_seen_at ? new Date(sess.last_seen_at * 1000).toLocaleString() : 'Active';
+        meta.textContent = 'Last active: ' + seen;
+        info.appendChild(meta);
+        var revoke = document.createElement('button');
+        revoke.type = 'button';
+        revoke.className = 'btn danger btn-compact';
+        revoke.textContent = 'Revoke';
+        revoke.addEventListener('click', function () {
+          request('POST', '/api/admin/sessions/revoke', { sid: sess.sid }).then(function (result) {
+            if (result.ok) {
+              showStatus('sessions-modal-status', 'Session revoked', 'ok');
+              loadUsers();
+            }
+          });
+        });
+        row.appendChild(info);
+        row.appendChild(revoke);
+        list.appendChild(row);
+      })(matched[j]);
+    }
+  }
+
+  function openSessionsModal(userId, displayName, username) {
+    sessionModalState.opener = document.activeElement;
+    sessionModalState.userId = userId;
+    sessionModalState.displayName = displayName;
+    sessionModalState.username = username;
+    showStatus('sessions-modal-status', '');
+    fillSessionsModal(userId, displayName, username);
+    $('sessions-modal').hidden = false;
+    $('sessions-modal-close').focus();
+  }
+
+  function closeSessionsModal() {
+    $('sessions-modal').hidden = true;
+    var opener = sessionModalState.opener;
+    sessionModalState.userId = null;
+    sessionModalState.opener = null;
+    if (opener && opener.focus && document.body.contains(opener)) { opener.focus(); }
+  }
+
+  function revokeAllForModalUser() {
+    if (sessionModalState.userId == null) { return; }
+    request('POST', '/api/admin/sessions/revoke', { user_id: sessionModalState.userId }).then(function (result) {
+      if (result.ok) {
+        showStatus('sessions-modal-status', 'All sessions revoked', 'ok');
+        loadUsers();
+      } else {
+        showStatus('sessions-modal-status', errorText(result, 'Could not revoke sessions'), 'error');
+      }
+    });
+  }
+
+  var userCreateState = { step: 1, opener: null };
+
+  function setUserCreateStep(step) {
+    userCreateState.step = step;
+    var err = $('user-create-error');
+    if (err) { err.hidden = true; err.textContent = ''; }
+    var panes = document.querySelectorAll('.ucreate-pane');
+    for (var i = 0; i < panes.length; i++) {
+      panes[i].hidden = Number(panes[i].getAttribute('data-ucreate-pane')) !== step;
+    }
+    var steps = document.querySelectorAll('[data-ucreate-step]');
+    for (var j = 0; j < steps.length; j++) {
+      var n = Number(steps[j].getAttribute('data-ucreate-step'));
+      steps[j].classList.toggle('is-active', n === step);
+      steps[j].classList.toggle('is-done', n < step);
+    }
+    $('user-create-back').hidden = step <= 1;
+    $('user-create-next').hidden = step >= 3;
+    $('user-add').hidden = step < 3;
+    if (step === 1) { $('user-new-username').focus(); }
+    if (step === 2) { $('user-new-display').focus(); }
+  }
+
+  function openUserCreateModal() {
+    userCreateState.opener = document.activeElement;
+    $('user-new-username').value = '';
+    $('user-new-display').value = '';
+    $('user-new-password').value = '';
+    $('user-new-role').value = 'member';
+    $('user-new-subtitles').checked = true;
+    $('user-new-all-dirs').checked = true;
+    $('user-new-roots').hidden = true;
+    renderUserRootChoices(state.mediaDirs || []);
+    var cats = document.querySelectorAll('.user-cat');
+    for (var i = 0; i < cats.length; i++) { cats[i].checked = true; }
+    $('user-create-modal').hidden = false;
+    setUserCreateStep(1);
+  }
+
+  function closeUserCreateModal() {
+    $('user-create-modal').hidden = true;
+    var opener = userCreateState.opener;
+    userCreateState.opener = null;
+    if (opener && opener.focus && document.body.contains(opener)) { opener.focus(); }
+  }
+
+  function showUserCreateError(msg) {
+    var err = $('user-create-error');
+    if (!err) { return; }
+    err.textContent = msg;
+    err.hidden = false;
+  }
+
+  function advanceUserCreateStep() {
+    if (userCreateState.step === 1) {
+      var uname = $('user-new-username').value.trim();
+      var pw = $('user-new-password').value;
+      if (!uname) { showUserCreateError('Enter a username.'); $('user-new-username').focus(); return; }
+      if (pw.length < 8) { showUserCreateError('Password must be at least 8 characters.'); $('user-new-password').focus(); return; }
+      if (!$('user-new-display').value.trim()) {
+        $('user-new-display').value = uname.charAt(0).toUpperCase() + uname.slice(1);
+      }
+      setUserCreateStep(2);
+      return;
+    }
+    if (userCreateState.step === 2) {
+      setUserCreateStep(3);
+    }
+  }
+
+  var userEditState = { user: null, opener: null, holdTimer: null };
+
+  function cancelHoldDelete() {
+    clearTimeout(userEditState.holdTimer);
+    userEditState.holdTimer = null;
+    var btn = $('user-edit-delete');
+    if (btn) { btn.classList.remove('is-holding'); }
+    if ($('user-edit-delete-label')) { text($('user-edit-delete-label'), 'Hold to delete'); }
+  }
+
+  function startHoldDelete(ev) {
+    if (ev && ev.type === 'keydown' && ev.key !== ' ' && ev.key !== 'Enter') { return; }
+    if (ev && ev.type === 'keydown' && ev.repeat) { return; }
+    if (!userEditState.user || userEditState.holdTimer) { return; }
+    if (ev) { ev.preventDefault(); }
+    var btn = $('user-edit-delete');
+    btn.classList.remove('is-holding');
+    void btn.offsetWidth;
+    btn.classList.add('is-holding');
+    text($('user-edit-delete-label'), 'Keep holding\u2026');
+    userEditState.holdTimer = setTimeout(function () {
+      var target = userEditState.user;
+      cancelHoldDelete();
+      if (!target) { return; }
+      request('POST', '/api/admin/users/delete', { id: target.id }).then(function (result) {
+        if (!result.ok) {
+          var err = $('user-edit-error');
+          err.textContent = errorText(result, 'Delete failed');
+          err.hidden = false;
+          return;
         }
+        closeUserEditModal();
+        loadUsers();
+        loadProfiles();
+        showStatus('user-status', 'Deleted ' + target.username, 'ok');
+      });
+    }, 1500);
+  }
+
+  function openUserEditModal(user) {
+    cancelHoldDelete();
+    userEditState.opener = document.activeElement;
+    userEditState.user = user;
+    var err = $('user-edit-error');
+    if (err) { err.hidden = true; err.textContent = ''; }
+    text($('user-edit-title'), user.display_name || user.username);
+    text($('user-edit-sub'), '@' + user.username);
+    $('user-edit-display').value = user.display_name || '';
+    $('user-edit-role').value = user.role || 'member';
+    $('user-edit-password').value = '';
+    $('user-edit-enabled').checked = !user.disabled;
+    $('user-edit-subtitles').checked = user.can_download_subtitles !== false;
+    var allowAll = user.allow_all_dirs !== false;
+    $('user-edit-all-dirs').checked = allowAll;
+    $('user-edit-roots').hidden = allowAll;
+    renderRootCheckboxes($('user-edit-roots'), state.mediaDirs || [], 'user-edit-root-cb', user.allowed_roots || [], allowAll);
+    var allowedCats = {};
+    var catsArr = user.allowed_categories || [];
+    for (var i = 0; i < catsArr.length; i++) { allowedCats[String(catsArr[i])] = true; }
+    var catCbs = document.querySelectorAll('.user-edit-cat');
+    for (var j = 0; j < catCbs.length; j++) {
+      catCbs[j].checked = !!allowedCats[catCbs[j].value];
+    }
+    $('user-edit-modal').hidden = false;
+    $('user-edit-display').focus();
+  }
+
+  function closeUserEditModal() {
+    cancelHoldDelete();
+    $('user-edit-modal').hidden = true;
+    var opener = userEditState.opener;
+    userEditState.user = null;
+    userEditState.opener = null;
+    if (opener && opener.focus && document.body.contains(opener)) { opener.focus(); }
+  }
+
+  function saveUserEditModal() {
+    var user = userEditState.user;
+    if (!user) { return; }
+    var allowAll = $('user-edit-all-dirs').checked;
+    var rootCbs = document.querySelectorAll('.user-edit-root-cb');
+    var roots = [];
+    for (var i = 0; i < rootCbs.length; i++) {
+      if (rootCbs[i].checked) { roots.push(rootCbs[i].value); }
+    }
+    var catCbs = document.querySelectorAll('.user-edit-cat');
+    var cats = [];
+    for (var j = 0; j < catCbs.length; j++) {
+      if (catCbs[j].checked) { cats.push(catCbs[j].value); }
+    }
+    var payload = {
+      id: user.id,
+      display_name: $('user-edit-display').value.trim(),
+      role: $('user-edit-role').value,
+      disabled: !$('user-edit-enabled').checked,
+      can_download_subtitles: $('user-edit-subtitles').checked,
+      allow_all_dirs: allowAll,
+      allowed_roots: allowAll ? [] : roots,
+      allowed_categories: cats
+    };
+    var pw = $('user-edit-password').value;
+    if (pw) { payload.password = pw; }
+    withBusy('user-edit-save', function () {
+      return request('POST', '/api/admin/users/update', payload).then(function (result) {
+        if (!result.ok) {
+          var err = $('user-edit-error');
+          err.textContent = errorText(result, 'Could not update user');
+          err.hidden = false;
+          return;
+        }
+        closeUserEditModal();
+        loadUsers();
+        showStatus('user-status', 'Updated ' + user.username, 'ok');
       });
     });
-    row.appendChild(info);
-    row.appendChild(revoke);
-    return row;
+  }
+
+  var unsavedAction = null;
+
+  function openUnsavedModal(onProceed) {
+    unsavedAction = onProceed;
+    $('unsaved-modal').hidden = false;
+    $('unsaved-stay').focus();
+  }
+
+  function closeUnsavedModal() {
+    $('unsaved-modal').hidden = true;
+    unsavedAction = null;
   }
 
   function loadUsers() {
@@ -1434,7 +1743,6 @@
     for (var j = 0; j < catCbs.length; j++) {
       if (catCbs[j].checked) { cats.push(catCbs[j].value); }
     }
-    showStatus('user-status', 'Creating\u2026');
     withBusy('user-add', function () {
       return request('POST', '/api/admin/users', {
         username: $('user-new-username').value.trim(),
@@ -1447,12 +1755,10 @@
         can_download_subtitles: !$('user-new-subtitles') || $('user-new-subtitles').checked
       }).then(function (result) {
         if (!result.ok) {
-          showStatus('user-status', errorText(result, 'Could not create user'), 'error');
+          showUserCreateError(errorText(result, 'Could not create user'));
           return;
         }
-        $('user-new-username').value = '';
-        $('user-new-display').value = '';
-        $('user-new-password').value = '';
+        closeUserCreateModal();
         loadUsers();
         loadProfiles();
         showStatus('user-status', 'User created', 'ok');
@@ -2140,10 +2446,18 @@
     });
   }
 
-  function signOut() {
+  function performSignOut() {
     request('POST', '/api/admin/logout', {}).then(function () {
       window.location.reload();
     });
+  }
+
+  function signOut() {
+    if (isDirty()) {
+      openUnsavedModal(performSignOut);
+      return;
+    }
+    performSignOut();
   }
 
   function submitPassword(event) {
@@ -2383,12 +2697,95 @@
     if ($('require_viewer_login')) {
       $('require_viewer_login').addEventListener('change', syncProfilesCard);
     }
+    if ($('user-create-open')) { $('user-create-open').addEventListener('click', openUserCreateModal); }
+    if ($('user-create-close')) { $('user-create-close').addEventListener('click', closeUserCreateModal); }
+    if ($('user-create-back')) {
+      $('user-create-back').addEventListener('click', function () {
+        if (userCreateState.step > 1) { setUserCreateStep(userCreateState.step - 1); }
+      });
+    }
+    if ($('user-create-next')) { $('user-create-next').addEventListener('click', advanceUserCreateStep); }
+    if ($('user-create-modal')) {
+      $('user-create-modal').addEventListener('click', function (ev) {
+        if (ev.target === $('user-create-modal')) { closeUserCreateModal(); }
+      });
+    }
     if ($('user-add')) { $('user-add').addEventListener('click', createUser); }
     if ($('user-new-all-dirs')) {
       $('user-new-all-dirs').addEventListener('change', function () {
         $('user-new-roots').hidden = this.checked;
       });
     }
+    if ($('user-edit-close')) { $('user-edit-close').addEventListener('click', closeUserEditModal); }
+    if ($('user-edit-save')) { $('user-edit-save').addEventListener('click', saveUserEditModal); }
+    if ($('user-edit-all-dirs')) {
+      $('user-edit-all-dirs').addEventListener('change', function () {
+        $('user-edit-roots').hidden = this.checked;
+      });
+    }
+    if ($('user-edit-modal')) {
+      $('user-edit-modal').addEventListener('click', function (ev) {
+        if (ev.target === $('user-edit-modal')) { closeUserEditModal(); }
+      });
+    }
+    var delBtn = $('user-edit-delete');
+    if (delBtn) {
+      delBtn.addEventListener('pointerdown', startHoldDelete);
+      delBtn.addEventListener('pointerup', cancelHoldDelete);
+      delBtn.addEventListener('pointerleave', cancelHoldDelete);
+      delBtn.addEventListener('pointercancel', cancelHoldDelete);
+      delBtn.addEventListener('keydown', startHoldDelete);
+      delBtn.addEventListener('keyup', cancelHoldDelete);
+      delBtn.addEventListener('blur', cancelHoldDelete);
+    }
+    if ($('sessions-modal-close')) { $('sessions-modal-close').addEventListener('click', closeSessionsModal); }
+    if ($('sessions-revoke-all')) { $('sessions-revoke-all').addEventListener('click', revokeAllForModalUser); }
+    if ($('sessions-modal')) {
+      $('sessions-modal').addEventListener('click', function (ev) {
+        if (ev.target === $('sessions-modal')) { closeSessionsModal(); }
+      });
+    }
+    var backLink = document.querySelector('.bar-nav-btn');
+    if (backLink) {
+      backLink.addEventListener('click', function (ev) {
+        if (isDirty()) {
+          ev.preventDefault();
+          var href = backLink.getAttribute('href') || '/';
+          openUnsavedModal(function () { window.location.href = href; });
+        }
+      });
+    }
+    if ($('unsaved-stay')) { $('unsaved-stay').addEventListener('click', closeUnsavedModal); }
+    if ($('unsaved-discard')) {
+      $('unsaved-discard').addEventListener('click', function () {
+        var go = unsavedAction;
+        state.savedSnapshot = JSON.stringify(collect());
+        closeUnsavedModal();
+        if (go) { go(); }
+      });
+    }
+    if ($('unsaved-save')) {
+      $('unsaved-save').addEventListener('click', function () {
+        var go = unsavedAction;
+        request('POST', API, collect()).then(function (result) {
+          if (!result.ok) {
+            closeUnsavedModal();
+            var errors = (result.data && result.data.errors) || [errorText(result, 'Save failed.')];
+            showBanner(errors.join(' \u00b7 '), 'error');
+            return;
+          }
+          fillForm(result.data.settings || {});
+          closeUnsavedModal();
+          if (go) { go(); }
+        });
+      });
+    }
+    window.addEventListener('beforeunload', function (ev) {
+      if (isDirty()) {
+        ev.preventDefault();
+        ev.returnValue = '';
+      }
+    });
     $('profile-new').addEventListener('keydown', function (event) {
       if (event.key === 'Enter') {
         event.preventDefault();
@@ -2435,7 +2832,12 @@
       $('ext-install-none').addEventListener('click', function () { extSetInstallCheckboxes(false); });
     }
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && !$('picker').hidden) { closePicker(); }
+      if (event.key !== 'Escape') { return; }
+      if (!$('unsaved-modal').hidden) { closeUnsavedModal(); }
+      else if (!$('sessions-modal').hidden) { closeSessionsModal(); }
+      else if (!$('user-edit-modal').hidden) { closeUserEditModal(); }
+      else if (!$('user-create-modal').hidden) { closeUserCreateModal(); }
+      else if (!$('picker').hidden) { closePicker(); }
     });
 
     refreshSession().then(function (signedIn) {

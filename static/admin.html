@@ -368,9 +368,12 @@
         <div class="card-head">
           <div>
             <h3>Access control &amp; viewer accounts</h3>
-            <p class="card-desc">Viewers sign in with username &amp; password or Quick-Connect QR/code on TVs.</p>
+            <p class="card-desc">Click any viewer to edit permissions or delete their account. Viewers sign in with username &amp; password or Quick-Connect on TVs.</p>
           </div>
-          <span class="scope-pill is-instant">Accounts save immediately</span>
+          <div class="head-actions">
+            <span class="scope-pill is-instant">Saves immediately</span>
+            <button type="button" class="btn primary" id="user-create-open">Create user</button>
+          </div>
         </div>
         <div class="toggle-group">
           <label class="toggle-row" for="require_viewer_login">
@@ -381,65 +384,18 @@
             <input type="checkbox" class="toggle-input" id="require_viewer_login" name="require_viewer_login">
           </label>
         </div>
-        <ul class="profiles" id="users-list"></ul>
-        <div id="user-create-box" class="subsection">
-          <h4 class="sub-title">Create viewer account</h4>
-          <div class="form-grid">
-            <div class="field">
-              <label for="user-new-username">Username</label>
-              <input type="text" id="user-new-username" maxlength="32" autocomplete="off" spellcheck="false" placeholder="alice">
-            </div>
-            <div class="field">
-              <label for="user-new-display">Display name</label>
-              <input type="text" id="user-new-display" maxlength="24" autocomplete="off" placeholder="Alice">
-            </div>
-            <div class="field">
-              <label for="user-new-password">Password</label>
-              <input type="password" id="user-new-password" autocomplete="new-password" placeholder="At least 8 characters">
-            </div>
-            <div class="field">
-              <label for="user-new-role">Role</label>
-              <select id="user-new-role">
-                <option value="member">Member</option>
-                <option value="admin">Admin</option>
-              </select>
-            </div>
-          </div>
-          <div class="toggle-group">
-            <label class="toggle-row" for="user-new-all-dirs">
-              <span class="toggle-copy"><span class="toggle-title">Allow all media folders</span></span>
-              <input type="checkbox" class="toggle-input" id="user-new-all-dirs" checked>
-            </label>
-            <label class="toggle-row" for="user-new-subtitles">
-              <span class="toggle-copy"><span class="toggle-title">Allow OpenSubtitles downloads</span></span>
-              <input type="checkbox" class="toggle-input" id="user-new-subtitles" checked>
-            </label>
-          </div>
-          <div id="user-new-roots" class="field" hidden></div>
-          <div class="field">
-            <label>Allowed categories</label>
-            <div class="check-grid">
-              <label class="check-pill"><input type="checkbox" class="user-cat" value="movies" checked><span>Films</span></label>
-              <label class="check-pill"><input type="checkbox" class="user-cat" value="shows" checked><span>Shows</span></label>
-              <label class="check-pill"><input type="checkbox" class="user-cat" value="anime" checked><span>Anime</span></label>
-              <label class="check-pill"><input type="checkbox" class="user-cat" value="unrecognized" checked><span>Unrecognized</span></label>
-            </div>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn" id="user-add">Create user</button>
-            <span id="user-status" class="save-status" role="status"></span>
-          </div>
-        </div>
+        <ul class="entity-list" id="users-list"></ul>
+        <span id="user-status" class="save-status" role="status"></span>
       </section>
 
       <section class="card">
         <div class="card-head">
           <div>
             <h3>Active viewer sessions</h3>
-            <p class="card-desc">Devices currently signed in across your network.</p>
+            <p class="card-desc">Click a user to inspect their signed-in devices or revoke all sessions.</p>
           </div>
         </div>
-        <ul class="profiles" id="sessions-list"></ul>
+        <ul class="entity-list" id="sessions-list"></ul>
       </section>
 
       <section class="card" id="card-profiles">
@@ -1342,6 +1298,190 @@
     <div class="actions">
       <button type="button" class="btn primary" id="picker-choose">Use this directory</button>
       <button type="button" class="btn" id="picker-cancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- 3-step Create User modal -->
+<div id="user-create-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="user-create-title" hidden>
+  <div class="modal-box modal-narrow">
+    <div class="picker-head">
+      <h2 id="user-create-title">Create viewer account</h2>
+      <button type="button" class="btn btn-compact" id="user-create-close" aria-label="Close create user dialog">Close</button>
+    </div>
+    <div class="modal-stepper" aria-label="Steps">
+      <div class="modal-step is-active" data-ucreate-step="1"><span class="step-num">1</span><span>Account</span></div>
+      <div class="modal-step" data-ucreate-step="2"><span class="step-num">2</span><span>Profile</span></div>
+      <div class="modal-step" data-ucreate-step="3"><span class="step-num">3</span><span>Access</span></div>
+    </div>
+
+    <div class="ucreate-pane" data-ucreate-pane="1">
+      <div class="field">
+        <label for="user-new-username">Username</label>
+        <input type="text" id="user-new-username" maxlength="32" autocomplete="off" spellcheck="false" placeholder="alice">
+        <p class="hint">Used to sign in on web, mobile, and TV.</p>
+      </div>
+      <div class="field">
+        <label for="user-new-password">Password</label>
+        <input type="password" id="user-new-password" autocomplete="new-password" placeholder="At least 8 characters">
+      </div>
+    </div>
+
+    <div class="ucreate-pane" data-ucreate-pane="2" hidden>
+      <div class="form-grid">
+        <div class="field">
+          <label for="user-new-display">Display name</label>
+          <input type="text" id="user-new-display" maxlength="24" autocomplete="off" placeholder="Alice">
+        </div>
+        <div class="field">
+          <label for="user-new-role">Role</label>
+          <select id="user-new-role">
+            <option value="member">Member</option>
+            <option value="admin">Admin</option>
+          </select>
+        </div>
+      </div>
+      <div class="toggle-group">
+        <label class="toggle-row" for="user-new-subtitles">
+          <span class="toggle-copy">
+            <span class="toggle-title">Allow OpenSubtitles downloads</span>
+            <span class="toggle-desc">Uses the server's OpenSubtitles quota.</span>
+          </span>
+          <input type="checkbox" class="toggle-input" id="user-new-subtitles" checked>
+        </label>
+      </div>
+    </div>
+
+    <div class="ucreate-pane" data-ucreate-pane="3" hidden>
+      <div class="toggle-group">
+        <label class="toggle-row" for="user-new-all-dirs">
+          <span class="toggle-copy">
+            <span class="toggle-title">Allow all media folders</span>
+            <span class="toggle-desc">Folders control which disk directories this user can access.</span>
+          </span>
+          <input type="checkbox" class="toggle-input" id="user-new-all-dirs" checked>
+        </label>
+      </div>
+      <div id="user-new-roots" class="field" hidden></div>
+      <div class="field">
+        <label>Allowed media types</label>
+        <p class="hint modal-field-hint">Filters by classified category (Films, Shows, Anime, Unrecognized) — even inside a shared Mixed folder.</p>
+        <div class="check-grid">
+          <label class="check-pill"><input type="checkbox" class="user-cat" value="movies" checked><span>Films</span></label>
+          <label class="check-pill"><input type="checkbox" class="user-cat" value="shows" checked><span>Shows</span></label>
+          <label class="check-pill"><input type="checkbox" class="user-cat" value="anime" checked><span>Anime</span></label>
+          <label class="check-pill"><input type="checkbox" class="user-cat" value="unrecognized" checked><span>Unrecognized</span></label>
+        </div>
+      </div>
+    </div>
+
+    <p id="user-create-error" class="gate-error" role="alert" hidden></p>
+    <div class="modal-foot">
+      <button type="button" class="btn" id="user-create-back" hidden>Back</button>
+      <span class="modal-foot-spacer"></span>
+      <button type="button" class="btn primary" id="user-create-next">Next</button>
+      <button type="button" class="btn primary" id="user-add" hidden>Create user</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit User modal (click user row; includes Hold-to-Delete) -->
+<div id="user-edit-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="user-edit-title" hidden>
+  <div class="modal-box modal-narrow">
+    <div class="picker-head">
+      <div>
+        <h2 id="user-edit-title">Edit user</h2>
+        <p class="hint modal-sub" id="user-edit-sub"></p>
+      </div>
+      <button type="button" class="btn btn-compact" id="user-edit-close" aria-label="Close edit user dialog">Close</button>
+    </div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="user-edit-display">Display name</label>
+        <input type="text" id="user-edit-display" maxlength="24" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="user-edit-role">Role</label>
+        <select id="user-edit-role">
+          <option value="member">Member</option>
+          <option value="admin">Admin</option>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label for="user-edit-password">Reset password (optional)</label>
+      <input type="password" id="user-edit-password" autocomplete="new-password" placeholder="Leave blank to keep current password">
+    </div>
+    <div class="toggle-group">
+      <label class="toggle-row" for="user-edit-enabled">
+        <span class="toggle-copy"><span class="toggle-title">Account enabled</span></span>
+        <input type="checkbox" class="toggle-input" id="user-edit-enabled">
+      </label>
+      <label class="toggle-row" for="user-edit-subtitles">
+        <span class="toggle-copy"><span class="toggle-title">Allow OpenSubtitles downloads</span></span>
+        <input type="checkbox" class="toggle-input" id="user-edit-subtitles">
+      </label>
+      <label class="toggle-row" for="user-edit-all-dirs">
+        <span class="toggle-copy"><span class="toggle-title">Allow all media folders</span></span>
+        <input type="checkbox" class="toggle-input" id="user-edit-all-dirs">
+      </label>
+    </div>
+    <div id="user-edit-roots" class="field" hidden></div>
+    <div class="field">
+      <label>Allowed media types</label>
+      <p class="hint modal-field-hint">Folders pick which directories are visible; media types filter items by category inside them.</p>
+      <div class="check-grid" id="user-edit-cats">
+        <label class="check-pill"><input type="checkbox" class="user-edit-cat" value="movies"><span>Films</span></label>
+        <label class="check-pill"><input type="checkbox" class="user-edit-cat" value="shows"><span>Shows</span></label>
+        <label class="check-pill"><input type="checkbox" class="user-edit-cat" value="anime"><span>Anime</span></label>
+        <label class="check-pill"><input type="checkbox" class="user-edit-cat" value="unrecognized"><span>Unrecognized</span></label>
+      </div>
+    </div>
+    <p id="user-edit-error" class="gate-error" role="alert" hidden></p>
+    <div class="modal-foot modal-foot-split">
+      <button type="button" class="btn danger hold-delete-btn" id="user-edit-delete" aria-label="Hold to delete user">
+        <span class="hold-delete-bar" aria-hidden="true"></span>
+        <span class="hold-delete-label" id="user-edit-delete-label">Hold to delete</span>
+      </button>
+      <div class="head-actions">
+        <button type="button" class="btn primary" id="user-edit-save">Save changes</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- User Active Sessions modal -->
+<div id="sessions-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="sessions-modal-title" hidden>
+  <div class="modal-box modal-narrow">
+    <div class="picker-head">
+      <div>
+        <h2 id="sessions-modal-title">Active sessions</h2>
+        <p class="hint modal-sub" id="sessions-modal-sub"></p>
+      </div>
+      <button type="button" class="btn btn-compact" id="sessions-modal-close" aria-label="Close sessions dialog">Close</button>
+    </div>
+    <ul class="sess-detail-list" id="sessions-modal-list"></ul>
+    <div class="modal-foot">
+      <span id="sessions-modal-status" class="save-status" role="status"></span>
+      <span class="modal-foot-spacer"></span>
+      <button type="button" class="btn danger" id="sessions-revoke-all">Revoke all</button>
+    </div>
+  </div>
+</div>
+
+<!-- Unsaved changes warning modal -->
+<div id="unsaved-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="unsaved-title" hidden>
+  <div class="modal-box modal-compact">
+    <div class="picker-head">
+      <h2 id="unsaved-title">Unsaved changes</h2>
+    </div>
+    <p class="hint modal-sub">You have unsaved changes in Admin settings. Save them before leaving or discard them.</p>
+    <div class="modal-foot">
+      <button type="button" class="btn" id="unsaved-stay">Stay</button>
+      <span class="modal-foot-spacer"></span>
+      <button type="button" class="btn danger" id="unsaved-discard">Discard &amp; leave</button>
+      <button type="button" class="btn primary" id="unsaved-save">Save &amp; leave</button>
     </div>
   </div>
 </div>
