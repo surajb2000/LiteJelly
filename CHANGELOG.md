@@ -3,6 +3,11 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.24.6 — 2027-01-01
+- [Improvement] In collapsed Admin sidebar mode, the expand toggle now stays hidden behind the LiteJelly logo and smoothly swaps in on hover or keyboard focus so icons stay locked in place during the animation.
+- [Bug] Hid the scrollbar on the Admin sidebar navigation rail so it stays clean when collapsed.
+- [Improvement] Removed the redundant Open Extensions hub button from the Admin → Extensions header.
+
 ## 0.24.5 — 2027-01-01
 - [Improvement] Moved Admin account editing, database backup sensitive-section options (now with Select all / Unselect all), OpenSubtitles configuration, Add repository, and Add custom feed into clean focused modals to reduce clutter across Admin settings.
 - [Improvement] Simplified the mDNS status display under Admin → General by removing the inline IP address list.
