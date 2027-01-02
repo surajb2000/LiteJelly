@@ -601,7 +601,7 @@
     syncDbExportLabel();
   }
 
-  var SIMPLE_MODALS = ['acct-modal', 'db-backup-modal', 'os-modal', 'ext-repo-modal', 'ext-feed-modal'];
+  var SIMPLE_MODALS = ['net-modal', 'acct-modal', 'db-backup-modal', 'os-modal', 'ext-repo-modal', 'ext-feed-modal'];
 
   function closeAnySimpleModal() {
     for (var i = 0; i < SIMPLE_MODALS.length; i++) {
@@ -3028,6 +3028,14 @@
       importSettings(this.files && this.files[0]);
       this.value = '';
     });
+    wireSimpleModal('net-modal', 'net-modal-open', 'net-modal-close', 'server_name');
+    if ($('net-modal-done')) {
+      $('net-modal-done').addEventListener('click', function () { closeSimpleModal('net-modal'); });
+    }
+    if ($('net-modal')) {
+      $('net-modal').addEventListener('input', syncDirtyState);
+      $('net-modal').addEventListener('change', syncDirtyState);
+    }
     wireSimpleModal('acct-modal', 'acct-modal-open', 'acct-modal-close', 'acct-current');
     wireSimpleModal('db-backup-modal', 'db-backup-open', 'db-backup-close', 'db-export');
     wireSimpleModal('os-modal', 'os-modal-open', 'os-modal-close', 'os_api_key');

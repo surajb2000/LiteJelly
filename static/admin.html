@@ -262,57 +262,28 @@
       <section class="card">
         <div class="card-head">
           <div>
-            <h3>Identity &amp; network</h3>
-            <p class="card-desc">How devices on your LAN find and label this server.</p>
+            <h3>Server &amp; account</h3>
+            <p class="card-desc">Manage administrator credentials, server name, mDNS discovery, and network port.</p>
           </div>
         </div>
         <div class="toggle-group">
           <div class="setting-row">
-            <label class="toggle-copy" for="server_name">
-              <span class="toggle-title">Server name</span>
-              <span class="toggle-desc">Shown in the library header and used as your <code>.local</code> mDNS name.</span>
-            </label>
-            <div class="setting-control setting-control-wide">
-              <input type="text" id="server_name" name="server_name" maxlength="64">
+            <div class="toggle-copy">
+              <span class="toggle-title">Admin account</span>
+              <span class="toggle-desc">Protects these settings from every device on the network. Changing this signs out other devices.</span>
             </div>
-          </div>
-          <label class="toggle-row" for="mdns_enabled">
-            <span class="toggle-copy">
-              <span class="toggle-title">Advertise <code>.local</code> hostname via mDNS</span>
-              <span class="toggle-desc">Keeps one URL (like <code>http://litejelly.local:8000</code>) even when Wi-Fi changes your IP, so browser logins stay active.</span>
-            </span>
-            <input type="checkbox" class="toggle-input" id="mdns_enabled" name="mdns_enabled">
-          </label>
-          <div class="setting-row">
-            <label class="toggle-copy" for="host">
-              <span class="toggle-title">Bind address <span class="label-badge">Restart</span></span>
-              <span class="toggle-desc"><code>0.0.0.0</code> listens on every interface.</span>
-            </label>
-            <div class="setting-control setting-control-wide">
-              <input type="text" id="host" name="host" class="mono-input">
+            <div class="setting-control">
+              <button type="button" class="btn setting-action-btn" id="acct-modal-open">Update account</button>
             </div>
           </div>
           <div class="setting-row">
-            <label class="toggle-copy" for="port">
-              <span class="toggle-title">Port <span class="label-badge">Restart</span></span>
-              <span class="toggle-desc">Default is <code>8000</code>.</span>
-            </label>
-            <div class="setting-control setting-control-wide">
-              <input type="number" id="port" name="port" class="mono-input" min="1" max="65535">
+            <div class="toggle-copy">
+              <span class="toggle-title">Network settings</span>
+              <span class="toggle-desc">Server name, <code>.local</code> mDNS discovery, bind address, and port.</span>
             </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="card-head">
-          <div>
-            <h3>Admin account</h3>
-            <p class="card-desc">Protects these settings from every device on the network. Changing this signs out other devices.</p>
-          </div>
-          <div class="head-actions">
-            <span class="scope-pill is-instant">Saves immediately</span>
-            <button type="button" class="btn" id="acct-modal-open">Update account</button>
+            <div class="setting-control">
+              <button type="button" class="btn setting-action-btn" id="net-modal-open">Configure</button>
+            </div>
           </div>
         </div>
       </section>
@@ -323,7 +294,6 @@
             <h3>Backup &amp; restore</h3>
             <p class="card-desc">Export settings or your SQLite database before upgrades or migrations.</p>
           </div>
-          <span class="scope-pill is-instant">Saves immediately</span>
         </div>
         <div class="subsection">
           <h4 class="sub-title">Server settings (JSON)</h4>
@@ -1595,6 +1565,60 @@
       <div class="head-actions">
         <button type="button" class="btn primary" id="dir-modal-save">Add folder</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- Network Settings modal -->
+<div id="net-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="net-modal-title" hidden>
+  <div class="modal-box modal-narrow">
+    <div class="picker-head">
+      <div>
+        <h2 id="net-modal-title">Network settings</h2>
+        <p class="hint modal-sub">How devices on your LAN find and label this server.</p>
+      </div>
+      <button type="button" class="btn btn-compact" id="net-modal-close" aria-label="Close network settings dialog">Close</button>
+    </div>
+    <div class="toggle-group">
+      <div class="setting-row">
+        <label class="toggle-copy" for="server_name">
+          <span class="toggle-title">Server name</span>
+          <span class="toggle-desc">Shown in the library header and used as your <code>.local</code> mDNS name.</span>
+        </label>
+        <div class="setting-control setting-control-wide">
+          <input type="text" id="server_name" name="server_name" maxlength="64">
+        </div>
+      </div>
+      <label class="toggle-row" for="mdns_enabled">
+        <span class="toggle-copy">
+          <span class="toggle-title">Advertise <code>.local</code> hostname via mDNS</span>
+          <span class="toggle-desc">Keeps one URL (like <code>http://litejelly.local:8000</code>) even when Wi-Fi changes your IP.</span>
+        </span>
+        <input type="checkbox" class="toggle-input" id="mdns_enabled" name="mdns_enabled">
+      </label>
+      <div class="setting-row">
+        <label class="toggle-copy" for="host">
+          <span class="toggle-title">Bind address <span class="label-badge">Restart</span></span>
+          <span class="toggle-desc"><code>0.0.0.0</code> listens on every interface.</span>
+        </label>
+        <div class="setting-control setting-control-wide">
+          <input type="text" id="host" name="host" class="mono-input">
+        </div>
+      </div>
+      <div class="setting-row">
+        <label class="toggle-copy" for="port">
+          <span class="toggle-title">Port <span class="label-badge">Restart</span></span>
+          <span class="toggle-desc">Default is <code>8000</code>.</span>
+        </label>
+        <div class="setting-control setting-control-wide">
+          <input type="number" id="port" name="port" class="mono-input" min="1" max="65535">
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="hint modal-sub">Click Save settings at the bottom to apply changes.</span>
+      <span class="modal-foot-spacer"></span>
+      <button type="button" class="btn primary" id="net-modal-done">Done</button>
     </div>
   </div>
 </div>

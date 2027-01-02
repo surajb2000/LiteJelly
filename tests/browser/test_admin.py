@@ -743,8 +743,10 @@ class AdminKeyTests(unittest.TestCase):
 
         # Unsaved changes warning modal on Back to library and Sign out.
         self.page.locator('.tab[data-panel="panel-general"]').click()
+        self.page.locator("#net-modal-open").click()
         self.page.locator("#server_name").fill("Changed Name")
         self.page.locator("#server_name").dispatch_event("input")
+        self.page.locator("#net-modal-done").click()
         self.page.locator(".bar-nav-btn").click()
         expect(self.page.locator("#unsaved-modal")).to_be_visible()
         self.page.locator("#unsaved-stay").click()

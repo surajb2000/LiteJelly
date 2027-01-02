@@ -3,6 +3,10 @@
 All notable user-facing changes to LiteJelly are recorded here.
 Format: `## <major.minor.patch> — <YYYY-MM-DD>` followed by short, user-friendly bullets tagged `[Feature]`, `[Bug]`, `[Improvement]`, or `[Security]` (no internal code or file details).
 
+## 0.24.7 — 2027-01-02
+- [Improvement] Combined Admin account and Network settings into one sleek **Server & account** card under Admin → General, with separate **Admin account** (`Update account`) and **Network settings** (`Configure`) rows opening focused modals.
+- [Improvement] Removed the redundant "Saves immediately" pills from the Admin account and Backup & restore cards.
+
 ## 0.24.6 — 2027-01-01
 - [Improvement] In collapsed Admin sidebar mode, the expand toggle now stays hidden behind the LiteJelly logo and smoothly swaps in on hover or keyboard focus so icons stay locked in place during the animation.
 - [Bug] Hid the scrollbar on the Admin sidebar navigation rail so it stays clean when collapsed.
